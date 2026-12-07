@@ -1,22 +1,13 @@
 #!/usr/bin/env php
 <?php
 
-$dir = __DIR__.'/..';
+use Ryra\Core\App;
+use Ryra\Core\Watcher\Event;
+use Ryra\Core\Watcher\Watcher;
+use Ryra\Core\Watcher\Polling;
 
-if (!file_exists($dir.'/autoload.php')) {
-    $dir = __DIR__.'/../vendor';
-}
+$basePath = explode('/vendor', __DIR__)[0];
 
-if (!file_exists($dir.'/autoload.php')) {
-    $dir = __DIR__.'/../../..';
-}
-
-if (!file_exists($dir.'/autoload.php')) {
-    echo 'Autoload not found.';
-    die;
-}
-
-$basePath = \dirname($dir, 2);
 require "$basePath/vendor/autoload.php";
 
 App::getInstance()->setBasePath($basePath);
