@@ -32,7 +32,7 @@ class StartServerCommand extends Command
         $this->app->singleton('server', static fn () => $server);
 
         if ($this->watch) {
-            $watcher = Process::path(App::root())
+            Process::path(App::root())
                 ->forever()
                 ->start('php ./vendor/bin/ryra-watcher');
         }
