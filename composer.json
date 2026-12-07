@@ -1,5 +1,20 @@
 {
     "name": "ryra/core",
+    "description": "Core package of the Ryra framework - a high-performance, full-featured PHP framework.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "framework",
+        "ryra",
+        "high-performance",
+        "full-stack",
+        "php"
+    ],
+    "homepage": "https://github.com/nguyenthuan2412/ryra-core",
+    "support": {
+        "issues": "https://github.com/nguyenthuan2412/ryra-core/issues",
+        "source": "https://github.com/nguyenthuan2412/ryra-core"
+    },
     "autoload": {
         "psr-4": {
             "Ryra\\Core\\": "src/"
@@ -16,7 +31,10 @@
             "email": "ngthuan2412000@gmail.com"
         }
     ],
+    "minimum-stability": "stable",
+    "prefer-stable": true,
     "require": {
+        "php": ">=8.5",
         "ext-mbstring": "*",
         "ext-ffi": "*",
         "ext-swoole": "*",
