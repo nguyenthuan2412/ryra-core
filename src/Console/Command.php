@@ -45,12 +45,15 @@ abstract class Command extends SymfonyCommand
                 $optionAttributes = $property->getAttributes(Option::class);
                 if (!empty($optionAttributes)) {
                     $optionAttribute = $optionAttributes[0]->newInstance();
+                    $mode = $this->resolveInputMode($property, true);
                     $this->addOption(
                         $property->getName(),
                         $optionAttribute->shortcut,
-                        $this->resolveInputMode($property, true),
+                        $mode,
                         $optionAttribute->description,
-                        $property->hasDefaultValue() ? $property->getDefaultValue() : null
+                        $property->hasDefaultValue()
+                            ? $mode == InputOption::VALUE_NONE ? null :$property->getDefaultValue()
+                            : null
                     );
                 }
 
@@ -74,10 +77,10 @@ abstract class Command extends SymfonyCommand
         $hasDefault = $property->hasDefaultValue();
         $default = $hasDefault ? $property->getDefaultValue() : null;
 
-        $nullable = $type instanceof ReflectionNamedType && $type->allowsNull();
+        $nullable = $type instanceof \ReflectionNamedType && $type->allowsNull();
 
         if ($isOption) {
-            if ($type instanceof ReflectionNamedType) {
+            if ($type instanceof \ReflectionNamedType) {
                 $typeName = $type->getName();
 
                 if ($typeName === 'bool') {
@@ -91,9 +94,9 @@ abstract class Command extends SymfonyCommand
                 }
             }
 
-            if ($type instanceof ReflectionUnionType) {
+            if ($type instanceof \ReflectionUnionType) {
                 $types = array_map(
-                    fn (ReflectionNamedType $type) => $type->getName(),
+                    fn (\ReflectionNamedType $type) => $type->getName(),
                     $type->getTypes()
                 );
 
@@ -128,11 +131,96 @@ abstract class Command extends SymfonyCommand
         $this->input = $input;
         $this->output = $output;
         $this->io = new SymfonyStyle($input, $output);
+
+        $this->hydrateInput();
+
         if ($this->runInCoroutine) {
             \Co\run(fn () => Coroutine::create([$this, 'handle']));
         } else {
             $this->handle();
         }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Đẩy giá trị option/argument từ input vào các property có attribute tương ứng.
+     */
+    private function hydrateInput(): void
+    {
+        foreach ((new \ReflectionObject($this))->getProperties() as $property) {
+            $isOption = $property->getAttributes(Option::class) !== [];
+            $isArgument = $property->getAttributes(Argument::class) !== [];
+
+            if (!$isOption && !$isArgument) {
+                continue;
+            }
+
+            $value = $isOption
+                ? $this->input->getOption($property->getName())
+                : $this->input->getArgument($property->getName());
+
+            $this->assignProperty($property, $value);
+        }
+    }
+
+    private function assignProperty(\ReflectionProperty $property, mixed $value): void
+    {
+        $type = $property->getType();
+        $nullable = $type?->allowsNull() ?? true;
+
+        if ($value === null) {
+            if (!$nullable) {
+                return;
+            }
+        } else {
+            $value = $this->castValue($value, $type);
+        }
+
+        if ($property->isReadOnly() && $property->isInitialized($this)) {
+            return;
+        }
+
+        $property->setValue($this, $value);
+    }
+
+    private function castValue(mixed $value, ?\ReflectionType $type): mixed
+    {
+        if (!$type instanceof \ReflectionNamedType) {
+            return $value;
+        }
+
+        $typeName = $type->getName();
+
+        if ($typeName === 'array') {
+            return \is_array($value) ? $value : [$value];
+        }
+
+        return $this->castScalar($value, $typeName);
+    }
+
+    private function castScalar(mixed $value, string $type): mixed
+    {
+        if (\is_array($value)) {
+            return \array_map(fn (mixed $item) => $this->castScalar($item, $type), $value);
+        }
+
+        return match ($type) {
+            'int' => (int) $value,
+            'float' => (float) $value,
+            'bool' => \is_bool($value) ? $value : \filter_var($value, FILTER_VALIDATE_BOOL),
+            'string' => (string) $value,
+            default => $this->castEnum($value, $type),
+        };
+    }
+
+    private function castEnum(mixed $value, string $type): mixed
+    {
+        if (\enum_exists($type) && !($value instanceof $type)) {
+            return \is_subclass_of($type, \BackedEnum::class) ? $type::from($value) : $value;
+        }
+
+        return $value;
     }
 
     public function argument(string $name): mixed
