@@ -12,6 +12,11 @@ Thin, multi-engine image processing. No third-party image library is required.
 On PHP 8.3 or older pixelforge cannot be installed, so `auto` falls back to
 `imagick`/`gd` automatically — no config change needed.
 
+If the configured engine cannot decode a file (for example GD compiled without
+libavif cannot read AVIF), the factory retries with every other installed engine
+before failing. Disable with `'fallback' => false` in `image.options`. The engine
+that actually handled the image is available via `$image->engine()`.
+
 ## Configuration
 
 ```php
@@ -99,3 +104,10 @@ dimensions truthful. `fromBytes()` never auto-orients (no reliable EXIF source).
 - `contrast()` on Imagick and pixelforge is an approximation (`sigmoidalContrastImage()`
   and `linear()`); GD uses its native contrast filter.
 - pixelforge has no `strip` option: metadata is removed by default.
+- AVIF/HEIF need an engine with that codec: GD requires a build with libavif,
+  Imagick requires libheif, pixelforge bundles it. A GD build without libavif
+  throws `AVIF decoding is not supported by this GD build` unless a fallback
+  engine is installed.
+- `download()`/`response(['filename' => ...])` normalise the file extension to
+  the encoded format, so `->toWebp()->download('export.png')` is served as
+  `export.webp` (`Content-Type: image/webp`).

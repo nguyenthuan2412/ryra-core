@@ -17,10 +17,17 @@ class ImageFactory
     /** @var class-string<DriverInterface> */
     protected string $driver;
 
+    /** @var array<string, class-string<DriverInterface>> */
+    protected array $fallbacks = [];
+
     public function __construct(?string $engine = 'auto', protected array $options = [])
     {
         $this->engine = $this->resolveEngine($engine);
         $this->driver = $this->driverFor($this->engine);
+        $this->fallbacks = $this->buildFallbacks(
+            $this->engine,
+            (bool) ($this->options['fallback'] ?? true)
+        );
     }
 
     /**
@@ -63,17 +70,65 @@ class ImageFactory
             return null;
         }
 
-        return new Image($this->driver::load($path), $this, $path, $this->options);
+        return $this->open($path, static fn (string $driver) => $driver::load($path));
     }
 
     public function fromBytes(string $bytes): Image
     {
-        return new Image($this->driver::fromBytes($bytes), $this, null, $this->options);
+        return $this->open(null, static fn (string $driver) => $driver::fromBytes($bytes));
     }
 
     public function create(int $width, int $height, mixed $background = 'transparent'): Image
     {
         return new Image($this->driver::blank($width, $height, $background), $this, null, $this->options);
+    }
+
+    /**
+     * Tries the configured engine first, then every other installed engine.
+     * A GD build without libavif cannot read AVIF, but Imagick or pixelforge
+     * can, so the fallback keeps such files working transparently.
+     *
+     * @param callable(class-string<DriverInterface>): DriverInterface $loader
+     */
+    protected function open(?string $path, callable $loader): Image
+    {
+        $errors = [];
+
+        foreach (array_merge([$this->driver], $this->fallbacks) as $driver) {
+            try {
+                return new Image($loader($driver), $this, $path, $this->options);
+            } catch (ImageException $e) {
+                $errors[] = $e->getMessage();
+            }
+        }
+
+        throw new ImageException(
+            ($path !== null ? "Unable to open image: {$path}. " : 'Unable to decode image bytes. ')
+            . implode(' | ', $errors)
+        );
+    }
+
+    /**
+     * @return array<string, class-string<DriverInterface>>
+     */
+    protected function buildFallbacks(string $primary, bool $enabled): array
+    {
+        if (!$enabled) {
+            return [];
+        }
+
+        $available = self::engines();
+        $fallbacks = [];
+
+        foreach (['pixelforge', 'imagick', 'gd'] as $name) {
+            if ($name === $primary || !$available[$name]) {
+                continue;
+            }
+
+            $fallbacks[$name] = $this->driverFor($name);
+        }
+
+        return $fallbacks;
     }
 
     protected function resolveEngine(?string $engine): string

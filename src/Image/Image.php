@@ -45,6 +45,12 @@ class Image
         return $this->filePath;
     }
 
+    /** Engine actually handling this image (may differ from the configured one when a fallback kicked in). */
+    public function engine(): string
+    {
+        return $this->driver->name();
+    }
+
     public function width(): int
     {
         return $this->driver->width();
@@ -323,6 +329,7 @@ class Image
         $filename = (string) ($options['filename'] ?? '');
 
         if ($filename !== '') {
+            $filename = self::ensureExtension($filename, $format);
             $disposition = ($options['download'] ?? false) ? 'attachment' : 'inline';
             $response->withHeader(
                 'Content-Disposition',
@@ -479,6 +486,31 @@ class Image
             'tif'          => 'tiff',
             default        => strtolower(trim($format)),
         };
+    }
+
+    /**
+     * Keeps Content-Disposition honest: a WebP payload must not be named .png.
+     */
+    protected static function ensureExtension(string $filename, string $format): string
+    {
+        $expected = $format === 'jpeg'
+            ? ['jpg', 'jpeg', 'jpe']
+            : ($format === 'tiff' ? ['tiff', 'tif'] : [$format]);
+
+        $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+
+        if ($extension === '') {
+            return $filename . '.' . ($format === 'jpeg' ? 'jpg' : $format);
+        }
+
+        if (in_array($extension, $expected, true)) {
+            return $filename;
+        }
+
+        $dot = strrpos($filename, '.');
+
+        return ($dot !== false ? substr($filename, 0, $dot) : $filename)
+            . '.' . ($format === 'jpeg' ? 'jpg' : $format);
     }
 
     protected static function mimeType(string $format): string

@@ -90,6 +90,11 @@ final class PixelForgeDriver implements DriverInterface
         return $this->height;
     }
 
+    public function name(): string
+    {
+        return 'pixelforge';
+    }
+
     public function sourceFormat(): ?string
     {
         return $this->format;

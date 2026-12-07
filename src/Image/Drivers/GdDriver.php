@@ -42,7 +42,7 @@ final class GdDriver implements DriverInterface
         $canvas = self::createFromType($type, $path);
 
         if (!$canvas instanceof GdImage) {
-            throw new ImageException("Unable to decode image: {$path}");
+            throw new ImageException(self::decodeError($type, $path));
         }
 
         return new static(self::prepare($canvas, $path, $type), self::formatFromType($type));
@@ -67,6 +67,11 @@ final class GdDriver implements DriverInterface
         $driver = new static(static::createCanvas($width, $height, $background));
 
         return $driver;
+    }
+
+    public function name(): string
+    {
+        return 'gd';
     }
 
     public function width(): int
@@ -472,6 +477,17 @@ final class GdDriver implements DriverInterface
             IMAGETYPE_AVIF => function_exists('imagecreatefromavif') ? @imagecreatefromavif($path) : false,
             IMAGETYPE_BMP  => @imagecreatefrombmp($path),
             default        => false,
+        };
+    }
+
+    protected static function decodeError(int $type, string $path): string
+    {
+        return match ($type) {
+            IMAGETYPE_AVIF => "AVIF decoding is not supported by this GD build (ext-gd compiled without libavif): {$path}. "
+                . 'Install ext-imagick or the pixelforge extension, or rebuild GD with AVIF support',
+            IMAGETYPE_WEBP => "WebP decoding is not supported by this GD build: {$path}. "
+                . 'Install ext-imagick or rebuild GD with WebP support',
+            default => "Unable to decode image: {$path}",
         };
     }
 

@@ -18,6 +18,9 @@ interface DriverInterface
 
     public static function blank(int $width, int $height, mixed $background = 'transparent'): static;
 
+    /** Engine identifier: gd|imagick|pixelforge. */
+    public function name(): string;
+
     public function width(): int;
 
     public function height(): int;

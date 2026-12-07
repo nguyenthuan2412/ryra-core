@@ -66,6 +66,11 @@ final class ImagickDriver implements DriverInterface
         return $this->image()->getImageHeight();
     }
 
+    public function name(): string
+    {
+        return 'imagick';
+    }
+
     public function sourceFormat(): ?string
     {
         return $this->format;
