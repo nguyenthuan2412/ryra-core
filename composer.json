@@ -62,7 +62,7 @@
         "pestphp/pest": "^4.6",
         "swoole/ide-helper": "^5.1"
     },
-    "bin": ["bin/gtts"],
+    "bin": ["bin/ryra-watcher"],
     "config": {
         "allow-plugins": {
             "php-http/discovery": true,
