@@ -64,9 +64,7 @@ final class GdDriver implements DriverInterface
 
     public static function blank(int $width, int $height, mixed $background = 'transparent'): static
     {
-        $driver = new static(static::createCanvas($width, $height, $background));
-
-        return $driver;
+        return new static(static::createCanvas($width, $height, $background), 'png');
     }
 
     public function name(): string

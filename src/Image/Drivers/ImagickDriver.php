@@ -212,9 +212,12 @@ final class ImagickDriver implements DriverInterface
     public function colorize(int $red, int $green, int $blue, int $alpha = 0): void
     {
         $alpha = max(0, min(100, $alpha));
+
+        // ImageMagick 7's binding rejects a float opacity string here; pass the
+        // opacity as an ImagickPixel, which works across IM6/IM7 builds.
         $this->image()->colorizeImage(
-            new ImagickPixel("rgb({$red},{$green},{$blue})"),
-            $alpha / 100
+            new ImagickPixel(self::hex($red, $green, $blue)),
+            new ImagickPixel(sprintf('rgba(0,0,0,%.3F)', $alpha / 100))
         );
     }
 
@@ -342,5 +345,10 @@ final class ImagickDriver implements DriverInterface
         [$r, $g, $b, $a] = Color::parse($color);
 
         return new ImagickPixel(sprintf('rgba(%d,%d,%d,%.3F)', $r, $g, $b, $a));
+    }
+
+    protected static function hex(int $red, int $green, int $blue): string
+    {
+        return sprintf('#%02x%02x%02x', $red, $green, $blue);
     }
 }

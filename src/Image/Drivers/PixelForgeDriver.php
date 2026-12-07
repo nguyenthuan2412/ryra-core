@@ -5,6 +5,7 @@ namespace Ryra\Core\Image\Drivers;
 use PixelForge\Image as PixelForgeImage;
 use Ryra\Core\Image\Contracts\DriverInterface;
 use Ryra\Core\Image\Exceptions\ImageException;
+use Ryra\Core\Image\Support\Color;
 
 /**
  * pixelforge engine (libvips). See https://github.com/nguyenthuan2412/pixelforge
@@ -115,7 +116,7 @@ final class PixelForgeDriver implements DriverInterface
         $this->canvas = $this->handle()->resize($width, $height, [
             'fit'        => $fit,
             'position'   => $position,
-            'background' => $background,
+            'background' => self::colorString($background),
         ]);
 
         if ($fit === 'inside' || $fit === 'outside') {
@@ -159,7 +160,7 @@ final class PixelForgeDriver implements DriverInterface
             return;
         }
 
-        $this->canvas = $this->handle()->rotate($angle, ['background' => $background]);
+        $this->canvas = $this->handle()->rotate($angle, ['background' => self::colorString($background)]);
 
         if ($angle === 90.0 || $angle === 270.0) {
             [$this->width, $this->height] = [$this->height, $this->width];
@@ -229,7 +230,7 @@ final class PixelForgeDriver implements DriverInterface
     public function colorize(int $red, int $green, int $blue, int $alpha = 0): void
     {
         // libvips has no additive per-channel filter; tint() is the closest native op.
-        $this->canvas = $this->handle()->tint("rgb({$red},{$green},{$blue})");
+        $this->canvas = $this->handle()->tint(self::colorString([$red, $green, $blue]));
     }
 
     public function blur(int $amount): void
@@ -277,6 +278,20 @@ final class PixelForgeDriver implements DriverInterface
         $options = array_filter($options, static fn ($value) => $value !== null);
 
         return $this->handle()->toFormat($format, $options);
+    }
+
+    /**
+     * pixelforge only accepts named colours, hex or [r, g, b, a] arrays.
+     */
+    protected static function colorString(mixed $color): string
+    {
+        [$r, $g, $b, $a] = Color::parse($color);
+
+        if ($a >= 1.0) {
+            return sprintf('#%02x%02x%02x', $r, $g, $b);
+        }
+
+        return sprintf('#%02x%02x%02x%02x', $r, $g, $b, (int) round($a * 255));
     }
 
     protected function handle(): object
