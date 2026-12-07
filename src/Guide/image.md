@@ -47,6 +47,19 @@ $path = Image::read(storage_path('uploads/photo.jpg'))
 $bytes = Image::fromBytes($upload)->scale(1280)->toJpeg(85)->encode();
 $png   = Image::create(300, 200, '#0f172a')->encode('png');
 
+// Return an Http\Response straight to the client (Content-Type/Length, ETag,
+// Cache-Control, Content-Disposition are set for you)
+return Image::read(storage_path('uploads/photo.jpg'))
+    ->cover(1200, 630)
+    ->toWebp(82)
+    ->response(['maxAge' => 31536000, 'filename' => 'og.webp']);
+
+// Same, but encoding runs when the response is sent
+return Image::read($path)->scale(1920)->stream(['format' => 'jpeg', 'encode' => ['quality' => 80]]);
+
+// Force a download
+return Image::read($path)->toPng()->download('export.png');
+
 // Pre-rendered styles with on-disk cache
 echo Image::read(storage_path('uploads/photo.jpg'))->buildImage('thumb'); // /public/.images/thumb/uploads/photo.webp
 ```
@@ -59,6 +72,10 @@ echo Image::read(storage_path('uploads/photo.jpg'))->buildImage('thumb'); // /pu
 | Geometry | `resize($w, $h, $options)`, `scale($w, $h)`, `cover($w, $h, $position)`, `contain($w, $h, $bg, $position)`, `crop($w, $h, $left, $top)`, `rotate($angle, $bg)`, `flip()`, `flop()` |
 | Adjust | `brightness($level)`, `contrast($level)`, `gamma($g)`, `greyscale()`, `colorize($r, $g, $b, $alpha)`, `blur($amount)`, `sharpen($amount)` |
 | Output | `toFormat($format, $options)`, `toWebp()`, `toJpeg()`, `toPng()`, `toAvif()`, `toGif()`, `encode($format, $options)`, `save($path)`, `dataUri()` |
+| HTTP | `response($options)`, `stream($options)`, `download($filename, $options)` — return `Ryra\Core\Http\Response` / `StreamedResponse` |
+
+`response()` options: `format`, `encode` (encoding options), `status`, `headers`, `maxAge`
+(seconds), `public` (bool), `filename`, `download` (bool).
 
 `resize()` options: `fit` = `fill` (default), `cover`, `contain`, `inside`, `outside`;
 `position`/`gravity` = `center`, `north`, `northeast`, ... `southeast`;
@@ -74,24 +91,6 @@ Encoding options are engine-agnostic: `quality`, `progressive`, `compressionLeve
 read the orientation through PHP's `exif` extension, so install it if you serve
 phone photos; without it pixelforge disables `autoOrient` to keep the reported
 dimensions truthful. `fromBytes()` never auto-orients (no reliable EXIF source).
-
-### Testing
-
-```bash
-# GD (host PHP)
-php src/Image/Tests/smoke.php gd
-
-# Imagick
-docker run --rm -v "$PWD":/app -w /app php:8.3-cli sh -c \
-  'apt-get update -qq && apt-get install -y -qq --no-install-recommends libmagickwand-dev pkg-config \
-   && pecl install imagick && docker-php-ext-enable imagick \
-   && php src/Image/Tests/smoke.php imagick'
-
-# pixelforge
-git clone --depth 1 https://github.com/nguyenthuan2412/pixelforge /tmp/pixelforge
-docker build -t pixelforge:test /tmp/pixelforge
-docker run --rm -v "$PWD":/app -w /app pixelforge:test php src/Image/Tests/smoke.php pixelforge
-```
 
 ### Unsupported / approximate operations
 

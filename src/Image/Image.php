@@ -3,7 +3,10 @@
 namespace Ryra\Core\Image;
 
 use BadMethodCallException;
+use DateTimeImmutable;
 use Ryra\Core\App;
+use Ryra\Core\Http\Response;
+use Ryra\Core\Http\StreamedResponse;
 use Ryra\Core\Image\Contracts\DriverInterface;
 use Ryra\Core\Image\Exceptions\ImageException;
 use Ryra\Core\Image\Modifiers\ToWebp;
@@ -283,9 +286,78 @@ class Image
     public function dataUri(?string $format = null, array $options = []): string
     {
         $format = self::normaliseFormat($format ?? $this->format());
-        $mime = 'image/' . ($format === 'jpeg' ? 'jpeg' : $format);
 
-        return "data:{$mime};base64," . base64_encode($this->encode($format, $options));
+        return 'data:' . self::mimeType($format) . ';base64,' . base64_encode($this->encode($format, $options));
+    }
+
+    /**
+     * Encode and return an Http\Response ready to be sent to the client.
+     *
+     * Options: format, encode (array), status, headers (array), maxAge (seconds),
+     * public (bool), filename (string), download (bool).
+     */
+    public function response(array $options = []): Response
+    {
+        $format = self::normaliseFormat($options['format'] ?? $this->format());
+        $bytes = $this->encode($format, $options['encode'] ?? []);
+
+        $headers = array_merge([
+            'Content-Type'   => self::mimeType($format),
+            'Content-Length' => (string) strlen($bytes),
+        ], $options['headers'] ?? []);
+
+        $response = new Response($bytes, (int) ($options['status'] ?? Response::HTTP_OK), $headers);
+
+        if (isset($options['maxAge'])) {
+            $response->setCache([
+                'public'  => (bool) ($options['public'] ?? true),
+                'max_age' => (int) $options['maxAge'],
+            ]);
+            $response->setEtag(md5($bytes));
+
+            if ($this->filePath !== null && is_file($this->filePath)) {
+                $response->setLastModified(new DateTimeImmutable('@' . filemtime($this->filePath)));
+            }
+        }
+
+        $filename = (string) ($options['filename'] ?? '');
+
+        if ($filename !== '') {
+            $disposition = ($options['download'] ?? false) ? 'attachment' : 'inline';
+            $response->withHeader(
+                'Content-Disposition',
+                sprintf('%s; filename="%s"', $disposition, addcslashes($filename, '"\\'))
+            );
+        }
+
+        return $response;
+    }
+
+    /**
+     * Same as response(), but the encoding only runs when the response is sent.
+     */
+    public function stream(array $options = []): StreamedResponse
+    {
+        $format = self::normaliseFormat($options['format'] ?? $this->format());
+
+        return new StreamedResponse(
+            function () use ($format, $options) {
+                yield $this->encode($format, $options['encode'] ?? []);
+            },
+            (int) ($options['status'] ?? Response::HTTP_OK),
+            array_merge(['Content-Type' => self::mimeType($format)], $options['headers'] ?? [])
+        );
+    }
+
+    /**
+     * Convenience wrapper around response() with an attachment disposition.
+     */
+    public function download(string $filename = '', array $options = []): Response
+    {
+        return $this->response(array_merge($options, [
+            'download' => true,
+            'filename' => $filename !== '' ? $filename : basename((string) $this->filePath),
+        ]));
     }
 
     public function destroy(): void
@@ -406,6 +478,20 @@ class Image
             'jpg', 'jpe'   => 'jpeg',
             'tif'          => 'tiff',
             default        => strtolower(trim($format)),
+        };
+    }
+
+    protected static function mimeType(string $format): string
+    {
+        return match ($format) {
+            'jpeg' => 'image/jpeg',
+            'png'  => 'image/png',
+            'gif'  => 'image/gif',
+            'webp' => 'image/webp',
+            'avif' => 'image/avif',
+            'bmp'  => 'image/bmp',
+            'tiff' => 'image/tiff',
+            default => 'application/octet-stream',
         };
     }
 
