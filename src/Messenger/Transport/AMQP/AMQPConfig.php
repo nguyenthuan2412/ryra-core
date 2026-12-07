@@ -1,0 +1,95 @@
+<?php
+
+namespace Ryra\Core\Messenger\Transport\AMQP;
+
+use PhpAmqpLib\Wire\AMQPTable;
+
+/**
+ * Đọc cấu hình kết nối AMQP (config/messenger.php -> connections.amqp).
+ *
+ *  hosts     : danh sách máy chủ [{host, port, user, password, vhost}] (thử lần lượt khi kết nối)
+ *  queue     : queue mặc định khi message không chỉ định
+ *  prefetch  : số message worker nhận trước (= số message xử lý song song)
+ *  exchanges : khai báo exchange {name: {type, durable, auto_delete, arguments}}
+ *  queues    : khai báo queue {name: {durable, exclusive, auto_delete, arguments, exchange}};
+ *              queue không khai báo dùng mặc định: durable, không exclusive, không auto_delete.
+ */
+class AMQPConfig
+{
+    protected const QUEUE_DEFAULTS = ['durable' => true, 'exclusive' => false, 'auto_delete' => false, 'arguments' => [], 'exchange' => null];
+    protected const EXCHANGE_DEFAULTS = ['type' => 'direct', 'durable' => true, 'auto_delete' => false, 'arguments' => []];
+
+    public function __construct(private array $config)
+    {
+    }
+
+    /** @return array<int, array{host: string, port: int, user: string, password: string, vhost: string}> */
+    public function getHosts(): array
+    {
+        $hosts = $this->config['hosts'] ?? [];
+        if ($hosts === []) {
+            $hosts = [[]];
+        }
+
+        return array_map(fn (array $h) => [
+            'host' => (string) ($h['host'] ?? '127.0.0.1'),
+            'port' => (int) ($h['port'] ?? 5672),
+            'user' => (string) ($h['user'] ?? 'guest'),
+            'password' => (string) ($h['password'] ?? 'guest'),
+            'vhost' => (string) ($h['vhost'] ?? '/'),
+        ], array_values($hosts));
+    }
+
+    public function getHost(): array
+    {
+        return $this->getHosts()[0];
+    }
+
+    public function defaultQueue(): string
+    {
+        return (string) ($this->config['queue'] ?? '') ?: 'default';
+    }
+
+    public function prefetch(): int
+    {
+        return max(1, (int) ($this->config['prefetch'] ?? 1));
+    }
+
+    /** Thời gian chờ đọc / ghi socket và heartbeat (giây). */
+    public function timeouts(): array
+    {
+        return [
+            'connection' => (float) ($this->config['connection_timeout'] ?? 5.0),
+            'read_write' => (float) ($this->config['read_write_timeout'] ?? 130.0),
+            'heartbeat' => (int) ($this->config['heartbeat'] ?? 60),
+        ];
+    }
+
+    /** @return array{durable: bool, exclusive: bool, auto_delete: bool, arguments: AMQPTable, exchange: ?string} */
+    public function getQueueConfig(string $name): array
+    {
+        $cfg = array_merge(self::QUEUE_DEFAULTS, (array) ($this->config['queues'][$name] ?? []));
+        $cfg['arguments'] = self::table($cfg['arguments']);
+
+        return $cfg;
+    }
+
+    public function hasExchange(string $name): bool
+    {
+        return isset($this->config['exchanges'][$name]);
+    }
+
+    /** @return array{type: string, durable: bool, auto_delete: bool, arguments: AMQPTable} */
+    public function getExchangeConfig(string $name): array
+    {
+        $cfg = array_merge(self::EXCHANGE_DEFAULTS, (array) ($this->config['exchanges'][$name] ?? []));
+        $cfg['arguments'] = self::table($cfg['arguments']);
+
+        return $cfg;
+    }
+
+    protected static function table(mixed $args): AMQPTable
+    {
+        return $args instanceof AMQPTable ? $args : new AMQPTable(is_array($args) ? $args : []);
+    }
+}
