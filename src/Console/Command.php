@@ -144,7 +144,7 @@ abstract class Command extends SymfonyCommand
     }
 
     /**
-     * Đẩy giá trị option/argument từ input vào các property có attribute tương ứng.
+     * Push option/argument values ​​from input into properties with corresponding attributes.
      */
     private function hydrateInput(): void
     {

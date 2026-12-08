@@ -19,9 +19,9 @@ class Application extends ConsoleApplication
     }
 
     /**
-     * Chạy application hiện tại.
+     * Run the current application.
      * 
-     * @return int Nếu không có lỗi sẽ return 0 và ngược lại sẽ return 1 error code.
+     * @return int If there is no error, it will return 0 and otherwise it will return 1 error code.
      */
     public function run(?InputInterface $input = null, ?OutputInterface $output = null): int
     {
