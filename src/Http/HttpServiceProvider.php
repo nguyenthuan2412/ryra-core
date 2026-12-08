@@ -18,7 +18,7 @@ class HttpServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Set trusted proxies một lần khi bootstrap (phù hợp với Swoole)
+        // Set trusted proxies once when bootstrap (consistent with Swoole)
         Request::setTrustedProxies(
             config('app.trusted_proxies', []),
             Request::HEADER_X_FORWARDED_FOR |

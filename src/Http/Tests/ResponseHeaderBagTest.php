@@ -10,7 +10,7 @@ use Ryra\Core\Http\ResponseHeaderBag;
 class ResponseHeaderBagTest extends TestCase
 {
     /**
-     * Toàn bộ property của bag (kể cả protected/private) để so sánh trạng thái.
+     * All bag properties (including protected/private) to compare status.
      */
     private function state(ResponseHeaderBag $bag): array
     {
@@ -18,7 +18,7 @@ class ResponseHeaderBagTest extends TestCase
     }
 
     /**
-     * Đường chậm: chạy logic gốc (replace([]) set Cache-Control rỗng rồi tạo Date) trên bag rỗng.
+     * Slow path: run original logic (replace([]) set empty Cache-Control then create Date) on empty bag.
      */
     private function slowEmptyBag(): ResponseHeaderBag
     {
@@ -33,7 +33,7 @@ class ResponseHeaderBagTest extends TestCase
             $second = \time();
             $fast = new ResponseHeaderBag();
             $slow = $this->slowEmptyBag();
-        } while ($second !== \time()); // tránh lệch header Date khi vừa qua giây mới
+        } while ($second !== \time()); // Avoid deviation of the Date header when the new second has just passed
 
         $this->assertSame($this->state($slow), $this->state($fast));
         $this->assertSame(['no-cache, private'], $fast->all('cache-control'));

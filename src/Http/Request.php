@@ -20,8 +20,8 @@ class Request
 
     protected string $protocol;
 
-    // Các bag được tạo lazy ở lần truy cập đầu tiên: phần lớn request không đụng tới cookie/files/body,
-    // nên không phải tạo sẵn 6 object cho mỗi request. Property chỉ có get hook nên vẫn chỉ đọc từ bên ngoài.
+    // Bags are created lazily on first access: most requests leave cookies/files/body untouched,
+    // so you don't have to create 6 objects for each request. Property only has a get hook so it is still only read from the outside.
     private ?HeaderBag $headersBag = null;
     private ?InputBag $cookieBag = null;
     private ?InputBag $queryBag = null;
@@ -130,7 +130,7 @@ class Request
     }
 
     /**
-     * Dữ liệu body: form post, gộp thêm JSON nếu content-type là application/json.
+     * Body data: form post, include JSON if content-type is application/json.
      */
     private function parseBody(): array
     {
@@ -147,7 +147,7 @@ class Request
     }
 
     /**
-     * Có query string không, kiểm tra mà không phải tạo bag.
+     * Is there a query string, check without having to create a bag.
      */
     public function hasQueryInput(): bool
     {
@@ -157,7 +157,7 @@ class Request
     }
 
     /**
-     * Có dữ liệu body (form hoặc JSON) không, kiểm tra mà không phải tạo bag.
+     * Is there body data (form or JSON), check without having to create a bag.
      */
     public function hasBodyInput(): bool
     {
@@ -169,7 +169,7 @@ class Request
             || self::isJsonType($this->swooleRequest?->header['content-type'] ?? null);
     }
 
-    /** "application/json", kể cả có tham số ("application/json; charset=UTF-8") - cổng thanh toán, webhook hay gửi kiểu này. */
+    /** "application/json", even with parameters ("application/json; charset=UTF-8") - payment gateways, webhooks or this type of send. */
     private static function isJsonType(?string $contentType): bool
     {
         return $contentType !== null && strtolower(trim(explode(';', $contentType)[0])) === 'application/json';
@@ -431,7 +431,7 @@ class Request
             return $this->isFromTrustedProxyCache = false;
         }
 
-        // Nếu có 'remote_addr' trong trusted proxies → trust tất cả
+        // If there is 'remote_addr' in trusted proxies → trust all
         if (in_array('remote_addr', self::$trustedProxies, true)) {
             return $this->isFromTrustedProxyCache = true;
         }
@@ -787,7 +787,7 @@ class Request
     }
 
     /**
-     * Version của route đang xử lý, null nếu route là version neutral.
+     * Version of the route being processed, null if the route is version neutral.
      */
     public function apiVersion(): ?string
     {

@@ -20,7 +20,7 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
     }
 
     /**
-     * Tạo nhanh từ header của Swoole (mỗi key một giá trị): gán thẳng, không đi qua set() cho từng header.
+     * Quickly create from Swoole's header (each key has a value): assign directly, without going through set() to each header.
      */
     public static function fromSwoole(array $headers): self
     {

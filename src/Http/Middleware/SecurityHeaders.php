@@ -6,8 +6,8 @@ use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
 
 /**
- * Header bảo mật áp dụng cho mọi response.
- * HSTS chỉ có hiệu lực khi trang được phục vụ qua HTTPS (Cloudflare luôn bật HTTPS cho pinxa.cloud).
+ * The security header applies to all responses.
+ * HSTS is only effective when the page is served over HTTPS (Cloudflare always enables HTTPS for pinxa.cloud).
  */
 class SecurityHeaders
 {
@@ -16,7 +16,7 @@ class SecurityHeaders
         /** @var Response $response */
         $response = $next($request);
 
-        // 1 năm. Chưa bật preload/includeSubDomains cho đến khi toàn bộ subdomain chắc chắn HTTPS.
+        // one year. Do not enable preload/includeSubDomains until the entire subdomain is securely HTTPS.
         $response->withHeader('Strict-Transport-Security', 'max-age=31536000');
 
         return $response;

@@ -17,9 +17,9 @@ class ResponseHeaderBag extends HeaderBag
     protected array $headerNames = [];
 
     /**
-     * Trạng thái mặc định (chưa gồm Date) của một bag rỗng, tính một lần mỗi worker.
-     * Đường chậm (set Cache-Control rỗng -> parse + compute cache-control bằng regex) cho ra
-     * cùng một kết quả với mọi response, nên chỉ cần chạy một lần rồi chép lại.
+     * Default state (not including Date) of an empty bag, calculated once per worker.
+     * The slow line (set empty Cache-Control -> parse + compute cache-control with regex) gives
+     * Same result for every response, so just run it once and copy it.
      *
      * @var array{0: array, 1: array, 2: array, 3: array}|null
      */
@@ -279,7 +279,7 @@ class ResponseHeaderBag extends HeaderBag
     }
 
     /**
-     * Header Date theo RFC 7231, cache theo giây (gmdate() mỗi response là thừa).
+     * Header Date according to RFC 7231, cached in seconds (gmdate() per response is redundant).
      */
     private static function httpDate(): string
     {
@@ -293,7 +293,7 @@ class ResponseHeaderBag extends HeaderBag
     }
 
     /**
-     * Chạy đường chậm đúng như constructor gốc trên một bag rỗng, lấy trạng thái (trừ Date).
+     * Run the slow path exactly like the original constructor on an empty bag, get the state (except Date).
      */
     private static function buildEmptyState(): array
     {
