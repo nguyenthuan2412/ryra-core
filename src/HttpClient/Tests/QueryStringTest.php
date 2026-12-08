@@ -7,11 +7,11 @@ use Ryra\Core\HttpClient\Http;
 use Swoole\Coroutine\Http\Client;
 
 /**
- * Query string viết sẵn trong URL phải tới được server với mọi HTTP method.
+ * The query string written in the URL must reach the server with every HTTP method.
  *
- * Trước đây chỉ GET/HEAD được gộp query, nên POST tới ".../abc?alt=sse" bị mất
- * hẳn phần "?alt=sse". Lỗi này chỉ lộ ra khi gọi API thật: Gemini trả về JSON
- * gộp thay vì SSE nên phần streaming im lặng không nhả ra chữ nào.
+ * Previously, only GET/HEAD could merge queries, so POST to ".../abc?alt=sse" was lost
+ * the "?alt=sse" part. This error is only exposed when calling the actual API: Gemini returns JSON
+ * combined instead of SSE, so the streaming part is silent without emitting any words.
  */
 class QueryStringTest extends TestCase
 {
@@ -62,7 +62,7 @@ class QueryStringTest extends TestCase
 }
 
 /**
- * Chặn ở tầng client của Swoole để đọc được đường dẫn thật sự gửi đi.
+ * Block at Swoole's client level to read the actual path sent.
  */
 class QueryCapturingHttp extends Http
 {

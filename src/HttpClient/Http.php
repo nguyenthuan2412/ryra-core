@@ -46,15 +46,15 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     protected ?RedirectOption $redirectOption = null;
 
     /**
-     * Handler nhận từng mảnh body ngay khi socket đọc được (SSE, chunked download).
+     * Handler receives each body piece as soon as the socket reads it (SSE, chunked download).
      *
      * @var (callable(string):void)|null
      */
     protected $chunkHandler = null;
 
     /**
-     * Người dùng đã tự chỉ định timeout hay chưa - dùng để biết có được phép
-     * bỏ timeout khi stream hay không.
+     * Whether the user has specified the timeout himself or not - used to know if it is allowed
+     * remove timeout when streaming or not.
      */
     protected bool $timeoutOverridden = false;
 
@@ -79,8 +79,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     }
 
     /**
-     * Đăng ký handler nhận body theo từng mảnh thay vì đợi nhận đủ response.
-     * Khi bật, Response trả về chỉ còn status và headers - body đã được đẩy hết
+     * Register a handler to receive the body piece by piece instead of waiting for a full response.
+     * When enabled, the Response returned only status and headers - the body has been pushed
      * qua handler.
      */
     public function onChunk(callable $handler): static
@@ -90,10 +90,10 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     }
 
     /**
-     * Gửi request và đọc body theo luồng. Dùng cho SSE (LLM streaming) hoặc
-     * tải file lớn mà không muốn giữ toàn bộ nội dung trong bộ nhớ.
+     * Send request and read body according to stream. Used for SSE (LLM streaming) or
+     * Download large files without keeping the entire content in memory.
      *
-     * Lưu ý: request dạng stream không tự retry vì các mảnh đã được đẩy đi.
+     * Note: stream requests do not automatically retry because the fragments have already been pushed.
      */
     public function stream(string $url, callable $handler, iterable $params = [], string $method = 'POST'): Response
     {
@@ -301,8 +301,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     }
 
     /**
-     * Gắn write_func của Swoole khi có chunk handler để body được đẩy ra ngoài
-     * theo từng mảnh thay vì gom hết vào bộ nhớ.
+     * Attach Swoole's write_func when there is a chunk handler so that the body is pushed out
+     * piece by piece instead of storing it all in memory.
      */
     protected function buildClientConfigs(): array
     {
@@ -313,8 +313,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         $configs = $this->configs;
         $handler = $this->chunkHandler;
 
-        // Handler trả về false = người gọi muốn dừng: đóng kết nối ngay để máy chủ ngừng gửi
-        // (với LLM: ngừng sinh token, ngừng tính tiền) thay vì đọc tiếp đến hết.
+        // Handler returns false = caller wants to stop: close connection now so server stops sending
+        // (with LLM: stop generating tokens, stop charging) instead of reading until the end.
         $configs['write_func'] = static function ($client, string $data) use ($handler) {
             if ($handler($data) === false) {
                 $client->close();
@@ -325,8 +325,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
             return null;
         };
 
-        // Stream có thể kéo dài hàng phút (LLM vừa suy nghĩ vừa sinh token).
-        // Nếu người gọi không tự chỉ định thì bỏ giới hạn thời gian.
+        // Stream can last for minutes (LLM thinks and generates tokens).
+        // If the caller does not specify himself, remove the time limit.
         if (!$this->timeoutOverridden) {
             $configs['timeout'] = -1;
         }
@@ -340,8 +340,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         $savedBaseUrl = $this->baseUrl;
         $savedQuery = $this->query;
 
-        // Request dạng stream không retry được: các mảnh body đã đẩy sang handler,
-        // gọi lại lần nữa sẽ khiến consumer nhận dữ liệu trùng.
+        // Stream request cannot be retried: body fragments have been pushed to the handler,
+        // Calling it again will cause the consumer to receive duplicate data.
         if (!is_null($this->chunkHandler)) {
             return $this->followRedirects($url, $method, $params);
         }
@@ -452,8 +452,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         $host = $parsed->host();
         $path = $parsed->path() !== '' ? $parsed->path() : '/';
 
-        // Query viết sẵn trong URL phải được giữ với mọi method. Trước đây chỉ
-        // gộp cho GET/HEAD nên POST tới ".../path?a=b" bị mất hẳn phần "?a=b".
+        // The query written in the URL must be kept with all methods. Previously only
+        // combined for GET/HEAD, so POST to ".../path?a=b" completely lost the "?a=b" part.
         $this->query = array_merge($this->query, $parsed->query()->toArray());
 
         if (in_array($method, ['GET', 'HEAD'])) {
@@ -570,22 +570,22 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     }
 
     /**
-     * Tự build multipart/form-data body cho HTTP/2 (vì Swoole Http2Client không có addFile()).
-     * Trả về [body_string, boundary].
+     * Build your own multipart/form-data body for HTTP/2 (because Swoole Http2Client does not have addFile()).
+     * Returns [body_string, boundary].
      */
     private function buildMultipartBody(array $params): array
     {
         $boundary = '----SwooleBoundary' . bin2hex(random_bytes(8));
         $body     = '';
 
-        // Các field text thông thường
+        // Regular text fields
         foreach ($params as $name => $value) {
             $body .= "--{$boundary}\r\n";
             $body .= "Content-Disposition: form-data; name=\"{$name}\"\r\n\r\n";
             $body .= "{$value}\r\n";
         }
 
-        // Các file đính kèm
+        // Attached files
         foreach ($this->files as $name => [$path, $mimeType, $fileName, $offset, $length]) {
             $fileName = $fileName !== '' ? $fileName : basename($path);
             $mimeType = $mimeType !== '' ? $mimeType : 'application/octet-stream';

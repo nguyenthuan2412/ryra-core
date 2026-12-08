@@ -355,7 +355,7 @@ class HttpBuilderTest extends TestCase
     }
 
     // =========================================================================
-    // HTTP method tests — dùng TestableHttp (xem cuối file)
+    // HTTP method tests — using TestableHttp (see end of file)
     // =========================================================================
 
     // =========================================================================
