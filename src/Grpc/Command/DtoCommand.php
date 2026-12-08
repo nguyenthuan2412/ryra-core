@@ -11,26 +11,26 @@ use Ryra\Core\Console\Command;
 
 #[AsCommand(
     name: 'grpc:dto',
-    description: 'Sinh DTO #[Message], enum và interface #[Service] từ file .proto (vd .proto của service khác)'
+    description: 'Generate DTO #[Message], enum and interface #[Service] from .proto file (eg .proto of another service)'
 )]
 class DtoCommand extends Command
 {
-    #[Argument('File .proto (các file import sẽ được sinh kèm)')]
+    #[Argument('.proto file (imported files will be generated)')]
     private array $files;
 
-    #[Option('Module chứa class sinh ra, vd Billing => Ryra\Modules\Billing\Grpc', 'm')]
+    #[Option('The module contains the generated class, for example Billing => Ryra\\Modules\\Billing\\Grpc', 'm')]
     private string $module = '';
     
-    #[Option('Namespace gốc (thay cho --module)')]
+    #[Option('Original Namespace (instead of --module)')]
     private string $namespace = '';
     
-    #[Option('Thư mục ghi file (thay cho --module)')]
+    #[Option('Directory to write files (instead of --module)')]
     private string $path = '';
     
-    #[Option('Thư mục tìm file import', 'I')]
+    #[Option('Directory to find the import file', 'I')]
     private array $include = [];
     
-    #[Option('Chỉ in ra màn hình, không ghi file')]
+    #[Option('Only print to screen, not write to file')]
     private bool $dryRun = false;
 
     public function handle(): void
@@ -43,7 +43,7 @@ class DtoCommand extends Command
                 : base_path(join_paths('modules', Str::snake($module), 'src', 'Grpc'));
         }
         if ($this->namespace === '' || $this->path === '') {
-            $this->error('Cần --module=<Tên module>, hoặc cả --namespace và --path.');
+            $this->error('Needs --module=<Module name>, or both --namespace and --path.');
             return;
         }
 

@@ -5,8 +5,8 @@ namespace Ryra\Core\Grpc\Metadata;
 final class MethodMetadata
 {
     /**
-     * @param int|null $requestPosition Vị trí tham số nhận request trong method PHP.
-     * @param int|null $contextPosition Vị trí tham số ServerContext (nếu có).
+     * @param int|null $requestPosition Location of request parameter in PHP method.
+     * @param int|null $contextPosition ServerContext parameter location (if any).
      */
     public function __construct(
         public readonly string $phpMethod,

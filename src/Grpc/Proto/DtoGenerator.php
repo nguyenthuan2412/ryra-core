@@ -6,14 +6,14 @@ use Ryra\Core\Grpc\Exception\MetadataException;
 use Ryra\Core\Grpc\Metadata\MetadataFactory;
 
 /**
- * Sinh class DTO #[Message], enum #[Enum] và interface #[Service] từ file .proto,
- * để gọi / implement service của hệ thống khác mà không cần protoc hay google/protobuf.
+ * Generate class DTO #[Message], enum #[Enum] and interface #[Service] from .proto file,
+ * to call/implement another system's service without protoc or google/protobuf.
  *
  *   $files = (new DtoGenerator('Ryra\Modules\Billing\Grpc'))->generate(['proto/payment.proto']);
  *   // ['Payment/V1/Invoice.php' => '<?php ...', ...]
  *
- * Mỗi package proto thành một sub namespace (payment.v1 => Payment\V1). Message lồng nhau được
- * làm phẳng (Order.Item => OrderItem). Field trong oneof thành field nullable riêng.
+ * Each proto package becomes a sub namespace (payment.v1 => Payment\V1). Messages can be nested
+ * flatten(Order.Item => OrderItem). Field in oneof becomes a separate nullable field.
  */
 final class DtoGenerator
 {
@@ -27,7 +27,7 @@ final class DtoGenerator
         'bool' => ['bool', 'Bool'], 'string' => ['string', 'String'], 'bytes' => ['string', 'Bytes'],
     ];
 
-    /** Kiểu proto mà PHP suy ra được, không cần ghi type trong #[Field]. */
+    /** The proto type that PHP can infer, no need to write the type in #[Field]. */
     private const INFERRED = ['double' => true, 'int64' => true, 'bool' => true, 'string' => true];
 
     private const RESERVED = [
@@ -46,12 +46,12 @@ final class DtoGenerator
     /** @var array<string, array> fullName proto => {kind, def, package, class, file} */
     private array $symbols = [];
 
-    /** @var array<string, array> path => file đã parse */
+    /** @var array<string, array> path => parsed file */
     private array $files = [];
 
     /**
-     * @param string $namespace Namespace gốc cho class sinh ra.
-     * @param string[] $includePaths Thư mục tìm file import (ngoài thư mục của file đang import).
+     * @param string $namespace Original namespace for the generated class.
+     * @param string[] $includePaths Directory to find the imported file (in addition to the directory of the file being imported).
      */
     public function __construct(
         private readonly string $namespace,
@@ -60,7 +60,7 @@ final class DtoGenerator
 
     /**
      * @param string[] $protoFiles
-     * @return array<string, string> đường dẫn tương đối (theo namespace gốc) => nội dung file PHP
+     * @return array<string, string> relative path (according to the original namespace) => PHP file content
      */
     public function generate(array $protoFiles): array
     {
@@ -116,7 +116,7 @@ final class DtoGenerator
     private function resolveImport(string $import, string $from): ?string
     {
         if (\str_starts_with($import, 'google/protobuf/')) {
-            // Well-known types: Timestamp / Empty được framework hỗ trợ sẵn, kiểu khác báo lỗi khi dùng.
+            // Well-known types: Timestamp / Empty are supported by the framework, other types give errors when used.
             return null;
         }
         foreach ([\dirname($from), ...$this->includePaths] as $dir) {
@@ -267,7 +267,7 @@ final class DtoGenerator
     }
 
     /**
-     * @return array{0: string, 1: bool} [khai báo tham số constructor, có dùng Type::]
+     * @return array{0: string, 1: bool} [declares constructor parameters, using Type::]
      */
     private function renderField(array $field, string $scope, string $namespace, string $where): array
     {
@@ -376,7 +376,7 @@ final class DtoGenerator
     }
 
     /**
-     * @return array{0: array<string, int>, 1: bool} [case PHP => value, có dùng prefix tên enum không]
+     * @return array{0: array<string, int>, 1: bool} [case PHP => value, whether to use enum name prefix]
      */
     private function enumCases(array $symbol): array
     {
@@ -388,7 +388,7 @@ final class DtoGenerator
 
         $values = [];
         foreach ($symbol['def']['values'] as $name => $value) {
-            // Alias (allow_alias) trùng value: PHP backed enum không cho trùng, giữ tên đầu tiên.
+            // Alias (allow_alias) duplicate value: PHP backed enum does not allow duplicates, keeps the first name.
             if (!\in_array($value, $values, true)) {
                 $values[$name] = $value;
             }
@@ -397,7 +397,7 @@ final class DtoGenerator
             throw new MetadataException("Enum [{$symbol['def']['fullName']}] has no values");
         }
 
-        // Ryra xuất tên value = PREFIX_ + UPPER_SNAKE(case), PREFIX = UPPER_SNAKE(tên enum).
+        // Ryra outputs name value = PREFIX_ + UPPER_SNAKE(case), PREFIX = UPPER_SNAKE(enum name).
         $exportName = \str_replace('.', '', $symbol['protoName']);
         $prefix = \strtoupper(MetadataFactory::snake($exportName)) . '_';
 
@@ -418,8 +418,8 @@ final class DtoGenerator
             return $cache[$key] = [$cases, $usePrefix];
         }
 
-        // Tên value không theo UPPER_SNAKE_CASE: vẫn sinh case hợp lệ. Wire format chỉ dùng số
-        // nên vẫn tương thích, chỉ khác tên khi xuất lại .proto bằng `grpc:proto`.
+        // Value name does not follow UPPER_SNAKE_CASE: still generates a valid case. Wire format only uses numbers
+        // so still compatible, just different names when re-exporting the .proto with `grpc:proto`.
         $cases = [];
         foreach ($values as $name => $value) {
             $case = self::studly(\strtolower(\preg_replace('/[^A-Za-z0-9_]/', '_', $name)));

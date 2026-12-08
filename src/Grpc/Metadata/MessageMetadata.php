@@ -8,8 +8,8 @@ final class MessageMetadata
     public readonly array $fieldsByNumber;
 
     /**
-     * @param array<string, FieldMetadata> $fields Theo tên property, đúng thứ tự khai báo.
-     * @param string|null $wellKnown Đường dẫn import nếu là well-known type (vd google/protobuf/empty.proto).
+     * @param array<string, FieldMetadata> $fields According to property name, correct declaration order.
+     * @param string|null $wellKnown Import path if well-known type (eg google/protobuf/empty.proto).
      */
     public function __construct(
         public readonly string $class,

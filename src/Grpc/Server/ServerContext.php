@@ -6,9 +6,9 @@ use Ryra\Core\Grpc\Metadata\MethodMetadata;
 use Ryra\Core\Grpc\Metadata\ServiceMetadata;
 
 /**
- * Thông tin của một lời gọi rpc: metadata (header) client gửi lên, deadline,
- * và nơi đặt header/trailer trả về. Khai báo tham số kiểu ServerContext trong
- * method của service để nhận object này.
+ * Information of an rpc call: metadata (header) sent by client, deadline,
+ * and where to place the return header/trailer. Declare a parameter of type ServerContext in
+ * service method to receive this object.
  */
 final class ServerContext
 {
@@ -19,7 +19,7 @@ final class ServerContext
     private array $attributes = [];
 
     /**
-     * @param array<string, string> $metadata Header client gửi (key viết thường).
+     * @param array<string, string> $metadata Header sent by client (key in lower case).
      */
     public function __construct(
         public readonly ServiceMetadata $service,
@@ -46,7 +46,7 @@ final class ServerContext
     }
 
     /**
-     * Tên đầy đủ của rpc, vd: /user.v1.UserService/GetUser
+     * Full name of rpc, eg: /user.v1.UserService/GetUser
      */
     public function fullMethod(): string
     {
@@ -101,7 +101,7 @@ final class ServerContext
     }
 
     /**
-     * Lưu dữ liệu tuỳ ý (vd interceptor xác thực lưu user hiện tại).
+     * Save arbitrary data (eg authentication interceptor saves current user).
      */
     public function set(string $key, mixed $value): void
     {

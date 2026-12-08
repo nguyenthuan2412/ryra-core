@@ -7,8 +7,8 @@ use Ryra\Core\Grpc\Protobuf\Type;
 final class FieldMetadata
 {
     /**
-     * @param string|null $class Class message / enum / DateTime khi type là Message, Enum hoặc Timestamp.
-     * @param Type|null $keyType Khác null nghĩa là field là map<keyType, type>.
+     * @param string|null $class Class message / enum / DateTime when type is Message, Enum or Timestamp.
+     * @param Type|null $keyType Non-null means the field is map<keyType, type>.
      */
     public function __construct(
         public readonly string $property,
@@ -32,7 +32,7 @@ final class FieldMetadata
     }
 
     /**
-     * proto3 `optional`: scalar nullable có presence.
+     * proto3 `optional`: scalar nullable with presence.
      */
     public function isOptional(): bool
     {

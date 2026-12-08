@@ -1,10 +1,10 @@
 syntax = "proto3";
 package common.v1;
 
-// Địa chỉ
+// Address
 message Address {
   string street = 1;
-  string city = 2; // trailing comment, bỏ qua
+  string city = 2; // trailing comment, ignored
 }
 
 enum Status {

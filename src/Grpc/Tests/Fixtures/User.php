@@ -6,7 +6,7 @@ use Ryra\Core\Grpc\Attributes\Field;
 use Ryra\Core\Grpc\Attributes\Message;
 use Ryra\Core\Grpc\Protobuf\Type;
 
-#[Message(comment: 'Thông tin người dùng')]
+#[Message(comment: 'User information')]
 final class User
 {
     public function __construct(

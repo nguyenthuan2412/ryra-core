@@ -7,8 +7,8 @@ use Closure;
 /**
  * Interceptor (middleware) cho gRPC server.
  *
- * $request là message (unary / server streaming) hoặc iterable các message (client streaming).
- * Gọi $next($request, $context) để chạy tiếp, giá trị trả về là response (hoặc iterable khi server streaming).
+ * $request is message (unary / server streaming) or iterable messages (client streaming).
+ * Call $next($request, $context) to continue running, the return value is response (or iterable when the server is streaming).
  */
 interface Interceptor
 {

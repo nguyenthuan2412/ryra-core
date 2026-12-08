@@ -55,7 +55,7 @@ class GrpcServiceProvider extends ServiceProvider
         $console->register(ExportProtoCommand::class);
         $console->register(ListCommand::class);
 
-        // Khai báo trong *.module.php: 'grpc_services' => [UserService::class]
+        // Declared in *.module.php: 'grpc_services' => [UserService::class]
         $this->app->get('module.manager')->addExtend('grpc_services', function (array $services, Module $module) {
             $registry = $this->app->get('grpc.registry');
             foreach ($services as $service) {

@@ -5,7 +5,7 @@ namespace Ryra\Core\Grpc\Metadata;
 final class EnumMetadata
 {
     /**
-     * @param array<string, int> $values Tên value trong proto => số.
+     * @param array<string, int> $values ​​Value name in proto => number.
      */
     public function __construct(
         public readonly string $class,

@@ -5,10 +5,10 @@ namespace Ryra\Core\Grpc\Attributes;
 use Attribute;
 
 /**
- * Tuỳ chỉnh một rpc.
+ * Customize an rpc.
  *
- * - name: tên rpc trong .proto (mặc định là tên method viết hoa chữ cái đầu).
- * - request / response: class message, bắt buộc khi tham số/kiểu trả về là iterable (stream).
+ * - name: rpc name in .proto (default is method name with first letter capitalized).
+ * - request / response: class message, required when the parameter/return type is iterable (stream).
  */
 #[Attribute(Attribute::TARGET_METHOD)]
 final class Rpc

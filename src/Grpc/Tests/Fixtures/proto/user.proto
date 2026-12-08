@@ -8,8 +8,8 @@ import "google/protobuf/empty.proto";
 
 option go_package = "example.com/user";
 
-/* Người dùng
- * trong hệ thống */
+/* User
+ * in the system */
 message User {
   int64 id = 1;
   string full_name = 2;
@@ -49,9 +49,9 @@ message User {
 
 message GetUserRequest { int64 id = 1; }
 
-// Quản lý user
+// Manages users
 service UserService {
-  // Lấy 1 user
+  // Get one user
   rpc GetUser(GetUserRequest) returns (User);
   rpc ListUsers(GetUserRequest) returns (stream User);
   rpc ImportUsers(stream User) returns (GetUserRequest);

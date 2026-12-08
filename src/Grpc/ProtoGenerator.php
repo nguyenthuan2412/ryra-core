@@ -11,10 +11,10 @@ use Ryra\Core\Grpc\Metadata\ServiceMetadata;
 use Ryra\Core\Grpc\Protobuf\Type;
 
 /**
- * Sinh nội dung file .proto từ các class #[Service] / #[Message].
+ * Generate .proto file content from #[Service] / #[Message] classes.
  *
- * Mỗi package proto là một file `<package>.proto`. Message/enum không khai báo package
- * sẽ thuộc package của service đầu tiên sử dụng nó.
+ * Each proto package is a `<package>.proto` file. Message/enum does not declare package
+ * will belong to the package of the first service that uses it.
  */
 final class ProtoGenerator
 {
@@ -25,7 +25,7 @@ final class ProtoGenerator
     private array $files = [];
 
     /**
-     * @param array<string, string> $options File option thêm vào mọi file (vd go_package, java_multiple_files).
+     * @param array<string, string> $options File options added to all files (eg go_package, java_multiple_files).
      */
     public function __construct(
         private readonly array $options = [],
@@ -33,8 +33,8 @@ final class ProtoGenerator
 
     /**
      * @param ServiceMetadata[] $services
-     * @param string[] $messages Thêm message không gắn với service nào.
-     * @return array<string, string> tên file => nội dung
+     * @param string[] $messages Add a message not associated with any service.
+     * @return array<string, string> file name => content
      */
     public function generate(array $services, array $messages = [], string $defaultPackage = 'app'): array
     {
@@ -124,7 +124,7 @@ final class ProtoGenerator
     }
 
     /**
-     * Tên kiểu khi tham chiếu từ $fromPackage, đồng thời ghi nhận import cần thiết.
+     * The style name when referenced from $fromPackage, while noting the necessary imports.
      */
     private function typeName(string $class, bool $isEnum, string $fromPackage): string
     {
@@ -162,7 +162,7 @@ final class ProtoGenerator
 
     private function render(string $package, array $file): string
     {
-        // Render phần thân trước để thu thập import.
+        // Render the body first to collect imports.
         $body = [];
 
         foreach ($file['services'] as $service) {

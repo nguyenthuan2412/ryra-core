@@ -53,7 +53,7 @@ class FrameAndMetadataTest extends TestCase
 
     public function test_grpc_message_and_timeout_encoding(): void
     {
-        $this->assertSame('Kh%C3%B4ng t%C3%ACm th%E1%BA%A5y 100%25', GrpcKernel::encodeMessage('Không tìm thấy 100%'));
+        $this->assertSame('Kh%C3%B4ng t%C3%ACm th%E1%BA%A5y 100%25', GrpcKernel::encodeMessage('Not found 100%'));
         $this->assertEqualsWithDelta(microtime(true) + 1.5, ServerContext::parseTimeout('1500m'), 0.05);
         $this->assertNull(ServerContext::parseTimeout('abc'));
     }

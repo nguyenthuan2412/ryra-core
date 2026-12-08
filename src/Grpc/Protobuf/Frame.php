@@ -5,8 +5,8 @@ namespace Ryra\Core\Grpc\Protobuf;
 use Ryra\Core\Grpc\Exception\DecodeException;
 
 /**
- * Đóng gói message theo gRPC over HTTP/2:
- * 1 byte compressed flag + 4 byte độ dài (big-endian) + payload.
+ * Packaging messages according to gRPC over HTTP/2:
+ * 1 byte compressed flag + 4 bytes length (big-endian) + payload.
  */
 final class Frame
 {
@@ -19,7 +19,7 @@ final class Frame
     }
 
     /**
-     * Tách tất cả message trong body.
+     * Separate all messages in the body.
      *
      * @return string[]
      */

@@ -3,9 +3,9 @@
 namespace Ryra\Core\Grpc\Protobuf;
 
 /**
- * Kiểu dữ liệu protobuf.
+ * Protobuf data type.
  *
- * Scalar dùng trực tiếp, Message/Enum/Timestamp được suy ra từ kiểu PHP của property.
+ * Scalar uses it directly, Message/Enum/Timestamp is inferred from the PHP type of the property.
  */
 enum Type: string
 {
@@ -29,7 +29,7 @@ enum Type: string
     case Timestamp = 'google.protobuf.Timestamp';
 
     /**
-     * Kiểu được phép làm key của map.
+     * Types are allowed as map keys.
      */
     public function isValidMapKey(): bool
     {

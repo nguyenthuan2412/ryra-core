@@ -11,17 +11,17 @@ use Ryra\Core\Console\Command;
 
 #[AsCommand(
     name: 'grpc:proto',
-    description: 'Xuất file .proto từ các class #[Service]/#[Message] để chia sẻ cho service khác'
+    description: 'Export .proto files from #[Service]/#[Message] classes to share with other services'
 )]
 class ExportProtoCommand extends Command
 {
     #[Inject('grpc.registry')]
     private ServiceRegistry $registry;
 
-    #[Option('Thư mục xuất file .proto', 'output', 'o')]
+    #[Option('.proto file export directory', 'output', 'o')]
     private string $path = '';
 
-    #[Option('Chỉ in ra màn hình, không ghi file')]
+    #[Option('Only print to screen, not write to file')]
     private bool $dryRun = false;
 
     public function handle(): void

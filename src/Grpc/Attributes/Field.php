@@ -6,14 +6,14 @@ use Attribute;
 use Ryra\Core\Grpc\Protobuf\Type;
 
 /**
- * Tuỳ chỉnh một field của message.
+ * Customize a field of the message.
  *
- * - number: số thứ tự field (tag). Bỏ trống thì tự đánh số tiếp theo theo thứ tự khai báo.
- *   Khuyến nghị luôn đặt số cố định để giữ tương thích khi thêm/bớt field.
- * - type: kiểu proto (Type::Int32, Type::Sint64, ...) hoặc class message/enum.
- *   Với property kiểu array, đây là kiểu của từng phần tử (repeated) hoặc kiểu value (map).
- * - key: đặt khi field là map, là kiểu của key (Type::String, Type::Int64, ...).
- * - name: tên field trong .proto (mặc định là snake_case của tên property).
+ * - number: field number (tag). If left blank, enter the next number in the order of declaration.
+ *   It is recommended to always set a fixed number to maintain compatibility when adding/removing fields.
+ * - type: proto type (Type::Int32, Type::Sint64, ...) or class message/enum.
+ *   With an array property, this is the type of each element (repeated) or value type (map).
+ * - key: set when the field is a map, is the type of the key (Type::String, Type::Int64, ...).
+ * - name: field name in .proto (default is snake_case of property name).
  */
 #[Attribute(Attribute::TARGET_PROPERTY)]
 final class Field

@@ -14,7 +14,7 @@ use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
 
 /**
- * Xử lý request gRPC (HTTP/2, content-type application/grpc) trên Swoole server.
+ * Handle gRPC requests (HTTP/2, content-type application/grpc) on the Swoole server.
  */
 final class GrpcKernel
 {
@@ -24,7 +24,7 @@ final class GrpcKernel
     ];
 
     /**
-     * @param string[] $interceptors Class implement Interceptor, chạy theo thứ tự khai báo.
+     * @param string[] $interceptors Class implements Interceptor, runs in order of declaration.
      */
     public function __construct(
         private readonly ServiceRegistry $registry,
@@ -84,8 +84,8 @@ final class GrpcKernel
 
             $result = $this->pipeline($implementation, $method)($input, $context);
 
-            // Swoole không hỗ trợ write() (chunk) trên HTTP/2, nên các message của
-            // server streaming được gom lại và gửi một lần cùng trailer.
+            // Swoole does not support write() (chunk) on HTTP/2, so messages of
+            // Server streams are aggregated and sent once with the trailer.
             $body = '';
             if ($method->serverStreaming) {
                 foreach ($result as $message) {
@@ -135,7 +135,7 @@ final class GrpcKernel
                 } elseif ($i === $method->contextPosition) {
                     $arguments[] = $context;
                 } else {
-                    break; // tham số optional còn lại dùng giá trị mặc định
+                    break; // The remaining optional parameters use default values
                 }
             }
             return $service->{$method->phpMethod}(...$arguments);
@@ -181,7 +181,7 @@ final class GrpcKernel
     }
 
     /**
-     * grpc-message được percent-encode theo spec.
+     * grpc-message is percent-encoded according to spec.
      */
     public static function encodeMessage(string $message): string
     {

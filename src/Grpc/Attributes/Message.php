@@ -5,10 +5,10 @@ namespace Ryra\Core\Grpc\Attributes;
 use Attribute;
 
 /**
- * Đánh dấu một class là protobuf message.
+ * Mark a class as protobuf message.
  *
- * - name: tên message trong file .proto (mặc định là tên class).
- * - package: package proto. Bỏ trống thì message sẽ thuộc package của service đầu tiên dùng nó.
+ * - name: message name in the .proto file (default is class name).
+ * - package: package proto. If left blank, the message will belong to the package of the first service that uses it.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final class Message

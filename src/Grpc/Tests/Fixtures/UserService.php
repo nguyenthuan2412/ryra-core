@@ -7,7 +7,7 @@ use Ryra\Core\Grpc\Attributes\Service;
 use Ryra\Core\Grpc\Exception\GrpcException;
 use Ryra\Core\Grpc\Server\ServerContext;
 
-#[Service(package: 'user.v1', comment: 'Quản lý người dùng')]
+#[Service(package: 'user.v1', comment: 'User management')]
 final class UserService
 {
     public function getUser(GetUserRequest $request, ServerContext $context): User

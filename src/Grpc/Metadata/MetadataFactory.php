@@ -19,8 +19,8 @@ use ReflectionNamedType;
 use ReflectionProperty;
 
 /**
- * Đọc attribute + kiểu PHP của class để dựng metadata protobuf.
- * Kết quả được cache theo class trong suốt vòng đời worker.
+ * Read attribute + PHP type of class to build protobuf metadata.
+ * Results are cached by class throughout the worker's lifecycle.
  */
 final class MetadataFactory
 {
@@ -274,7 +274,7 @@ final class MetadataFactory
             $values[$prefix . \strtoupper(self::snake($case->name))] = $case->value;
         }
         if (!\in_array(0, $values, true)) {
-            // proto3 bắt buộc value đầu tiên bằng 0.
+            // proto3 requires the first value to be 0.
             $values = [$prefix . 'UNSPECIFIED' => 0] + $values;
         }
         \asort($values);
@@ -389,7 +389,7 @@ final class MetadataFactory
 
         $requestClass ??= $rpc?->request ?? EmptyMessage::class;
 
-        // Validate sớm để lỗi khai báo hiện ra ngay khi đăng ký service.
+        // Validate early so that the declaration error appears right after registering the service.
         foreach ([$requestClass, $responseClass] as $messageClass) {
             self::forMessage($messageClass);
         }

@@ -8,7 +8,7 @@ use Ryra\Core\Console\Attributes\AsCommand;
 use Ryra\Core\Console\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'grpc:list', description: 'Liệt kê các rpc đã đăng ký')]
+#[AsCommand(name: 'grpc:list', description: 'List registered rpcs')]
 class ListCommand extends Command
 {
     #[Inject('grpc.registry')]

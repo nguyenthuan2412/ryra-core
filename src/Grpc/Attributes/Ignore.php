@@ -5,7 +5,7 @@ namespace Ryra\Core\Grpc\Attributes;
 use Attribute;
 
 /**
- * Bỏ qua property (không serialize) hoặc method (không phải rpc).
+ * Ignore property (not serialize) or method (not rpc).
  */
 #[Attribute(Attribute::TARGET_PROPERTY | Attribute::TARGET_METHOD)]
 final class Ignore {}

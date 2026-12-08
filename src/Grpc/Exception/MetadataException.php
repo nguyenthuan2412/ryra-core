@@ -3,6 +3,6 @@
 namespace Ryra\Core\Grpc\Exception;
 
 /**
- * Khai báo message/service không hợp lệ.
+ * Invalid message/service declaration.
  */
 class MetadataException extends \LogicException {}

@@ -13,12 +13,12 @@ use Swoole\Coroutine\Http2\Client as Http2Client;
 use Swoole\Http2\Request as Http2Request;
 
 /**
- * gRPC client chạy trên coroutine của Swoole (HTTP/2), có pool kết nối.
+ * gRPC client runs on Swoole's coroutine (HTTP/2), with connection pool.
  *
  *   $client = new GrpcClient('127.0.0.1:9501', $codec);
  *   $user = $client->unary('/user.v1.UserService/GetUser', new GetUserRequest(1), User::class);
  *
- *   // hoặc gọi qua service class / interface có #[Service]
+ *   // or call via service class / interface with #[Service]
  *   $users = $client->service(UserService::class);
  *   $user = $users->getUser(new GetUserRequest(1));
  */
@@ -58,7 +58,7 @@ class GrpcClient
     }
 
     /**
-     * Tạo proxy gọi rpc theo tên method PHP của service.
+     * Create a proxy that calls rpc according to the service's PHP method name.
      *
      * @template T
      * @param class-string<T> $service
@@ -85,7 +85,7 @@ class GrpcClient
     }
 
     /**
-     * Server streaming: trả về danh sách message (được buffer cho đến khi stream kết thúc).
+     * Streaming server: returns a list of messages (buffered until the stream ends).
      *
      * @template T of object
      * @param class-string<T> $responseClass
@@ -97,7 +97,7 @@ class GrpcClient
     }
 
     /**
-     * Client streaming: gửi nhiều message, nhận về một response.
+     * Client streaming: send multiple messages, receive one response.
      *
      * @template T of object
      * @param iterable<object> $requests

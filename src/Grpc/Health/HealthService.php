@@ -10,7 +10,7 @@ use Ryra\Core\Grpc\Server\Code;
 /**
  * gRPC Health Checking Protocol - https://github.com/grpc/grpc/blob/master/doc/health-checking.md
  *
- * Mặc định mọi service đã đăng ký đều là SERVING. Đổi trạng thái bằng:
+ * By default, all registered services are SERVING. Change status with:
  *   HealthService::setStatus('user.v1.UserService', ServingStatus::NOT_SERVING);
  */
 #[Service(name: 'Health', package: 'grpc.health.v1')]

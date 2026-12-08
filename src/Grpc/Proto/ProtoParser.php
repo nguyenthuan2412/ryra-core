@@ -5,10 +5,10 @@ namespace Ryra\Core\Grpc\Proto;
 use Ryra\Core\Grpc\Exception\MetadataException;
 
 /**
- * Parser file .proto (proto3) đủ dùng để sinh DTO: message, enum, service, oneof, map, optional,
- * import, comment. Không hỗ trợ proto2 / editions / extensions / group.
+ * Parser file .proto (proto3) is enough to generate DTOs: message, enum, service, oneof, map, optional,
+ * import, comment. Does not support proto2 / editions / extensions / group.
  *
- * Kết quả là array thuần:
+ * The result is a pure array:
  *
  *   file    = {path, package, imports[], messages[], enums[], services[]}
  *   message = {name, fullName, comment, fields[], messages[], enums[]}
@@ -119,7 +119,7 @@ final class ProtoParser
     }
 
     /**
-     * Mỗi field trong oneof được sinh thành field nullable riêng (có presence), tương thích wire format.
+     * Each field in oneof is generated as a separate nullable field (with presence), compatible with wire format.
      */
     private function parseOneof(?string $comment): array
     {
@@ -311,7 +311,7 @@ final class ProtoParser
     }
 
     /**
-     * a.b.C hoặc .a.b.C (tên tuyệt đối).
+     * a.b.C or .a.b.C (absolute name).
      */
     private function parseFullIdent(bool $allowLeadingDot): string
     {
@@ -478,7 +478,7 @@ final class ProtoParser
             if ($char === "\n") {
                 $line++;
                 $i++;
-                // Dòng trống tách comment khỏi khai báo phía sau.
+                // The blank line separates the comment from the following declaration.
                 if ($comments !== [] && \preg_match('/\G[ \t\r]*\n/', $source, $m, 0, $i)) {
                     $comments = [];
                 }
@@ -491,7 +491,7 @@ final class ProtoParser
             if ($char === '/' && ($source[$i + 1] ?? '') === '/') {
                 $end = \strpos($source, "\n", $i);
                 $end = $end === false ? $length : $end;
-                // Comment cuối dòng (sau khai báo trên cùng dòng) không thuộc về khai báo kế tiếp.
+                // The comment at the end of the line (after the declaration on the same line) does not belong to the next declaration.
                 if ($tokens === [] || $tokens[\count($tokens) - 1][2] !== $line) {
                     $comments[] = \trim(\substr($source, $i + 2, $end - $i - 2));
                 }

@@ -4,14 +4,14 @@ namespace Ryra\Core\Grpc\Metadata;
 
 final class ServiceMetadata
 {
-    /** @var array<string, MethodMetadata> theo tên rpc */
+    /** @var array<string, MethodMetadata> by rpc name */
     public readonly array $methods;
 
-    /** @var array<string, MethodMetadata> theo tên method PHP */
+    /** @var array<string, MethodMetadata> by PHP method name */
     public readonly array $methodsByPhpName;
 
     /**
-     * @param string $class Class/interface có attribute #[Service].
+     * @param string $class The class/interface has the #[Service] attribute.
      * @param MethodMetadata[] $methods
      */
     public function __construct(

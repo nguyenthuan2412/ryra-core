@@ -5,9 +5,9 @@ namespace Ryra\Core\Grpc\Attributes;
 use Attribute;
 
 /**
- * Tuỳ chỉnh enum (int-backed) khi sinh ra .proto.
+ * Custom enum (int-backed) when generating .proto.
  *
- * - prefix: thêm tiền tố tên enum vào tên value (USER_STATUS_ACTIVE) theo style guide của protobuf.
+ * - prefix: prefix the enum name to the value name (USER_STATUS_ACTIVE) according to protobuf's style guide.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final class Enum

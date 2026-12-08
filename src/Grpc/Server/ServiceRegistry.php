@@ -8,7 +8,7 @@ use Ryra\Core\Grpc\Metadata\MethodMetadata;
 use Ryra\Core\Grpc\Metadata\ServiceMetadata;
 
 /**
- * Danh sách service gRPC đã đăng ký, tra cứu theo path /package.Service/Method.
+ * List of registered gRPC services, look up under path /package.Service/Method.
  */
 final class ServiceRegistry
 {
@@ -19,8 +19,8 @@ final class ServiceRegistry
     private array $routes = [];
 
     /**
-     * @param string $implementation Class xử lý (có thể implement interface mang #[Service]).
-     * @param array<string, string> $options internal: không sinh .proto cho service này.
+     * @param string $implementation Processing class (can implement interface with #[Service]).
+     * @param array<string, string> $options internal: do not generate .proto for this service.
      */
     public function register(string $implementation, bool $exportProto = true): ServiceMetadata
     {

@@ -5,7 +5,7 @@ namespace Ryra\Core\Grpc\Exception;
 use Ryra\Core\Grpc\Server\Code;
 
 /**
- * Ném trong service để trả về lỗi gRPC cho client.
+ * Thrown in service to return gRPC error to client.
  *
  *   throw new GrpcException(Code::NOT_FOUND, 'User not found');
  *   throw GrpcException::notFound('User not found');

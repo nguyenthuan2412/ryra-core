@@ -92,9 +92,9 @@ class ProtoDtoTest extends TestCase
 
         $message = new $user(
             id: 7,
-            fullName: 'Thuận',
+            fullName: 'Thuan',
             status: $status::InProgress,
-            address: new $address('1 Lê Lợi', 'HCM'),
+            address: new $address('1 Le Loi', 'HCM'),
             primary: new $item('p', 2),
             byId: [5 => new $item('z', -1)],
             createdAt: new \DateTimeImmutable('2026-11-09 10:20:30.123456 UTC'),
@@ -104,7 +104,7 @@ class ProtoDtoTest extends TestCase
         $bytes = $codec->encode($message);
 
         // id=7 (field 1), full_name (field 2), status=2 (field 7)
-        $this->assertStringStartsWith("\x08\x07\x12\x07Thuận\x38\x02", $bytes);
+        $this->assertStringStartsWith("\x08\x07\x12\x07Thuan\x38\x02", $bytes);
         $this->assertStringContainsString(Wire::tag(17, Wire::LEN) . "\x05\x0a\x01p\x10\x02", $bytes);
 
         $decoded = $codec->decode($bytes, $user);

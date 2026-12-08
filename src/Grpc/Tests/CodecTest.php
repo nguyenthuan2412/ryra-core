@@ -47,7 +47,7 @@ class CodecTest extends TestCase
     {
         $user = new User(
             id: 9007199254740993,
-            name: 'Thuận',
+            name: 'Thuan',
             email: 'a@b.c',
             score: -42,
             balance: 12.5,
@@ -55,7 +55,7 @@ class CodecTest extends TestCase
             status: UserStatus::Banned,
             tags: ['php', 'grpc'],
             counters: ['login' => 3, 'post' => -1],
-            address: new Address('1 Lê Lợi', 'HCM'),
+            address: new Address('1 Le Loi', 'HCM'),
             history: [new Address('A', 'B'), new Address('C', 'D')],
             createdAt: new \DateTimeImmutable('2026-11-09 10:20:30.123456 UTC'),
             avatar: "\x00\xFF\x10",
@@ -84,7 +84,7 @@ class CodecTest extends TestCase
 
     public function test_known_wire_bytes(): void
     {
-        // Ví dụ trong tài liệu protobuf: field 1 = 150 => 08 96 01
+        // Example in protobuf documentation: field 1 = 150 => 08 96 01
         $this->assertSame('089601', bin2hex(self::$codec->encode(new GetUserRequest(150))));
         $this->assertSame(150, self::$codec->decode(hex2bin('089601'), GetUserRequest::class)->id);
     }

@@ -5,7 +5,7 @@ namespace Ryra\Core\Grpc\Client;
 use Ryra\Core\Grpc\Protobuf\Codec;
 
 /**
- * Quản lý các kết nối client khai báo trong config/grpc.php (mục clients).
+ * Manage client connections declared in config/grpc.php (clients section).
  */
 final class ClientManager
 {
@@ -31,7 +31,7 @@ final class ClientManager
     }
 
     /**
-     * Tạo client tới một địa chỉ bất kỳ (không cần khai báo trong config).
+     * Create a client to any address (no need to declare in config).
      */
     public function to(string $address, array $options = []): GrpcClient
     {

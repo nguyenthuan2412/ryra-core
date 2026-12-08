@@ -5,7 +5,7 @@ namespace Ryra\Core\Grpc\Client;
 use Ryra\Core\Grpc\Metadata\ServiceMetadata;
 
 /**
- * Proxy gọi rpc theo signature của service class/interface.
+ * The proxy calls rpc according to the signature of the service class/interface.
  *
  *   $users = $client->service(UserServiceInterface::class);
  *   $user = $users->getUser(new GetUserRequest(1));
