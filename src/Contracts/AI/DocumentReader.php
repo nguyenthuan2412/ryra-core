@@ -7,7 +7,7 @@ use Ryra\Core\AI\VectorStore\Document;
 interface DocumentReader
 {
     /**
-     * Đọc nguồn dữ liệu và trả về danh sách tài liệu thô, chưa cắt nhỏ.
+     * Reads the data source and returns the raw, uncut list of documents.
      *
      * @return array<int, Document>
      */

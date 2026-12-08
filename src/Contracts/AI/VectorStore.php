@@ -8,30 +8,30 @@ use Ryra\Core\AI\VectorStore\SearchQuery;
 interface VectorStore
 {
     /**
-     * Thêm (hoặc ghi đè theo id) các tài liệu vào kho vector.
-     * Tài liệu chưa có embedding sẽ được nhúng tự động.
+     * Add (or overwrite by id) documents to the vector store.
+     * Documents that do not yet have embedding will be embedded automatically.
      *
      * @param array<int, Document>|Document $documents
-     * @param string|null                   $collection Bỏ trống thì dùng collection mặc định trong config.
+     * @param string|null $collection If left blank, use the default collection in config.
      */
     public function add(array|Document $documents, ?string $collection = null): void;
 
     /**
-     * Xoá tài liệu theo danh sách id.
+     * Delete documents by id list.
      *
      * @param array<int, string> $ids
      */
     public function delete(array $ids, ?string $collection = null): void;
 
     /**
-     * Tìm các tài liệu gần nhất với câu truy vấn.
+     * Find documents closest to the query.
      *
-     * @return array<int, Document> Đã sắp xếp theo điểm tương đồng giảm dần.
+     * @return array<int, Document> Sorted by similarity descending.
      */
     public function search(SearchQuery $query): array;
 
     /**
-     * Xoá toàn bộ tài liệu của một collection.
+     * Delete all documents of a collection.
      */
     public function clear(?string $collection = null): void;
 }

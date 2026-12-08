@@ -7,7 +7,7 @@ use Ryra\Core\AI\VectorStore\Document;
 interface DocumentTransformer
 {
     /**
-     * Biến đổi danh sách tài liệu: cắt nhỏ, làm sạch, bổ sung metadata...
+     * Transform document lists: shred, clean, add metadata...
      *
      * @param  array<int, Document> $documents
      * @return array<int, Document>

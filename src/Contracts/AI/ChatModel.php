@@ -9,17 +9,17 @@ use Ryra\Core\AI\Response\ChatResponse;
 interface ChatModel
 {
     /**
-     * Gửi prompt tới nhà cung cấp và nhận về một phản hồi hoàn chỉnh.
+     * Send a prompt to the supplier and receive a complete response.
      */
     public function call(Prompt $prompt, ?ChatOptions $options = null): ChatResponse;
 
     /**
-     * Tên định danh của driver (claude, openai, gemini...).
+     * Identifier name of the driver (claude, openai, gemini...).
      */
     public function name(): string;
 
     /**
-     * Model mặc định của driver khi prompt không chỉ định rõ.
+     * The default driver model when prompted is not specified.
      */
     public function defaultModel(): string;
 }

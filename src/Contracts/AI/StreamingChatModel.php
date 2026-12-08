@@ -10,7 +10,7 @@ use Ryra\Core\AI\Response\StreamChunk;
 interface StreamingChatModel extends ChatModel
 {
     /**
-     * Gửi prompt và nhận về từng mảnh phản hồi theo thời gian thực.
+     * Send prompts and receive piecemeal responses in real time.
      *
      * @return Generator<int, StreamChunk>
      */

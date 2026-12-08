@@ -7,19 +7,19 @@ use Ryra\Core\AI\Message\Message;
 interface ChatMemory
 {
     /**
-     * Lịch sử hội thoại, đã cắt bớt theo chính sách của từng cách nhớ.
+     * Conversation history, truncated according to the policy of each memory method.
      *
      * @return array<int, Message>
      */
     public function messages(string $conversationId): array;
 
     /**
-     * Ghi thêm lượt nói vào lịch sử.
+     * Record more speaking turns in history.
      */
     public function add(string $conversationId, Message ...$messages): void;
 
     /**
-     * Xoá toàn bộ lịch sử của một cuộc hội thoại.
+     * Delete the entire history of a conversation.
      */
     public function clear(string $conversationId): void;
 }

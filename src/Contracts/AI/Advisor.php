@@ -7,24 +7,24 @@ use Ryra\Core\AI\Advisor\ChatRequest;
 use Ryra\Core\AI\Response\ChatResponse;
 
 /**
- * Lớp bọc quanh mỗi lần gọi model.
+ * The class wraps around each model call.
  *
- * Advisor can thiệp được cả trước khi gửi (sửa prompt, chèn ngữ cảnh, chặn nội
- * dung) lẫn sau khi nhận (ghi log, lưu lịch sử, đo lường), nhờ vậy các mối quan
- * tâm chung không phải lặp lại trong từng chỗ gọi.
+ * Advisor can intervene even before sending (edit prompt, insert context, block content
+ * content) and after receipt (logging, saving history, measuring), so that relationships
+ * The common center does not have to be repeated in each calling place.
  */
 interface Advisor
 {
     /**
-     * Gọi $next($request) để chuyển tiếp cho advisor kế tiếp.
-     * Không gọi $next đồng nghĩa chặn hẳn request và tự trả về phản hồi.
+     * Call $next($request) to forward to the next advisor.
+     * Not calling $next means completely blocking the request and returning the response yourself.
      *
      * @param Closure(ChatRequest): ChatResponse $next
      */
     public function advise(ChatRequest $request, Closure $next): ChatResponse;
 
     /**
-     * Số nhỏ chạy trước (nằm ngoài cùng).
+     * The small number goes first (outermost).
      */
     public function order(): int;
 }
