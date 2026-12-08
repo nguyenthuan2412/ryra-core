@@ -6,7 +6,7 @@ use Ryra\Core\Auth\Contracts\Authenticatable;
 use Ryra\Core\Auth\Exception\AuthenticationException;
 
 /**
- * Xác thực bằng HTTP Basic (header "Authorization: Basic base64(user:pass)").
+ * Authenticate using HTTP Basic (header "Authorization: Basic base64(user:pass)").
  */
 class BasicDriver extends AbstractDriver
 {
@@ -22,7 +22,7 @@ class BasicDriver extends AbstractDriver
     }
 
     /**
-     * Trả về lỗi 401 kèm challenge để trình duyệt hiện hộp thoại đăng nhập.
+     * Returns error 401 with challenge so the browser displays a login dialog box.
      */
     public function authenticate(): Authenticatable
     {
@@ -37,7 +37,7 @@ class BasicDriver extends AbstractDriver
     }
 
     /**
-     * Tách tài khoản và mật khẩu từ header Authorization.
+     * Separate account and password from Authorization header.
      */
     protected function credentialsFromRequest(): ?array
     {

@@ -3,12 +3,12 @@
 namespace Ryra\Core\Auth\Traits;
 
 /**
- * Cài đặt mặc định của \Ryra\Core\Auth\Contracts\Authenticatable cho model.
+ * Default setting of \Ryra\Core\Auth\Contracts\Authenticatable for the model.
  */
 trait Authenticatable
 {
     /**
-     * Tên cột chứa mật khẩu đã băm.
+     * The column name contains the hashed password.
      */
     protected string $authPasswordName = 'password';
 

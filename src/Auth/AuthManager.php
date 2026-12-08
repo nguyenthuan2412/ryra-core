@@ -15,14 +15,14 @@ use Ryra\Core\Auth\Providers\ModelUserProvider;
 use Ryra\Core\Support\Str;
 
 /**
- * Quản lý các guard xác thực được khai báo trong config/auth.php.
+ * Manage authentication guards declared in config/auth.php.
  *
  * @mixin \Ryra\Core\Auth\Contracts\Guard
  */
 class AuthManager
 {
     /**
-     * Các guard đã khởi tạo trong phạm vi request hiện tại.
+     * The guards are initialized within the current request scope.
      *
      * @var array<string, Guard>
      */
@@ -43,7 +43,7 @@ class AuthManager
     public function __construct(protected App $app) {}
 
     /**
-     * Lấy guard theo tên, mặc định lấy guard trong config auth.defaults.guard.
+     * Get guard by name, by default get guard in config auth.defaults.guard.
      */
     public function guard(?string $name = null): Guard
     {
@@ -53,7 +53,7 @@ class AuthManager
     }
 
     /**
-     * Đổi guard mặc định cho request hiện tại.
+     * Change the default guard for the current request.
      */
     public function shouldUse(?string $name): void
     {
@@ -71,9 +71,9 @@ class AuthManager
     }
 
     /**
-     * Đăng ký thêm một driver guard tuỳ biến.
+     * Register an additional custom driver guard.
      *
-     * Callback nhận vào (string $name, UserProvider $provider, array $config, App $app).
+     * Callback received (string $name, UserProvider $provider, array $config, App $app).
      */
     public function extend(string $driver, Closure $callback): static
     {
@@ -83,9 +83,9 @@ class AuthManager
     }
 
     /**
-     * Đăng ký thêm một driver user provider tuỳ biến.
+     * Register an additional custom user provider driver.
      *
-     * Callback nhận vào (array $config, App $app).
+     * Callback received (array $config, App $app).
      */
     public function provider(string $driver, Closure $callback): static
     {
@@ -95,7 +95,7 @@ class AuthManager
     }
 
     /**
-     * Xoá các guard đã khởi tạo (dùng khi kết thúc request hoặc trong test).
+     * Delete initialized guards (used at the end of a request or during testing).
      */
     public function forgetGuards(): static
     {
@@ -106,7 +106,7 @@ class AuthManager
     }
 
     /**
-     * Khởi tạo user provider theo tên khai báo trong auth.providers.
+     * Initialize the user provider according to the name declared in auth.providers.
      */
     public function createUserProvider(?string $name = null): UserProvider
     {
@@ -130,7 +130,7 @@ class AuthManager
     }
 
     /**
-     * Khởi tạo guard theo cấu hình.
+     * Initialize guard according to configuration.
      */
     protected function resolve(string $name): Guard
     {
@@ -199,7 +199,7 @@ class AuthManager
     }
 
     /**
-     * Chuyển tiếp các lời gọi còn lại tới guard mặc định.
+     * Forward remaining calls to the default guard.
      */
     public function __call(string $method, array $arguments): mixed
     {

@@ -9,8 +9,8 @@ class AuthServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Mỗi coroutine (mỗi request) có một manager riêng để trạng thái
-        // đăng nhập không bị dùng chung giữa các request.
+        // Each coroutine (each request) has its own manager for state
+        // Login is not shared between requests.
         $this->app->scoped('auth', fn($app) => new AuthManager($app));
         $this->app->alias('auth', AuthManager::class);
 

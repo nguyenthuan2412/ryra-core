@@ -7,54 +7,54 @@ use Ryra\Core\Auth\Exception\AuthenticationException;
 interface Guard
 {
     /**
-     * Tên guard đang sử dụng (admin, guide, api...).
+     * Guard name being used (admin, guide, api...).
      */
     public function getName(): string;
 
     /**
-     * Đã đăng nhập hay chưa.
+     * Logged in or not.
      */
     public function check(): bool;
 
     /**
-     * Là khách (chưa đăng nhập) hay không.
+     * Guest (not logged in) or not.
      */
     public function guest(): bool;
 
     /**
-     * Đối tượng đang đăng nhập, null nếu chưa xác thực.
+     * The subject is currently logged in, null if not authenticated.
      */
     public function user(): ?Authenticatable;
 
     /**
-     * Lấy đối tượng đang đăng nhập, ném lỗi 401 nếu chưa xác thực.
+     * Get the currently logged in object, throw a 401 error if not authenticated.
      *
      * @throws AuthenticationException
      */
     public function authenticate(): Authenticatable;
 
     /**
-     * Định danh của đối tượng đang đăng nhập.
+     * Identifier of the currently logged in subject.
      */
     public function id(): mixed;
 
     /**
-     * Kiểm tra thông tin đăng nhập mà không ghi nhận phiên đăng nhập.
+     * Check login information without recording the login session.
      */
     public function validate(array $credentials = []): bool;
 
     /**
-     * Đã có đối tượng được phân giải trong guard hay chưa.
+     * Is there already a resolved object in guard?
      */
     public function hasUser(): bool;
 
     /**
-     * Gán trực tiếp đối tượng đang đăng nhập.
+     * Directly assign the currently logged in object.
      */
     public function setUser(Authenticatable $user): static;
 
     /**
-     * Nguồn dữ liệu người dùng của guard.
+     * Guard user data source.
      */
     public function getProvider(): UserProvider;
 }

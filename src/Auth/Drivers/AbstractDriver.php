@@ -15,7 +15,7 @@ abstract class AbstractDriver implements Guard
     protected ?Authenticatable $user = null;
 
     /**
-     * Đã cố gắng phân giải người dùng cho request hiện tại hay chưa.
+     * Whether or not an attempt was made to resolve the user for the current request.
      */
     protected bool $resolved = false;
 
@@ -26,7 +26,7 @@ abstract class AbstractDriver implements Guard
     ) {}
 
     /**
-     * Phân giải người dùng từ request hiện tại.
+     * Resolve the user from the current request.
      */
     abstract protected function resolveUser(): ?Authenticatable;
 
@@ -84,7 +84,7 @@ abstract class AbstractDriver implements Guard
     }
 
     /**
-     * Quên người dùng đã phân giải, lần gọi user() sau sẽ phân giải lại.
+     * Forget the resolved user, the next call to user() will resolve again.
      */
     public function forgetUser(): static
     {
@@ -110,7 +110,7 @@ abstract class AbstractDriver implements Guard
     }
 
     /**
-     * Tìm người dùng khớp thông tin đăng nhập, null nếu sai tài khoản/mật khẩu.
+     * Find users with matching login information, null if wrong account/password.
      */
     protected function retrieveByCredentials(array $credentials): ?Authenticatable
     {
@@ -130,7 +130,7 @@ abstract class AbstractDriver implements Guard
     }
 
     /**
-     * Lấy giá trị cấu hình của guard, hỗ trợ "dot notation".
+     * Gets the guard configuration value, supports "dot notation".
      */
     protected function config(string $key, mixed $default = null): mixed
     {
@@ -138,7 +138,7 @@ abstract class AbstractDriver implements Guard
     }
 
     /**
-     * Request của coroutine hiện tại.
+     * Request of the current coroutine.
      */
     protected function request(): Request
     {

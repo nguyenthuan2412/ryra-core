@@ -3,17 +3,17 @@
 namespace Ryra\Core\Auth\Contracts;
 
 /**
- * Cho phép model tuỳ biến claim khi phát hành JWT.
+ * Allow models to customize claims when releasing JWT.
  */
 interface JwtSubject
 {
     /**
-     * Giá trị được đưa vào claim "sub".
+     * The value is included in the "sub" claim.
      */
     public function getJwtIdentifier(): string|int;
 
     /**
-     * Các claim tuỳ biến được nhúng thêm vào token (email, name, role...).
+     * Custom claims are embedded in the token (email, name, role...).
      */
     public function getJwtCustomClaims(): array;
 }

@@ -3,27 +3,27 @@
 namespace Ryra\Core\Auth\Contracts;
 
 /**
- * Đối tượng có thể được xác thực (admin, hướng dẫn viên, khách hàng...).
+ * Subjects can be authenticated (admin, tour guide, customer...).
  */
 interface Authenticatable
 {
     /**
-     * Tên cột định danh của đối tượng (thường là khoá chính).
+     * The object's identifying column name (usually the primary key).
      */
     public function getAuthIdentifierName(): string;
 
     /**
-     * Giá trị định danh của đối tượng.
+     * The object's identifier value.
      */
     public function getAuthIdentifier(): mixed;
 
     /**
-     * Tên cột chứa mật khẩu đã được băm.
+     * The column name contains the hashed password.
      */
     public function getAuthPasswordName(): string;
 
     /**
-     * Mật khẩu đã được băm.
+     * The password has been hashed.
      */
     public function getAuthPassword(): ?string;
 }

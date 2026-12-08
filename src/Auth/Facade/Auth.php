@@ -35,7 +35,7 @@ class Auth extends Facade
     }
 
     /**
-     * Lấy guard theo tên, mặc định lấy guard trong config auth.defaults.guard.
+     * Get guard by name, by default get guard in config auth.defaults.guard.
      */
     public static function guard(?string $name = null): Guard
     {

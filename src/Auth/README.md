@@ -1,34 +1,34 @@
 # Component Auth
 
-Xác thực người dùng qua nhiều cách khác nhau (JWT, API token, HTTP Basic,
-session) sau cùng một API. Đổi cách xác thực chỉ là đổi cấu hình guard trong
-`config/auth.php`, code nghiệp vụ vẫn gọi `auth()->user()`.
+Authenticate users through many different ways (JWT, API token, HTTP Basic,
+session) after the same API. Changing the authentication method is just changing the internal guard configuration
+`config/auth.php`, the business code is still called `auth()->user()`.
 
-## Kiến trúc
+## Architecture
 
-Theo mô hình Manager + Driver như `core/Cache` và `core/AI`, nhưng tách làm hai
-trục:
+Following the Manager + Driver model like `core/Cache` and `core/AI`, but separated into two
+shaft:
 
-| Khái niệm | Trả lời câu hỏi | Cài đặt sẵn |
+| Concept | Answer questions | Preset |
 |---|---|---|
-| **Guard** (driver) | Lấy thông tin xác thực từ request bằng cách nào? | `jwt`, `bearer`, `basic`, `session` |
-| **User provider** | Lấy dữ liệu người dùng ở đâu ra? | `model` |
+| **Guard** (driver) | How to get authentication information from request? | `jwt`, `bearer`, `basic`, `session` |
+| **User provider** | Where to get user data? | `model` |
 
-| Service | Facade | Vai trò |
+| Service | Facade | Role |
 |---|---|---|
-| `auth` | `Auth` | Quản lý guard, đăng ký driver/provider tuỳ biến |
-| `auth.driver` | — | Guard mặc định của request hiện tại |
+| `auth` | `Auth` | Guard management, custom driver/provider registration |
+| `auth.driver` | — | Default guard of current request |
 
-Guard nói chuyện qua contract trong `core/Auth/Contracts/`, nên module nghiệp vụ
-chỉ phụ thuộc vào `Guard` chứ không phụ thuộc driver cụ thể.
+Guard talks through the contract in `core/Auth/Contracts/`, so the business module
+depends only on `Guard` and not on the specific driver.
 
-Service `auth` được bind dạng **scoped** — mỗi coroutine (mỗi request) có một
-manager riêng, trạng thái đăng nhập không rò rỉ giữa các request.
+Service `auth` is bound as **scoped** — each coroutine (each request) has one
+separate manager, login state does not leak between requests.
 
-## Chuẩn bị model
+## Prepare the model
 
-Model dùng cho xác thực phải implement `Authenticatable`. Trait cùng tên đã cài
-sẵn 4 method, chỉ khai báo thêm khi cột mật khẩu không phải `password`:
+The model used for authentication must implement `Authenticatable`. Trait with the same name has been installed
+There are 4 methods available, only declare more when the password column is not `password`:
 
 ```php
 use Ryra\Core\Auth\Contracts\Authenticatable as AuthenticatableContract;
@@ -41,12 +41,12 @@ class Admin extends Model implements AuthenticatableContract
 
     protected string $table = 'admins';
 
-    // Mặc định là 'password'
+    // Default is 'password'
     protected string $authPasswordName = 'password';
 }
 ```
 
-Khai báo model trong `config/auth.php`:
+Declare model in `config/auth.php`:
 
 ```php
 'providers' => [
@@ -54,33 +54,33 @@ Khai báo model trong `config/auth.php`:
         'driver' => 'model',
         'model' => Admin::class,
 
-        // Điều kiện luôn áp dụng cho mọi truy vấn xác thực
+        // The condition always applies to all validation queries
         'conditions' => ['deleted_at' => null],
 
-        // Driver băm mật khẩu, null là mặc định của config/hashing.php
+        // Password hashing driver, null is the default of config/hashing.php
         'hash' => null,
     ],
 ],
 ```
 
-## Sử dụng
+## Use
 
 ```php
 use Ryra\Core\Auth\Facade\Auth;
 
-Auth::user();          // ?Authenticatable, null nếu chưa đăng nhập
-Auth::id();            // định danh người dùng
-Auth::check();         // đã đăng nhập chưa
-Auth::authenticate();  // trả về user, ném lỗi 401 nếu chưa đăng nhập
+Auth::user();          // ?Authenticatable, null if not logged in
+Auth::id();            // user identifier
+Auth::check();         // Have you logged in yet?
+Auth::authenticate();  // returns user, throws error 401 if not logged in
 
-Auth::guard('guide')->user();   // chỉ định guard cụ thể
-auth('guide')->user();          // helper, tương đương dòng trên
+Auth::guard('guide')->user();   // Specify a specific guard
+auth('guide')->user();          // helper, equivalent to the line above
 auth()->guard('admin')->id();
 ```
 
-`Auth::authenticate()` ném `AuthenticationException` (kế thừa `HttpException`
-401) nên `core/Http/Exception/Handler` tự render thành JSON `{"message": ...}`
-với status 401, không cần bắt lỗi thủ công.
+`Auth::authenticate()` throws `AuthenticationException` (successor to `HttpException`
+401) so `core/Http/Exception/Handler` automatically renders into JSON `{"message": ...}`
+With status 401, there is no need to catch the error manually.
 
 ## Driver `jwt`
 
@@ -90,38 +90,38 @@ với status 401, không cần bắt lỗi thủ công.
         'driver' => 'jwt',
         'provider' => 'admins',
 
-        // Claim bắt buộc phải khớp, đồng thời được nhúng khi phát hành token
+        // Claim must match and be embedded when issuing tokens
         'claims' => ['role' => 'admin'],
 
-        // Ghi đè riêng cho guard này, còn lại kế thừa khối 'jwt' chung
+        // Override this guard specifically, the rest inherits the common 'jwt' block
         'ttl' => 3600,
     ],
 ],
 ```
 
-Token được đọc theo thứ tự: header `Authorization: Bearer`, rồi `input_key`
-(query/body), rồi `cookie` — hai cái sau mặc định tắt.
+Tokens are read in this order: header `Authorization: Bearer`, then `input_key`
+(query/body), then `cookie` — the latter two are off by default.
 
 ```php
 $jwt = Auth::guard('admin');
 
-$token = $jwt->attempt(['email' => $email, 'password' => $password]);  // null nếu sai
-$token = $jwt->login($admin);        // phát hành token cho user có sẵn
+$token = $jwt->attempt(['email' => $email, 'password' => $password]);  // null if false
+$token = $jwt->login($admin);        // Issue tokens to available users
 $token = $jwt->loginUsingId($id);
 
 $jwt->payload();          // ?Ryra\Core\Jwt\Token
-$jwt->claim('role');      // đọc claim từ token của request hiện tại
-$jwt->token();            // chuỗi token thô client gửi lên
+$jwt->claim('role');      // Read claim from the token of the current request
+$jwt->token();            // Raw token string sent by the client
 
-$newToken = $jwt->refresh();   // thu hồi token cũ, phát hành token mới
-$jwt->logout();               // đưa token hiện tại vào blacklist
+$newToken = $jwt->refresh();   // Revoke old tokens, issue new tokens
+$jwt->logout();               // put the current token on the blacklist
 ```
 
-`claims` vừa là điều kiện lọc vừa là dữ liệu phát hành: token thiếu hoặc sai
-`role` sẽ bị coi như chưa đăng nhập, nên hai guard `admin` và `guide` dùng chung
-một khoá ký vẫn không xài chéo token của nhau được.
+`claims` is both a filter condition and issuance data: missing or wrong token
+`role` will be considered not logged in, so the two guards `admin` and `guide` are shared.
+A signing key still cannot cross-use each other's tokens.
 
-Muốn nhúng thêm claim lấy từ model (email, tên...), cho model implement
+Want to embed additional claims taken from the model (email, name...), for the model implementation
 `JwtSubject`:
 
 ```php
@@ -139,29 +139,29 @@ class Admin extends Model implements AuthenticatableContract, JwtSubject
 }
 ```
 
-`logout()` và `refresh()` chỉ thu hồi được token khi bật `'blacklist' => true`
-(mặc định tắt). Blacklist dùng lại `core/Jwt/Blacklist`, driver mặc định là
-`redis`, đổi bằng `blacklist_driver` (`redis`, `database`, `file`).
+`logout()` and `refresh()` can only revoke tokens when `'blacklist' => true` is enabled
+(default off). Blacklist reuses `core/Jwt/Blacklist`, the default driver is
+`redis`, changed to `blacklist_driver` (`redis`, `database`, `file`).
 
 ## Driver `bearer`
 
-API token lưu trong một cột của bảng dữ liệu — hợp với token dài hạn cho
-tích hợp máy-với-máy, không hết hạn theo thời gian như JWT.
+API token stored in a column of the data table — suitable for long-term tokens for
+Machine-to-machine integration, does not expire over time like JWT.
 
 ```php
 'api' => [
     'driver' => 'bearer',
     'provider' => 'admins',
-    'storage_key' => 'api_token',  // cột lưu token
-    'hash' => true,                // lưu sha256, chỉ client giữ token gốc
+    'storage_key' => 'api_token',  // column to store tokens
+    'hash' => true,                // save sha256, only the client keeps the original token
     'length' => 60,
-    'header' => 'X-Api-Token',     // header phụ ngoài Bearer
+    'header' => 'X-Api-Token',     // Bearer external header
 ],
 ```
 
 ```php
-$plain = Auth::guard('api')->login($admin);  // cấp token mới, ghi đè token cũ
-Auth::guard('api')->logout();                // xoá token đã lưu
+$plain = Auth::guard('api')->login($admin);  // Issue new tokens, overwrite old tokens
+Auth::guard('api')->logout();                // delete saved token
 ```
 
 ## Driver `basic`
@@ -175,8 +175,8 @@ Auth::guard('api')->logout();                // xoá token đã lưu
 ],
 ```
 
-Khi chưa xác thực, `authenticate()` trả 401 kèm header `WWW-Authenticate: Basic
-realm="..."` để trình duyệt hiện hộp thoại đăng nhập.
+When not authenticated, `authenticate()` returns 401 with header `WWW-Authenticate: Basic
+realm="..."` so that the browser displays the login dialog box.
 
 ## Driver `session`
 
@@ -184,22 +184,22 @@ realm="..."` để trình duyệt hiện hộp thoại đăng nhập.
 $web = Auth::guard('web');
 
 $web->attempt(['email' => $email, 'password' => $password]);  // bool
-$web->once(['email' => $email, 'password' => $password]);     // không ghi session
+$web->once(['email' => $email, 'password' => $password]);     // do not record session
 $web->login($user);
 $web->loginUsingId($id);
 $web->logout();
 ```
 
-Cần middleware `StartSession` chạy trước. Định danh người dùng lưu theo khoá
-riêng của từng guard nên hai guard session không đè lên nhau.
+Need middleware `StartSession` to run first. User identifier stored by key
+separate for each guard, so the two guard sessions do not overlap each other.
 
-**Chưa hỗ trợ remember-me** — framework không có cơ chế queue cookie, muốn có
-phải thêm middleware ghi cookie sau response.
+**Remember-me is not supported yet** — the framework does not have a cookie queue mechanism, would like to have one
+Must add cookie recording middleware after response.
 
 ## Middleware
 
-Middleware trong framework khai báo bằng **tên class** nên không truyền tham số
-được. Mỗi guard tạo một lớp con:
+Middleware in the framework is declared with **class name** so no parameters are passed
+okay. Each guard creates a subclass:
 
 ```php
 namespace Ryra\Modules\Admin\Middlewares;
@@ -217,29 +217,29 @@ class AuthAdmin extends Authenticate
 class AdminController { }
 ```
 
-Middleware gọi `authenticate()` (ném 401 nếu chưa đăng nhập) rồi `shouldUse()`,
-nên các đoạn code phía sau chỉ cần `auth()->user()` là ra đúng guard đó.
+Middleware calls `authenticate()` (throws 401 if not logged in) then `shouldUse()`,
+So the following code only needs `auth()->user()` to output the correct guard.
 
-## Thêm driver mới
+## Add new drivers
 
 ```php
-// Trong ServiceProvider của module
+// In the module's ServiceProvider
 Auth::extend('sso', fn (string $name, UserProvider $provider, array $config, App $app)
     => new SsoDriver($name, $provider, $config));
 
 Auth::provider('ldap', fn (array $config, App $app) => new LdapUserProvider($config));
 ```
 
-Driver mới nên kế thừa `AbstractDriver` (đã có sẵn `user/check/id/validate/
-authenticate/setUser`) và chỉ cài `resolveUser()`. Cài thêm `TokenGuard` hoặc
-`StatefulGuard` nếu có phát hành token / lưu phiên.
+New driver should inherit `AbstractDriver` (already has `user/check/id/validate/
+authenticate/setUser`) and only implement `resolveUser()`. Also implement `TokenGuard` or
+`StatefulGuard` if there is token issuance / session storage.
 
-## Lưu ý
+## Note
 
-- `AbstractDriver` cache người dùng đã phân giải trong phạm vi request; gọi
-  `forgetUser()` khi cần phân giải lại.
-- Guard không tự phân biệt vai trò. Muốn tách quyền theo vai trò thì dùng
-  `claims` (jwt) hoặc `conditions` của provider, hoặc kết hợp `core/Permission`.
-- Token sai định dạng, sai chữ ký, hết hạn, hoặc nằm trong blacklist đều được
-  coi là "chưa đăng nhập" (`user()` trả null) chứ không ném exception — nơi
-  quyết định chặn hay không là `authenticate()` / middleware.
+- `AbstractDriver` user cache resolved within request; call
+  `forgetUser()` when re-resolution is needed.
+- Guard does not distinguish roles itself. If you want to separate permissions by role, use it
+  The provider's `claims` (jwt) or `conditions`, or the combination `core/Permission`.
+- The token is in the wrong format, has the wrong signature, is expired, or is on the blacklist
+  considered "not logged in" (`user()` returns null) rather than throwing an exception — where
+  The decision to block or not is `authenticate()`/middleware.

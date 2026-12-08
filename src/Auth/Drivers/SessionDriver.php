@@ -8,12 +8,12 @@ use Ryra\Core\Auth\Contracts\StatefulGuard;
 use Ryra\Core\Session\Session;
 
 /**
- * Xác thực dựa trên session (dành cho giao diện web).
+ * Session-based authentication (for web interface).
  */
 class SessionDriver extends AbstractDriver implements StatefulGuard
 {
     /**
-     * Chỉ đăng nhập cho request hiện tại, không ghi vào session.
+     * Log only for the current request, not the session.
      */
     protected bool $once = false;
 
@@ -82,7 +82,7 @@ class SessionDriver extends AbstractDriver implements StatefulGuard
     }
 
     /**
-     * Đang ở chế độ đăng nhập một lần (không lưu session) hay không.
+     * Are you in single sign-on mode (no session saved).
      */
     public function isOnce(): bool
     {
@@ -90,7 +90,7 @@ class SessionDriver extends AbstractDriver implements StatefulGuard
     }
 
     /**
-     * Khoá lưu định danh người dùng trong session, tách riêng theo từng guard.
+     * The key stores the user's identity within the session, separately for each guard.
      */
     public function sessionKey(): string
     {
@@ -99,7 +99,7 @@ class SessionDriver extends AbstractDriver implements StatefulGuard
     }
 
     /**
-     * Session của request hiện tại, null nếu chưa bật middleware StartSession.
+     * Session of the current request, null if StartSession middleware is not enabled.
      */
     protected function session(): ?Session
     {

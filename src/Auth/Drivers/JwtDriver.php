@@ -16,10 +16,10 @@ use Ryra\Core\Jwt\Token;
 use Ryra\Core\Support\Str;
 
 /**
- * Xác thực bằng JSON Web Token.
+ * Authenticate using JSON Web Token.
  *
- * Token được lấy theo thứ tự: header "Authorization: Bearer", query string,
- * cuối cùng là cookie (nếu có cấu hình).
+ * Tokens are obtained in the following order: header "Authorization: Bearer", query string,
+ * finally cookies (if configured).
  */
 class JwtDriver extends AbstractDriver implements TokenGuard
 {
@@ -46,7 +46,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Xác thực thông tin đăng nhập và phát hành token mới.
+     * Validate login information and issue new tokens.
      */
     public function attempt(array $credentials = []): ?string
     {
@@ -60,7 +60,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Phát hành token cho một người dùng và ghi nhận là người dùng hiện tại.
+     * Issue a token to a user and record it as the current user.
      */
     public function login(Authenticatable $user): string
     {
@@ -70,7 +70,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Phát hành token theo định danh người dùng.
+     * Issue tokens according to user identification.
      */
     public function loginUsingId(mixed $id): ?string
     {
@@ -80,7 +80,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Thu hồi token của request hiện tại (chỉ có tác dụng khi bật blacklist).
+     * Revoke the token of the current request (only effective when blacklist is enabled).
      */
     public function logout(): void
     {
@@ -93,7 +93,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Thu hồi token hiện tại và phát hành token mới cho cùng người dùng.
+     * Revoke existing tokens and issue new tokens to the same users.
      *
      * @throws AuthenticationException
      */
@@ -111,7 +111,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Token thô đang được gửi lên trong request hiện tại.
+     * The raw token is being sent in the current request.
      */
     public function token(): ?string
     {
@@ -119,7 +119,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Token đã được phân tích và kiểm tra hợp lệ.
+     * The token has been analyzed and validated.
      */
     public function payload(): ?Token
     {
@@ -127,7 +127,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Lấy claim từ token của request hiện tại.
+     * Get the claim from the token of the current request.
      */
     public function claim(string $key, mixed $default = null): mixed
     {
@@ -135,7 +135,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Tạo chuỗi JWT cho người dùng.
+     * Generate a JWT string for the user.
      */
     protected function issueToken(Authenticatable $user): string
     {
@@ -168,7 +168,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Phân tích token của request hiện tại, null nếu không có hoặc không hợp lệ.
+     * Analyzes the token of the current request, null if not present or invalid.
      */
     protected function parseToken(): ?Token
     {
@@ -182,7 +182,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
             return null;
         }
 
-        // Dùng trực tiếp Jwt\Config để hỗ trợ audience dạng mảng.
+        // Use Jwt\Config directly to support array audiences.
         $config = new Config(
             $this->key(),
             (array) $this->config('alg', 'HS256'),
@@ -194,7 +194,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
         try {
             $parsed = $config->parse($token);
         } catch (JWTException | \TypeError | \ValueError) {
-            // Token rác do client gửi lên: coi như chưa đăng nhập.
+            // Junk token sent by client: considered not logged in.
             return null;
         }
 
@@ -210,7 +210,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Token phải chứa đủ các claim bắt buộc của guard (vd: role = admin).
+     * The token must contain all mandatory claims of the guard (eg: role = admin).
      */
     protected function claimsMatched(Token $token): bool
     {
@@ -228,7 +228,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Lấy token thô từ request.
+     * Get raw token from request.
      */
     protected function tokenForRequest(): ?string
     {
@@ -254,7 +254,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Danh sách token bị thu hồi, null nếu guard không bật blacklist.
+     * List of revoked tokens, null if guard does not enable blacklist.
      */
     protected function blacklist(): ?BlacklistInterface
     {
@@ -266,7 +266,7 @@ class JwtDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Khoá ký token.
+     * Token signing key.
      */
     protected function key(): string
     {

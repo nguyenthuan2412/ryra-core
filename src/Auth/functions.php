@@ -6,7 +6,7 @@ use Ryra\Core\Auth\Contracts\Guard;
 
 if (!function_exists('auth')) {
     /**
-     * Lấy manager xác thực, hoặc guard cụ thể khi truyền tên guard.
+     * Get the authentication manager, or specific guard, when passing the guard name.
      */
     function auth(?string $guard = null): AuthManager|Guard
     {

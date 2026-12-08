@@ -3,32 +3,32 @@
 namespace Ryra\Core\Auth\Contracts;
 
 /**
- * Nguồn lấy dữ liệu người dùng cho các guard (model, mảng, api...).
+ * Source to get user data for guards (model, array, api...).
  */
 interface UserProvider
 {
     /**
-     * Lấy đối tượng theo định danh.
+     * Get object by identifier.
      */
     public function retrieveById(mixed $identifier): ?Authenticatable;
 
     /**
-     * Lấy đối tượng theo các thông tin đăng nhập (không gồm password).
+     * Get objects according to login information (not including password).
      */
     public function retrieveByCredentials(array $credentials): ?Authenticatable;
 
     /**
-     * Kiểm tra mật khẩu của đối tượng có khớp thông tin đăng nhập hay không.
+     * Check whether the subject's password matches the login information.
      */
     public function validateCredentials(Authenticatable $user, array $credentials): bool;
 
     /**
-     * Băm lại mật khẩu nếu cấu hình hashing đã thay đổi.
+     * Re-hash the password if the hashing configuration has changed.
      */
     public function rehashPasswordIfRequired(Authenticatable $user, array $credentials, bool $force = false): void;
 
     /**
-     * Cập nhật một thuộc tính dùng cho xác thực (api_token, remember_token...).
+     * Update an attribute used for authentication (api_token, remember_token...).
      */
     public function updateAuthAttribute(Authenticatable $user, string $key, mixed $value): void;
 }

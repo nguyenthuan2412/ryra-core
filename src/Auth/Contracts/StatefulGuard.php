@@ -3,32 +3,32 @@
 namespace Ryra\Core\Auth\Contracts;
 
 /**
- * Guard lưu trạng thái đăng nhập giữa các request (session).
+ * Guard saves the login state between requests (sessions).
  */
 interface StatefulGuard extends Guard
 {
     /**
-     * Đăng nhập bằng thông tin đăng nhập.
+     * Sign in using your credentials.
      */
     public function attempt(array $credentials = []): bool;
 
     /**
-     * Đăng nhập cho một request duy nhất, không lưu vào session.
+     * Login for a single request, not saved to session.
      */
     public function once(array $credentials = []): bool;
 
     /**
-     * Ghi nhận đối tượng đã đăng nhập.
+     * Record logged in subjects.
      */
     public function login(Authenticatable $user): void;
 
     /**
-     * Đăng nhập theo định danh.
+     * Login by identifier.
      */
     public function loginUsingId(mixed $id): ?Authenticatable;
 
     /**
-     * Đăng xuất.
+     * Sign out.
      */
     public function logout(): void;
 }

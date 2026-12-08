@@ -8,22 +8,22 @@ use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
 
 /**
- * Chặn request chưa đăng nhập.
+ * Block requests that are not logged in.
  *
- * Do middleware được khai báo bằng tên class nên mỗi guard tạo một lớp con:
+ * Because middleware is declared by class name, each guard creates a subclass:
  *
  *     class AuthAdmin extends Authenticate
  *     {
  *         protected ?string $guard = 'admin';
  *     }
  *
- * RouteDispatcher dùng lại một instance middleware cho mọi request của worker, nên
- * AuthManager (scoped theo request) phải lấy lại ở mỗi lần handle(), không giữ trong property.
+ * RouteDispatcher reuses the same middleware instance for every worker request, so
+ * AuthManager (scoped according to request) must be retrieved at each handle(), not kept in the property.
  */
 class Authenticate
 {
     /**
-     * Guard được sử dụng, null là guard mặc định trong config.
+     * Guard is used, null is the default guard in config.
      */
     protected ?string $guard = null;
 
@@ -33,7 +33,7 @@ class Authenticate
         $auth = App::service('auth');
         $auth->guard($this->guard)->authenticate();
 
-        // Các đoạn code phía sau chỉ cần gọi auth() là ra đúng guard này.
+        // The following code only needs to call auth() to correctly issue this guard.
         $auth->shouldUse($this->guard);
 
         return $next($request);

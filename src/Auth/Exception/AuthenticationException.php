@@ -16,7 +16,7 @@ class AuthenticationException extends HttpException
     }
 
     /**
-     * Guard đã từ chối request.
+     * Guard denied the request.
      */
     public function getGuard(): ?string
     {

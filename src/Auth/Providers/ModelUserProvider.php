@@ -13,7 +13,7 @@ use Ryra\Core\Hashing\Hasher\ArgonHasher;
 use Ryra\Core\Hashing\Hasher\BcryptHasher;
 
 /**
- * Lấy dữ liệu người dùng từ một model của ORM.
+ * Get user data from an ORM model.
  */
 class ModelUserProvider implements UserProvider
 {
@@ -25,7 +25,7 @@ class ModelUserProvider implements UserProvider
     /**
      * @param class-string<Model> $model
      * @param BcryptHasher|ArgonHasher|Argon2IdHasher|AbstractHasher $hasher
-     * @param array $conditions Điều kiện luôn được áp dụng, vd: ['deleted_at' => null]
+     * @param array $conditions The condition is always applied, e.g. ['deleted_at' => null]
      */
     public function __construct(
         protected string $model,
@@ -92,7 +92,7 @@ class ModelUserProvider implements UserProvider
             return;
         }
 
-        // AbstractHasher chỉ đảm bảo check(), các driver băm lại mới có make()/needsRehash().
+        // AbstractHasher only ensures check(), rehashing drivers only have make()/needsRehash().
         if (!\method_exists($this->hasher, 'make') || !\method_exists($this->hasher, 'needsRehash')) {
             return;
         }
@@ -119,7 +119,7 @@ class ModelUserProvider implements UserProvider
     }
 
     /**
-     * Model đang được sử dụng.
+     * Model in use.
      */
     public function createModel(): Model&Authenticatable
     {
@@ -148,7 +148,7 @@ class ModelUserProvider implements UserProvider
     }
 
     /**
-     * Query đã áp dụng sẵn các điều kiện bắt buộc của provider.
+     * The query already applies the required conditions of the provider.
      */
     protected function newQuery(): Builder
     {
@@ -162,7 +162,7 @@ class ModelUserProvider implements UserProvider
     }
 
     /**
-     * Loại bỏ các khoá liên quan tới mật khẩu khỏi điều kiện truy vấn.
+     * Remove password-related keys from the query condition.
      */
     protected function withoutPassword(array $credentials): array
     {

@@ -7,10 +7,10 @@ use Ryra\Core\Auth\Contracts\TokenGuard;
 use Ryra\Core\Support\Str;
 
 /**
- * Xác thực bằng API token lưu trong cơ sở dữ liệu.
+ * Authenticate using API token stored in the database.
  *
- * Token được lấy theo thứ tự: header "Authorization: Bearer", header tuỳ chọn
- * (mặc định X-Api-Token), query string / body.
+ * Tokens are obtained in the following order: "Authorization: Bearer" header, optional header
+ * (default X-Api-Token), query string / body.
  */
 class BearerDriver extends AbstractDriver implements TokenGuard
 {
@@ -28,7 +28,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Xác thực thông tin đăng nhập và cấp API token mới.
+     * Authenticate login information and issue new API token.
      */
     public function attempt(array $credentials = []): ?string
     {
@@ -42,7 +42,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Cấp API token mới cho người dùng và ghi đè token cũ.
+     * Issue new API tokens to users and overwrite old tokens.
      */
     public function login(Authenticatable $user): string
     {
@@ -55,7 +55,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Thu hồi token của người dùng hiện tại.
+     * Revoke tokens of current users.
      */
     public function logout(): void
     {
@@ -72,7 +72,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Lấy token thô từ request.
+     * Get raw token from request.
      */
     protected function tokenForRequest(): ?string
     {
@@ -98,7 +98,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Token được lưu dưới dạng băm khi bật cấu hình "hash".
+     * Tokens are saved as hashes when the "hash" configuration is enabled.
      */
     protected function hashToken(string $token): string
     {
@@ -106,7 +106,7 @@ class BearerDriver extends AbstractDriver implements TokenGuard
     }
 
     /**
-     * Cột chứa API token trong bảng dữ liệu.
+     * The column contains the API token in the data table.
      */
     protected function storageKey(): string
     {

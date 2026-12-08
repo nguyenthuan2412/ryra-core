@@ -3,27 +3,27 @@
 namespace Ryra\Core\Auth\Contracts;
 
 /**
- * Guard xác thực bằng token (jwt, bearer...), không phụ thuộc session.
+ * Guard authenticates using tokens (jwt, bearer...), regardless of session.
  */
 interface TokenGuard extends Guard
 {
     /**
-     * Xác thực thông tin đăng nhập và phát hành token, null nếu thất bại.
+     * Validate credentials and issue tokens, null if failed.
      */
     public function attempt(array $credentials = []): ?string;
 
     /**
-     * Phát hành token cho một đối tượng.
+     * Issue tokens to an object.
      */
     public function login(Authenticatable $user): string;
 
     /**
-     * Token đang được gửi lên trong request hiện tại.
+     * The token is being sent in the current request.
      */
     public function token(): ?string;
 
     /**
-     * Thu hồi token của request hiện tại.
+     * Revoke the token of the current request.
      */
     public function logout(): void;
 }
