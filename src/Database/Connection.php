@@ -75,12 +75,12 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
     }
 
     /**
-     * Chạy một thao tác PDO, thử kết nối lại đúng một lần nếu connection đã chết.
+     * Run a PDO operation, retrying the connection exactly once if the connection is dead.
      *
-     * Chỉ chạy lại khi reconnect() thực sự thành công. Nếu bỏ qua giá trị trả về
-     * của reconnect() thì $this->pdo vẫn là null và lần gọi kế tiếp ném \Error chứ
-     * không phải PDOException - lọt ra ngoài mọi catch, rồi connection null đó bị
-     * đẩy ngược vào pool.
+     * Only run again when reconnect() is actually successful. If omitted return value
+     * of reconnect(), $this->pdo is still null and the next call throws \Error
+     * not PDOException - escapes every catch, then null connection occurs
+     * push back into the pool.
      */
     protected function runWithReconnect(\Closure $callback): mixed
     {
@@ -91,9 +91,9 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
                 throw $e;
             }
 
-            // Mất connection giữa chừng transaction thì mọi thứ đã ghi đều bay theo.
-            // Không được âm thầm chạy lại query ngoài transaction - trả lỗi lên cho
-            // caller rollback, ở đây chỉ dọn state để connection còn dùng lại được.
+            // If the connection is lost in the middle of a transaction, everything recorded will be lost.
+            // Do not silently rerun the query outside of the transaction - report the error
+            // caller rollback, here just clears the state so that the connection can be used again.
             if ($this->transactions > 0) {
                 $this->transactions = 0;
                 $this->reconnect();
@@ -132,11 +132,11 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
                 if ($this->inTransaction()) {
                     $this->commit();
                 } else {
-                    // Server đã tự kết thúc transaction (DDL gây implicit commit,
-                    // hoặc connection vừa được dựng lại). Phải đưa bộ đếm về 0, nếu
-                    // không connection này quay lại pool với transactions === 1 và
-                    // người mượn kế tiếp sẽ tạo savepoint trên transaction không có
-                    // thật.
+                    // The server has ended the transaction itself (DDL causes implicit commit,
+                    // or the connection has just been rebuilt). The counter must be returned to 0, if
+                    // No this connection goes back to the pool with transactions === 1 and
+                    // The next borrower will create a savepoint on a transaction that does not exist
+                    // really.
                     $this->transactions = 0;
                 }
             } else {
@@ -152,8 +152,8 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
     public function beginTransaction(): bool
     {
         if ($this->transactions === 0) {
-            // Đây là lệnh đầu tiên chạm tới connection sau khi lấy từ pool, nên nó
-            // mới là chỗ phát hiện connection đã chết chứ không phải statement().
+            // This is the first command to hit the connection after getting it from the pool, so it
+            // It's the connection that's dead that's detected, not statement().
             $transactionCreated = $this->runWithReconnect(fn () => $this->pdo->beginTransaction());
         } else {
             $this->pdo->exec("savepoint trans{$this->transactions}");
@@ -172,8 +172,8 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
     {
         $this->transactions = 0;
 
-        // Không trả false lặng lẽ ở đây: caller sẽ tưởng đã ghi xong trong khi
-        // connection đứt giữa transaction đồng nghĩa server đã rollback sạch.
+        // Don't return false quietly here: the caller will think it's finished recording while
+        // The connection is broken in the middle of a transaction, which means the server has rolled back cleanly.
         if (!$this->isConnected()) {
             throw new \RuntimeException('Cannot commit: the database connection was lost during the transaction.');
         }
@@ -183,12 +183,12 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
 
     public function rollBack(bool $rollbackAll = false): bool
     {
-        // Không có transaction
+        // There are no transactions
         if ($this->transactions === 0) {
             return false;
         }
 
-        // Rollback toàn bộ hoặc rollback level 1
+        // Full rollback or rollback level 1
         if ($rollbackAll || $this->transactions === 1) {
             if ($this->inTransaction()) {
                 $this->transactions = 0;
@@ -214,10 +214,10 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
     }
 
     /**
-     * Connection còn giữ được PDO handle hay không.
+     * Connection still retains PDO handle or not.
      *
-     * disconnect() và reconnect() thất bại đều để lại $this->pdo === null, mọi chỗ
-     * chạm tới $this->pdo phải đi qua đây nếu không muốn nhận \Error thay vì
+     * Failed disconnect() and reconnect() leave $this->pdo === null, everywhere
+     * reaching $this->pdo must go through here if you don't want to get \Error instead
      * PDOException.
      */
     public function isConnected(): bool
@@ -250,9 +250,9 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
         return $this;
     }
 
-    // getAttribute/setAttribute có thể là lệnh đầu tiên chạm connection sau khi lấy
-    // từ pool (xem DatabaseBlacklist đọc ATTR_DRIVER_NAME), và cả hai đều lặp lại
-    // được nên cho đi qua lớp reconnect luôn.
+    // getAttribute/setAttribute can be the first command to hit the connection after getting it
+    // from the pool (see DatabaseBlacklist read ATTR_DRIVER_NAME), and both repeat
+    // Okay, so let me go through the reconnection class.
     public function getAttribute(int $attribute): mixed
     {
         return $this->runWithReconnect(fn () => $this->pdo->getAttribute($attribute));
@@ -349,9 +349,9 @@ class Connection implements \Ryra\Core\Contracts\Database\Connection
             $this->prefix = $config['prefix'];
         }
 
-        // Phiên cũ đã chết kéo theo mọi transaction đang mở, bộ đếm phải về 0 nếu
-        // không connection mới sẽ tưởng mình đang ở trong transaction và đi tạo
-        // savepoint trên một transaction không tồn tại.
+        // The old session has died, taking all open transactions with it, the counter must return to 0 if
+        // Without a new connection, I will think I am in a transaction and create it
+        // savepoint on a transaction that does not exist.
         $this->transactions = 0;
         $this->lastQueryTime = time();
     }

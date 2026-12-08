@@ -27,10 +27,10 @@ class ConnectionManager implements \Ryra\Core\Contracts\Database\ConnectionManag
     {
         $name = \is_null($name) ? $this->defaultConnection : $name;
         $config = $this->getConfig($name);
-        // Ngoài coroutine (CLI, messenger:consume) không dùng pool được: release()
-        // phải đi qua Coroutine::defer(), mà defer() ngoài coroutine ném Swoole\Error
-        // - là \Error nên lọt hết mọi catch. Ở đó dùng connection thường, giữ nguyên
-        // cho cả process.
+        // Pools cannot be used other than coroutines (CLI, messenger:consume): release()
+        // must go through Coroutine::defer(), which defer() in addition to the coroutine throws Swoole\Error
+        // - is \Error so it passes all catches. Use the regular connection there, keep it the same
+        // for the whole process.
         if (
             !empty($config['pool_options'])
             && Coroutine::id() > 0
@@ -88,8 +88,8 @@ class ConnectionManager implements \Ryra\Core\Contracts\Database\ConnectionManag
                 }
             }
         } finally {
-            // Phải chạy kể cả khi release lỗi, nếu không mảng này phình theo từng
-            // coroutine id và không bao giờ được dọn.
+            // Must run even if the release fails, otherwise this array will grow with each
+            // coroutine id and was never cleaned up.
             unset($this->connections[$cid]);
         }
     }

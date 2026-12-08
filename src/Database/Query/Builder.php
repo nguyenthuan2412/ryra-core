@@ -1046,11 +1046,11 @@ class Builder implements Queryable
     }
 
     /**
-     * Phân trang theo con trỏ (keyset pagination) tương tự Laravel.
+     * Keyset pagination is similar to Laravel.
      *
-     * Không dùng OFFSET nên hiệu năng ổn định trên tập dữ liệu lớn, đổi lại chỉ
-     * đi tới/lui được (không nhảy tới trang bất kỳ). Yêu cầu có order by trên các
-     * cột định danh; nếu chưa có sẽ tự order theo $defaultOrderColumn.
+     * Not using OFFSET so performance is stable on large data sets, in return only
+     * Can go forward/backward (cannot jump to any page). Requires an order by on the
+     * identifier column; If not, we will order according to $defaultOrderColumn.
      */
     public function cursorPaginate(
         int $perPage,
@@ -1070,8 +1070,8 @@ class Builder implements Queryable
 
         $orders = $this->ensureCursorOrders($defaultOrderColumn);
 
-        // Cursor trỏ về trang trước: đảo chiều order để lấy ngược, rồi CursorPaginator
-        // sẽ đảo lại kết quả về đúng thứ tự hiển thị.
+        // Cursor points to the previous page: reverse order to get back, then CursorPaginator
+        // will reverse the results to the correct display order.
         if (!is_null($cursor) && $cursor->pointsToPreviousItems()) {
             foreach ($orders as &$order) {
                 $order['direction'] = $order['direction'] === 'asc' ? 'desc' : 'asc';
@@ -1088,7 +1088,7 @@ class Builder implements Queryable
             $this->applyCursorConditions($orders, $cursor);
         }
 
-        // Lấy dư 1 bản ghi để biết còn trang kế hay không.
+        // Get 1 extra record to know if there is still the next page or not.
         $data = $this->limit($perPage + 1)->get(model: $model, collection: $collection);
 
         return new CursorPaginator(
@@ -1101,9 +1101,9 @@ class Builder implements Queryable
     }
 
     /**
-     * Chuẩn hoá danh sách order thành các cột định danh cho cursor pagination.
-     * Bỏ qua order dạng QueryRaw (không thể keyset). Nếu chưa có order nào thì
-     * mặc định order tăng dần theo $defaultOrderColumn.
+     * Normalize the order list into identifier columns for cursor pagination.
+     * Ignore QueryRaw order (cannot keyset). If you don't have any orders yet
+     * By default order increases according to $defaultOrderColumn.
      *
      * @return array<int, array{column: string, alias: string, direction: string}>
      */
@@ -1133,7 +1133,7 @@ class Builder implements Queryable
     }
 
     /**
-     * Dựng điều kiện where dạng keyset từ cursor. Với order (c0 d0, c1 d1, ...):
+     * Build a where condition in keyset form from the cursor. With order (c0 d0, c1 d1, ...):
      *   (c0 OP0 v0) OR (c0 = v0 AND ((c1 OP1 v1) OR (c1 = v1 AND ...)))
      *
      * @param array<int, array{column: string, alias: string, direction: string}> $orders
@@ -1259,9 +1259,9 @@ class Builder implements Queryable
 
     protected function renderLogicalOperator(string $logicalOperator): ?string
     {
-        // Các điều kiện where đang không ở trong 1 group nào.
+        // The where conditions are not in any group.
         if (empty($this->pointerConditions)) {
-            // Nếu cũng chưa có điều kiện where nào cả thì không nối and hoặc or.
+            // If there is no where condition at all, do not connect and or or.
             if (empty($this->segments['condition'])) {
                 if (str_contains($logicalOperator, 'not')) {
                     return 'not ';
@@ -1272,7 +1272,7 @@ class Builder implements Queryable
             return " $logicalOperator ";
         }
 
-        // Nếu group condition được tạo ngay sau lệnh where thì không có logical operator.
+        // If the group condition is created immediately after the where statement, there is no logical operator.
         if (empty($this->segments['condition'])) {
             return null;
         }
@@ -1280,9 +1280,9 @@ class Builder implements Queryable
         $countPointerCondition = count($this->pointerConditions);
         $lastPointerCondition = $this->pointerConditions[$countPointerCondition - 1];
         $countLastPointerCondition = count($lastPointerCondition);
-        // Nếu đang ở lệnh mở group condition.
+        // If you are in an order, open a group condition.
         if ($countLastPointerCondition === 0) {
-            // Nếu lệnh mở group condition này đang ở trong một group condition khác.
+            // If the command to open this condition group is in another condition group.
             if ($countPointerCondition >= 2) {
                 $prevPointerCondition = $this->pointerConditions[$countPointerCondition - 2];
                 if (count($prevPointerCondition) <= 2) {
@@ -1333,7 +1333,7 @@ class Builder implements Queryable
     {
         $firstKey = key($this->fields);
 
-        // Trg hợp insert nhiều bản ghi
+        // In case of inserting multiple records
         if (is_array($this->fields[$firstKey])) {
             $fields = [];
             foreach ($this->fields as $field) {
@@ -1343,7 +1343,7 @@ class Builder implements Queryable
             $columns = array_keys($this->fields[$firstKey]);
         }
 
-        // Trg hợp insert 1 bản ghi
+        // In case of inserting 1 record
         else {
             $fields = '(' . substr(str_repeat('?, ', count($this->fields)), 0, -2) . ')';
             $columns = array_keys($this->fields);

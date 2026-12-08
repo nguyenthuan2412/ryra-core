@@ -23,9 +23,9 @@ class ConnectionFactory implements \Ryra\Core\Contracts\Pool\ConnectionFactory
 
     public function reset(object $client): void
     {
-        // Ném ở đây là cách báo cho Pool::release() biết connection này không được
-        // đẩy lại vào channel. Pool sẽ destroy nó và trả slot, lần get() kế tiếp
-        // dựng connection mới.
+        // Throwing here is a way to tell Pool::release() that this connection is not possible
+        // pushed back into the channel. The pool will destroy it and return the slot, the next get()
+        // Build a new connection.
         if (!$client->isConnected()) {
             throw new \RuntimeException('Database connection is no longer usable and will not be returned to the pool.');
         }
