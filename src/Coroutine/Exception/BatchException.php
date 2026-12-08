@@ -5,8 +5,8 @@ namespace Ryra\Core\Coroutine\Exception;
 class BatchException extends RuntimeException
 {
     /**
-     * @param array<int|string, \Throwable> $exceptions Các exception từ coroutine con, key tương ứng với key task
-     * @param array<int|string, mixed>      $results    Kết quả partial (task thành công vẫn có giá trị)
+     * @param array<int|string, \Throwable> $exceptions Exceptions from child coroutines, key corresponding to key task
+     * @param array<int|string, mixed> $results Partial result (successful task still has value)
      */
     public function __construct(
         private readonly array $exceptions,
@@ -18,7 +18,7 @@ class BatchException extends RuntimeException
     }
 
     /**
-     * Lấy tất cả exceptions từ các coroutine con.
+     * Get all exceptions from child coroutines.
      *
      * @return array<int|string, \Throwable>
      */
@@ -28,7 +28,7 @@ class BatchException extends RuntimeException
     }
 
     /**
-     * Lấy exception của 1 task theo key.
+     * Get exception of a task by key.
      */
     public function getException(int|string $key): ?\Throwable
     {
@@ -36,7 +36,7 @@ class BatchException extends RuntimeException
     }
 
     /**
-     * Kết quả partial — task thành công vẫn có giá trị, task lỗi là null.
+     * Partial result — successful task still has value, error task is null.
      *
      * @return array<int|string, mixed>
      */
@@ -46,7 +46,7 @@ class BatchException extends RuntimeException
     }
 
     /**
-     * Kiểm tra key cụ thể có bị lỗi không.
+     * Check if the specific key is corrupted.
      */
     public function hasException(int|string $key): bool
     {
