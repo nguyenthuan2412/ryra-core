@@ -7,10 +7,10 @@ use Ryra\Core\AI\Response\ToolCall;
 use Ryra\Core\AI\Response\Usage;
 
 /**
- * Trạng thái tích luỹ trong lúc stream.
+ * Status accumulates while streaming.
  *
- * Tham số của tool được nhà cung cấp gửi thành nhiều mảnh JSON rời rạc,
- * phải gom đủ mới decode được - đó là lý do cần giữ state xuyên suốt stream.
+ * The tool's parameters are sent by the provider into many separate JSON pieces,
+ * You have to collect enough to decode - that's why you need to keep state throughout the stream.
  */
 class StreamState
 {
@@ -22,7 +22,7 @@ class StreamState
     protected string $text = '';
 
     /**
-     * Khối nội dung phụ phải gửi trả nguyên vẹn ở lượt sau (vd. thinking + signature của Claude khi gọi tool).
+     * The sub-content block must be returned intact the next time (eg. thinking + Claude's signature when calling the tool).
      *
      * @var array<int|string, array<string, mixed>>
      */
@@ -74,7 +74,7 @@ class StreamState
     }
 
     /**
-     * Bổ sung thông tin đến muộn (OpenAI gửi id/name ở chunk đầu, có thể thiếu).
+     * Added late information (OpenAI sends id/name in the first chunk, may be missing).
      */
     public function fillToolCall(int|string $index, ?string $id = null, ?string $name = null): static
     {
@@ -113,7 +113,7 @@ class StreamState
     }
 
     /**
-     * Lấy các khối đã gom (theo thứ tự) và xoá khỏi state.
+     * Get the collected blocks (in order) and remove them from the state.
      *
      * @return array<int, array<string, mixed>>
      */

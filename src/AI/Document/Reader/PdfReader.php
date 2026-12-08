@@ -8,22 +8,22 @@ use Smalot\PdfParser\Parser;
 use Throwable;
 
 /**
- * Đọc chữ trong file PDF.
+ * Read text in PDF files.
  *
- * Dự án chưa có sẵn thư viện bóc chữ từ PDF (dompdf chỉ tạo PDF, không đọc),
- * nên reader này lần lượt thử:
+ * The project does not have a library available to extract text from PDF (dompdf only creates PDF, does not read it),
+ * So this reader tries in turn:
  *
- *   1. smalot/pdfparser nếu đã cài (composer require smalot/pdfparser)
- *   2. lệnh pdftotext của poppler nếu có trên máy
+ *   1. smalot/pdfparser if installed (composer require smalot/pdfparser)
+ *   2. poppler's pdftotext command if available on the device
  *
- * Không có cái nào thì báo lỗi rõ ràng thay vì trả về nội dung rỗng - vì kho
- * vector nhận tài liệu rỗng sẽ hỏng âm thầm, rất khó lần ra nguyên nhân.
+ * If there isn't one then an explicit error is reported instead of returning empty content - because of the warehouse
+ * An empty document receiving vector will fail silently, making it difficult to trace the cause.
  */
 class PdfReader extends TextReader
 {
     /**
      * @param array<string, mixed> $metadata
-     * @param bool                 $perPage Tách mỗi trang thành một tài liệu riêng.
+     * @param bool $perPage Separate each page into a separate document.
      */
     public function __construct(
         string $path,
@@ -46,7 +46,7 @@ class PdfReader extends TextReader
 
             if ($text === '') {
                 throw new AIException(sprintf(
-                    'Không bóc được chữ nào từ "%s". Nhiều khả năng đây là PDF scan ảnh, cần OCR trước.',
+                    'Can\'t peel any words from "%s". Most likely this is a PDF scanned image, which needs OCR first.',
                     $this->path,
                 ));
             }
@@ -85,8 +85,8 @@ class PdfReader extends TextReader
         }
 
         throw new AIException(
-            'Không có công cụ đọc PDF. Chạy "composer require smalot/pdfparser" '
-            . 'hoặc cài poppler-utils để có lệnh pdftotext.'
+            'There is no PDF reader. Run "composer require smalot/pdfparser" '
+            . 'Or install poppler-utils to get the pdftotext command.'
         );
     }
 
@@ -118,14 +118,14 @@ class PdfReader extends TextReader
         $output = [];
         $status = 0;
 
-        // -layout giữ được bố cục bảng biểu, đọc ra dễ hiểu hơn.
+        // -layout retains the table layout, making it easier to read and understand.
         exec(sprintf('pdftotext -layout %s -', escapeshellarg($this->path)), $output, $status);
 
         if ($status !== 0) {
             throw new AIException(sprintf('pdftotext failed on "%s".', $this->path));
         }
 
-        // Ký tự form feed là dấu ngắt trang của pdftotext.
+        // The form feed character is the page break of pdftotext.
         return explode("\f", implode(PHP_EOL, $output));
     }
 

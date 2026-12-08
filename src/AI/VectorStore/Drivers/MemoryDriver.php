@@ -6,10 +6,10 @@ use Ryra\Core\AI\VectorStore\Document;
 use Ryra\Core\AI\VectorStore\SearchQuery;
 
 /**
- * Kho vector nằm trong bộ nhớ tiến trình.
+ * The vector store resides in process memory.
  *
- * Dữ liệu mất khi worker khởi động lại nên chỉ dùng cho test hoặc tập tài liệu
- * nhỏ được nạp lại mỗi lần chạy.
+ * Data is lost when the worker restarts so it is only used for testing or document collection
+ * small is refilled each time it runs.
  */
 class MemoryDriver extends AbstractVectorDriver
 {

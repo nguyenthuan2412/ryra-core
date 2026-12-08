@@ -20,7 +20,7 @@ class AIServiceProvider extends ServiceProvider
         $this->app->singleton('ai.vector', fn ($app) => new VectorStoreManager($app));
         $this->app->singleton('ai.memory', fn ($app) => new ChatMemoryManager($app));
 
-        // Cho phép inject thẳng contract vào constructor thay vì gọi qua facade.
+        // Allows injecting the contract directly into the constructor instead of calling it via the facade.
         $this->app->transient(ChatModel::class, fn ($app) => $app->get('ai')->driver());
         $this->app->transient(EmbeddingModel::class, fn ($app) => $app->get('ai.embedding')->driver());
         $this->app->transient(VectorStore::class, fn ($app) => $app->get('ai.vector')->driver());

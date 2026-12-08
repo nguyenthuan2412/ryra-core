@@ -1,18 +1,18 @@
 <?php
 
 /**
- * Bộ kiểm thử gọi API thật.
+ * The test suite calls the real API.
  *
- * Chạy:
+ * Run:
  *   export GEMINI_API_KEY=...
  *   php core/AI/Tests/Live/run.php
  *
- * Không nằm trong PHPUnit vì core/HttpClient dùng Swoole\Coroutine\Http\Client,
- * mà client này bắt buộc chạy trong coroutine. Bộ này kiểm những thứ chỉ lộ ra
- * khi gọi thật: payload có bị nhà cung cấp từ chối không, SSE thật có parse
- * đúng không, số chiều vector có khớp config không.
+ * Not included in PHPUnit because core/HttpClient uses Swoole\Coroutine\Http\Client,
+ * This client must run in coroutine. This set checks things that are just exposed
+ * when calling for real: is the payload rejected by the provider, is the real SSE parsed
+ * Is that correct, does the vector dimension match the config?
  *
- * Chỉ dùng dữ liệu bịa, không đụng tới cơ sở dữ liệu của ứng dụng.
+ * Only use fabricated data, do not touch the application's database.
  */
 
 $base = dirname(__DIR__, 4);
@@ -42,7 +42,7 @@ use Swoole\Coroutine;
 Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 
 /**
- * Bộ đếm và in kết quả cho gọn.
+ * Counter and print results for compactness.
  */
 final class Report
 {
@@ -148,7 +148,7 @@ exit($report->summary());
 
 function runChatChecks(Report $report, ChatModel $model): void
 {
-    // 1. Gọi cơ bản: payload có được nhà cung cấp chấp nhận không.
+    // 1. Basic call: is the payload accepted by the provider.
     try {
         $response = $model->call(
             Prompt::of('Tra loi dung mot tu: thu do cua Viet Nam ten gi?'),
@@ -157,7 +157,7 @@ function runChatChecks(Report $report, ChatModel $model): void
 
         $report->check(
             'chat co ban',
-            stripos($response->text, 'noi') !== false || stripos($response->text, 'nội') !== false,
+            stripos($response->text, 'noi') !== false || stripos($response->text, 'paternal') !== false,
             sprintf('"%s" | %d token', trim($response->text), $response->usage->totalTokens()),
         );
 
@@ -172,7 +172,7 @@ function runChatChecks(Report $report, ChatModel $model): void
         $report->fail('chat co ban', $e);
     }
 
-    // 2. Streaming: token phải về dần chứ không dồn một cục.
+    // 2. Streaming: tokens must arrive gradually, not in one lump.
     try {
         $chunks = 0;
         $text = '';
@@ -206,7 +206,7 @@ function runChatChecks(Report $report, ChatModel $model): void
         $report->fail('streaming', $e);
     }
 
-    // 3. Tool calling trọn vòng qua ChatClient.
+    // 3. Tool calling goes all the way through ChatClient.
     try {
         $tools = new WeatherTools();
 
@@ -226,7 +226,7 @@ function runChatChecks(Report $report, ChatModel $model): void
         $report->fail('tool calling', $e);
     }
 
-    // 4. Structured output: JSON đúng schema.
+    // 4. Structured output: Correct JSON schema.
     try {
         $data = (new ChatClient($model))
             ->user('Trich xuat: "An trua 500000 dong cho doan 12 khach".')
@@ -252,7 +252,7 @@ function runChatChecks(Report $report, ChatModel $model): void
         $report->fail('structured output', $e);
     }
 
-    // 5. Lỗi phải thành ProviderException đọc được, không phải lỗi PHP khó hiểu.
+    // 5. The error must be a readable ProviderException, not an obscure PHP error.
     try {
         $model->call(Prompt::of('xin chao'), ChatOptions::make()->model('model-khong-ton-tai-abc'));
         $report->check('loi model sai nem ProviderException', false, 'khong nem loi');
@@ -269,7 +269,7 @@ function runChatChecks(Report $report, ChatModel $model): void
 
 function runEmbeddingChecks(Report $report, ChatModel $model, EmbeddingModel $embeddings): void
 {
-    // 6. Số chiều thật phải khớp config, lệch là VectorStore sai âm thầm.
+    // 6. The actual dimensions must match the config, otherwise the VectorStore is silently wrong.
     try {
         $vector = $embeddings->embed('chi phi an uong cua doan khach');
 
@@ -285,7 +285,7 @@ function runEmbeddingChecks(Report $report, ChatModel $model, EmbeddingModel $em
         $report->fail('embedding', $e);
     }
 
-    // 7. RAG đầu cuối: nạp tài liệu -> tìm -> trả lời đúng số liệu trong tài liệu.
+    // 7. Terminal RAG: load document -> find -> answer with correct data in the document.
     try {
         $file = sys_get_temp_dir() . '/ryra_live_' . uniqid() . '.txt';
         file_put_contents($file, implode("\n\n", [

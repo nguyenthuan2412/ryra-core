@@ -8,10 +8,10 @@ use Ryra\Core\AI\VectorStore\SearchQuery;
 use Ryra\Core\Contracts\AI\EmbeddingModel;
 
 /**
- * Kho vector lưu trên đĩa, mỗi collection là một file JSON Lines.
+ * The vector store is stored on disk, each collection is a JSON Lines file.
  *
- * Phù hợp cho tập tài liệu vừa phải (vài nghìn bản ghi) và không cần thêm
- * hạ tầng. Toàn bộ file được nạp vào bộ nhớ khi tìm kiếm.
+ * Suitable for moderate document sets (several thousand records) and no need for more
+ * infrastructure. The entire file is loaded into memory when searching.
  */
 class FileDriver extends AbstractVectorDriver
 {
@@ -131,7 +131,7 @@ class FileDriver extends AbstractVectorDriver
             $lines .= json_encode($document->toArray(), JSON_UNESCAPED_UNICODE) . "\n";
         }
 
-        // Ghi ra file tạm rồi đổi tên để không bao giờ đọc phải file dở dang.
+        // Write to a temporary file and rename it so you never read an unfinished file.
         $file = $this->pathOf($collection);
         $temp = $file . '.' . uniqid('tmp', true);
 
@@ -160,7 +160,7 @@ class FileDriver extends AbstractVectorDriver
 
         if (!mkdir($folder, 0755, true) && !is_dir($folder)) {
             throw new AIException(
-                sprintf('Unable to create vector store directory "%s". Kiểm tra lại quyền ghi.', $folder)
+                sprintf('Unable to create vector store directory "%s". Check write permissions again.', $folder)
             );
         }
     }

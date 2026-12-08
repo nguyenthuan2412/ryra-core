@@ -6,7 +6,7 @@ use Ryra\Core\AI\Exceptions\AIException;
 use Ryra\Core\AI\Response\ToolCall;
 
 /**
- * Dựng lại Message từ mảng - dùng khi đọc lịch sử hội thoại đã lưu.
+ * Rebuild Message from array - used when reading saved conversation history.
  */
 class MessageFactory
 {

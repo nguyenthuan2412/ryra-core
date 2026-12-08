@@ -20,7 +20,7 @@ use Ryra\Core\Support\Manager;
 class EmbeddingManager extends Manager
 {
     /**
-     * Tên gọi khác của cùng một driver, quy về tên chuẩn trước khi đọc config.
+     * Another name for the same driver, converted to the standard name before reading the config.
      */
     protected const ALIASES = ['google' => 'gemini'];
 
@@ -68,7 +68,7 @@ class EmbeddingManager extends Manager
 
         if (!is_array($config)) {
             throw new AIException(
-                sprintf('Embedding driver "%s" chưa được cấu hình trong config/ai.php.', $driver)
+                sprintf('Embedding driver "%s" is not configured in config/ai.php.', $driver)
             );
         }
 

@@ -39,7 +39,7 @@ abstract class AbstractVectorDriver implements VectorStore
     }
 
     /**
-     * Nhúng những tài liệu chưa có vector, gọi API một lần cho cả lô.
+     * Embed documents without vectors, call the API once for the whole batch.
      *
      * @param  array<int, Document> $documents
      * @return array<int, Document>
@@ -70,8 +70,8 @@ abstract class AbstractVectorDriver implements VectorStore
     }
 
     /**
-     * Chấm điểm, lọc ngưỡng và lấy topK. Dùng cho các driver tự tính tương đồng
-     * ở phía PHP (memory, file, database).
+     * Score, filter threshold and get topK. Used for auto-compatibility drivers
+     * on the PHP side (memory, file, database).
      *
      * @param  array<int, float>    $vector
      * @param  array<int, Document> $candidates
@@ -109,7 +109,7 @@ abstract class AbstractVectorDriver implements VectorStore
         foreach ($filter as $key => $expected) {
             $actual = $metadata[$key] ?? null;
 
-            // Mảng nghĩa là "thuộc một trong các giá trị".
+            // Array means "belonging to one of the values".
             $matched = is_array($expected)
                 ? in_array($actual, $expected, false)
                 : $actual == $expected;

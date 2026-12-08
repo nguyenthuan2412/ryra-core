@@ -6,17 +6,17 @@ use Ryra\Core\AI\Exceptions\AIException;
 use Ryra\Core\AI\VectorStore\Document;
 
 /**
- * Đọc CSV, mỗi dòng thành một tài liệu dạng "cột: giá trị".
+ * Read the CSV, each line into a "column:value" document.
  *
- * Trình bày theo cặp tên cột - giá trị giúp model hiểu ngữ cảnh, thay vì đưa
- * một chuỗi giá trị trần không rõ nghĩa.
+ * Presenting column name - value pairs helps the model understand the context, instead of giving it
+ * an ambiguous bare value string.
  */
 class CsvReader extends TextReader
 {
     /**
      * @param array<string, mixed>    $metadata
-     * @param array<int, string>|null $contentColumns Chỉ đưa các cột này vào nội dung, null = tất cả.
-     * @param array<int, string>      $metadataColumns Cột đưa vào metadata để lọc khi tìm kiếm.
+     * @param array<int, string>|null $contentColumns Only include these columns in content, null = all.
+     * @param array<int, string> $metadataColumns Column includes metadata to filter when searching.
      */
     public function __construct(
         string $path,
@@ -80,7 +80,7 @@ class CsvReader extends TextReader
      */
     protected function combine(array $headers, array $row): array
     {
-        // Dòng thiếu/thừa cột so với header là chuyện thường gặp ở file thật.
+        // Lines with missing/excess columns compared to headers are common in real files.
         $row = array_pad(array_slice($row, 0, count($headers)), count($headers), '');
 
         return array_combine($headers, array_map(static fn (mixed $value): string => trim((string) $value), $row));

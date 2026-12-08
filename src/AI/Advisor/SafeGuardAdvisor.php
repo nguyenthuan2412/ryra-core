@@ -7,21 +7,21 @@ use Ryra\Core\AI\Response\ChatResponse;
 use Ryra\Core\AI\Response\FinishReason;
 
 /**
- * Chặn trước những nội dung không được phép gửi lên nhà cung cấp.
+ * Pre-block content that is not allowed to be sent to the provider.
  *
- * Advisor không gọi $next nghĩa là request dừng tại đây - vừa tránh rò rỉ dữ
- * liệu vừa không tốn tiền cho một lần gọi chắc chắn bị từ chối.
+ * Advisor does not call $next, which means the request stops here - just to avoid data leakage
+ * Just don't waste money on a call that will definitely be rejected.
  */
 class SafeGuardAdvisor extends BaseAdvisor
 {
     /**
-     * @param array<int, string> $forbidden Từ khoá cấm, so khớp không phân biệt hoa thường.
+     * @param array<int, string> $forbidden Forbidden keyword, case-insensitive match.
      */
     public function __construct(
         protected array $forbidden,
-        protected string $message = 'Yêu cầu này chứa nội dung không được phép xử lý.',
+        protected string $message = 'This request contains content that is not allowed to be processed.',
     ) {
-        // Chặn sớm nhất có thể, trước cả khi tốn công truy vấn kho vector.
+        // Block as early as possible, before even bothering to query the vector store.
         $this->order = 10;
     }
 

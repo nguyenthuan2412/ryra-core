@@ -12,7 +12,7 @@ use Ryra\Core\AI\Response\Usage;
 use Ryra\Core\Contracts\AI\StreamingChatModel;
 
 /**
- * Model giả có streaming: nhả từng mảnh của câu trả lời đã dựng sẵn.
+ * Dummy model with streaming: releasing pieces of the constructed answer.
  */
 class FakeStreamingChatModel implements StreamingChatModel
 {
@@ -25,7 +25,7 @@ class FakeStreamingChatModel implements StreamingChatModel
      * @param array<int, string> $chunks
      */
     public function __construct(
-        protected array $chunks = ['Xin ', 'chào'],
+        protected array $chunks = ['Xin ', 'Hello'],
         protected Usage $usage = new Usage(5, 3),
     ) {}
 

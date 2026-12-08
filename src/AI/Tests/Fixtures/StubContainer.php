@@ -8,7 +8,7 @@ use Ryra\Core\Contracts\Container\Container;
 use RuntimeException;
 
 /**
- * Container tối giản cho test: chỉ cần get()/has() để manager lấy được config.
+ * Minimalist container for testing: just get()/has() for manager to get config.
  */
 class StubContainer implements Container
 {

@@ -33,11 +33,11 @@ class DriverPayloadTest extends TestCase
 
         $payload = $this->payload(
             $driver,
-            Prompt::of('Chào'),
+            Prompt::of('Hi'),
             ChatOptions::make()->temperature(0.7)->topP(0.9),
         );
 
-        // Opus 5 trả về 400 nếu nhận temperature/top_p nên driver phải tự loại bỏ.
+        // Opus 5 returns 400 if it receives temperature/top_p so the driver must remove it.
         $this->assertArrayNotHasKey('temperature', $payload);
         $this->assertArrayNotHasKey('top_p', $payload);
     }
@@ -46,7 +46,7 @@ class DriverPayloadTest extends TestCase
     {
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-3-5-haiku-20241022']);
 
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->temperature(0.7));
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->temperature(0.7));
 
         $this->assertSame(0.7, $payload['temperature']);
     }
@@ -55,8 +55,8 @@ class DriverPayloadTest extends TestCase
     {
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5']);
 
-        // Anthropic bắt buộc max_tokens, thiếu là lỗi 400.
-        $this->assertArrayHasKey('max_tokens', $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()));
+        // Anthropic requires max_tokens, missing is error 400.
+        $this->assertArrayHasKey('max_tokens', $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()));
     }
 
     public function test_claude_tach_system_va_danh_dau_cache(): void
@@ -64,14 +64,14 @@ class DriverPayloadTest extends TestCase
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5']);
 
         $prompt = Prompt::make()
-            ->system('Bạn là trợ lý tour', cacheable: true)
-            ->user('Chào');
+            ->system('You are a tour assistant', cacheable: true)
+            ->user('Hi');
 
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
 
-        $this->assertSame('Bạn là trợ lý tour', $payload['system'][0]['text']);
+        $this->assertSame('You are a tour assistant', $payload['system'][0]['text']);
         $this->assertSame(['type' => 'ephemeral'], $payload['system'][0]['cache_control']);
-        // System không được lẫn vào mảng messages.
+        // System cannot be mixed into the messages array.
         $this->assertCount(1, $payload['messages']);
         $this->assertSame('user', $payload['messages'][0]['role']);
     }
@@ -81,7 +81,7 @@ class DriverPayloadTest extends TestCase
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5']);
 
         $prompt = Prompt::make()
-            ->user('Thời tiết hai nơi?')
+            ->user('Weather in two places?')
             ->assistant('', [
                 new ToolCall('c1', 'get_weather', ['city' => 'Hue']),
                 new ToolCall('c2', 'get_weather', ['city' => 'Da Nang']),
@@ -91,8 +91,8 @@ class DriverPayloadTest extends TestCase
 
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
 
-        // user / assistant / user(gộp 2 tool_result) - tách ra sẽ làm model
-        // ngừng gọi tool song song.
+        // user / assistant / user (combine 2 tool_result) - separate to create model
+        // stop calling parallel tool.
         $this->assertCount(3, $payload['messages']);
         $this->assertCount(2, $payload['messages'][2]['content']);
         $this->assertSame('tool_result', $payload['messages'][2]['content'][0]['type']);
@@ -104,7 +104,7 @@ class DriverPayloadTest extends TestCase
 
         $payload = $this->payload(
             $driver,
-            Prompt::of('Chào'),
+            Prompt::of('Hi'),
             ChatOptions::make()
                 ->tools([new WeatherTools()])
                 ->toolChoice('any')
@@ -125,7 +125,7 @@ class DriverPayloadTest extends TestCase
 
         $payload = $this->payload(
             $driver,
-            Prompt::of('Chào', 'Bạn là trợ lý'),
+            Prompt::of('Hi', 'You are the assistant'),
             ChatOptions::make()->maxTokens(500)->tools([new WeatherTools()])->responseSchema(['type' => 'object']),
             true,
         );
@@ -135,9 +135,9 @@ class DriverPayloadTest extends TestCase
         $this->assertSame('function', $payload['tools'][0]['type']);
         $this->assertSame('get_weather', $payload['tools'][0]['function']['name']);
         $this->assertSame('json_schema', $payload['response_format']['type']);
-        // Không có cờ này thì chunk cuối của stream sẽ thiếu usage.
+        // Without this flag, the last chunk of the stream will lack usage.
         $this->assertTrue($payload['stream_options']['include_usage']);
-        // OpenAI để system chung trong messages.
+        // OpenAI puts the general system in messages.
         $this->assertSame('system', $payload['messages'][0]['role']);
     }
 
@@ -146,7 +146,7 @@ class DriverPayloadTest extends TestCase
         $driver = new OpenAIDriver(['api_key' => 'k', 'model' => 'gpt-4o']);
 
         $prompt = Prompt::make()
-            ->user('Thời tiết?')
+            ->user('Weather?')
             ->assistant('', [new ToolCall('c1', 'get_weather', ['city' => 'Hue'])])
             ->toolResult('c1', 'get_weather', '30 do');
 
@@ -164,18 +164,18 @@ class DriverPayloadTest extends TestCase
 
         $payload = $this->payload(
             $driver,
-            Prompt::of('Chào', 'Bạn là trợ lý'),
+            Prompt::of('Hi', 'You are the assistant'),
             ChatOptions::make()
                 ->maxTokens(500)
                 ->responseSchema([
                     'type' => 'object',
                     'properties' => ['ten' => ['type' => 'string']],
-                    // Gemini không hiểu khoá này, gửi lên là 400.
+                    // Gemini doesn't understand this key, sent it as 400.
                     'additionalProperties' => false,
                 ]),
         );
 
-        $this->assertSame('Bạn là trợ lý', $payload['systemInstruction']['parts'][0]['text']);
+        $this->assertSame('You are the assistant', $payload['systemInstruction']['parts'][0]['text']);
         $this->assertSame('user', $payload['contents'][0]['role']);
         $this->assertSame(500, $payload['generationConfig']['maxOutputTokens']);
 
@@ -189,7 +189,7 @@ class DriverPayloadTest extends TestCase
     {
         $driver = new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-2.5-flash']);
 
-        $prompt = Prompt::make()->user('Chào')->assistant('Xin chào');
+        $prompt = Prompt::make()->user('Hi')->assistant('Hello');
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
 
         $this->assertSame('model', $payload['contents'][1]['role']);
@@ -198,7 +198,7 @@ class DriverPayloadTest extends TestCase
     public function test_moi_driver_map_anh_theo_dinh_dang_rieng(): void
     {
         $media = Media::fromBase64('image/png', 'AAAA');
-        $prompt = Prompt::make()->user('Ảnh này là gì?', [$media]);
+        $prompt = Prompt::make()->user('What is this photo?', [$media]);
         $options = ChatOptions::make();
 
         $claude = $this->payload(new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5']), $prompt, $options);
@@ -224,7 +224,7 @@ class DriverPayloadTest extends TestCase
             new OpenAIDriver(['api_key' => 'k', 'model' => 'gpt-4o']),
             new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-3.6-flash']),
         ] as $driver) {
-            $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->tools([$tool]));
+            $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->tools([$tool]));
             $json = json_encode($payload);
 
             $this->assertStringContainsString('"properties":{}', $json, $driver->name());
@@ -236,36 +236,36 @@ class DriverPayloadTest extends TestCase
     {
         $driver = new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-3.6-flash']);
 
-        // Dòng Gemini 3 mặc định bật suy nghĩ và ăn chung hạn mức maxOutputTokens,
-        // không khống chế thì câu trả lời bị cắt cụt.
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->thinking(false));
+        // The Gemini 3 series defaults to thinking and shares the maxOutputTokens limit,
+        // If not controlled, the answer will be truncated.
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->thinking(false));
         $this->assertSame('minimal', $payload['generationConfig']['thinkingConfig']['thinkingLevel']);
 
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->effort('low'));
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->effort('low'));
         $this->assertSame('low', $payload['generationConfig']['thinkingConfig']['thinkingLevel']);
 
-        // Gemini không có mức xhigh/max, quy về high.
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->effort('max'));
+        // Gemini does not have an xhigh/max level, it boils down to high.
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->effort('max'));
         $this->assertSame('high', $payload['generationConfig']['thinkingConfig']['thinkingLevel']);
 
-        // Không chỉ định thì để nhà cung cấp tự quyết.
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make());
+        // If not specified, let the supplier decide.
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make());
         $this->assertArrayNotHasKey('thinkingConfig', $payload['generationConfig'] ?? []);
     }
 
     public function test_claude_gui_tra_khoi_thinking_truoc_tool_use(): void
     {
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5']);
-        $thinking = ['type' => 'thinking', 'thinking' => 'Cần tra.', 'signature' => 'sig123'];
+        $thinking = ['type' => 'thinking', 'thinking' => 'Need to investigate.', 'signature' => 'sig123'];
 
         $prompt = Prompt::make()
-            ->user('Thời tiết Huế?')
-            ->assistant('Để tôi tra.', [new ToolCall('t1', 'get_weather', ['city' => 'Hue'], ['claude_thinking' => [$thinking]])])
+            ->user('Hue weather?')
+            ->assistant('Let me look it up.', [new ToolCall('t1', 'get_weather', ['city' => 'Hue'], ['claude_thinking' => [$thinking]])])
             ->toolResult('t1', 'get_weather', '30 do');
 
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
 
-        // Bật thinking mà thiếu khối thinking trước tool_use thì Anthropic trả về 400.
+        // Turning on thinking without the thinking block before tool_use will return 400.
         $content = $payload['messages'][1]['content'];
         $this->assertSame($thinking, $content[0]);
         $this->assertSame('text', $content[1]['type']);
@@ -277,13 +277,13 @@ class DriverPayloadTest extends TestCase
         $driver = new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-3.6-flash']);
 
         $prompt = Prompt::make()
-            ->user('Thời tiết Huế?')
+            ->user('Hue weather?')
             ->assistant('', [new ToolCall('c1', 'get_weather', ['city' => 'Hue'], ['thought_signature' => 'EtAGCs0G'])])
             ->toolResult('c1', 'get_weather', '30 do');
 
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
 
-        // Thiếu thoughtSignature là Gemini 3 trả về 400.
+        // Missing thoughtSignature is Gemini 3 returns 400.
         $this->assertSame('EtAGCs0G', $payload['contents'][1]['parts'][0]['thoughtSignature']);
     }
 
@@ -292,7 +292,7 @@ class DriverPayloadTest extends TestCase
         $driver = new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-2.5-flash']);
 
         $prompt = Prompt::make()
-            ->user('Thời tiết Huế?')
+            ->user('Hue weather?')
             ->assistant('', [new ToolCall('c1', 'get_weather', ['city' => 'Hue'])]);
 
         $payload = $this->payload($driver, $prompt, ChatOptions::make());
@@ -304,11 +304,11 @@ class DriverPayloadTest extends TestCase
     {
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5', 'max_tokens' => 100]);
 
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make()->maxTokens(999));
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make()->maxTokens(999));
         $this->assertSame(999, $payload['max_tokens']);
 
-        // Không truyền thì lấy theo config.
-        $payload = $this->payload($driver, Prompt::of('Chào'), ChatOptions::make());
+        // If not transmitted, then taken according to config.
+        $payload = $this->payload($driver, Prompt::of('Hi'), ChatOptions::make());
         $this->assertSame(100, $payload['max_tokens']);
     }
 
@@ -317,10 +317,10 @@ class DriverPayloadTest extends TestCase
         $driver = new ClaudeDriver(['api_key' => 'k', 'model' => 'claude-opus-5', 'effort' => 'high']);
         $options = ChatOptions::make();
 
-        $this->payload($driver, Prompt::of('Chào'), $options);
+        $this->payload($driver, Prompt::of('Hi'), $options);
 
-        // resolveOptions phải làm việc trên bản sao, không ghi mặc định vào
-        // object mà người dùng đang giữ.
+        // resolveOptions must work on the copy, not write the default
+        // object that the user is holding.
         $this->assertNull($options->getEffort());
     }
 }

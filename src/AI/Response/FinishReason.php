@@ -4,25 +4,25 @@ namespace Ryra\Core\AI\Response;
 
 enum FinishReason: string
 {
-    /** Model đã trả lời xong bình thường. */
+    /** The model finished responding normally. */
     case Stop = 'stop';
 
-    /** Chạm trần max_tokens - phản hồi bị cắt giữa chừng. */
+    /** Max_tokens ceiling hit - response cut off midway. */
     case Length = 'length';
 
-    /** Model yêu cầu gọi tool và đang chờ kết quả. */
+    /** The model requested to call the tool and is waiting for the results. */
     case ToolCalls = 'tool_calls';
 
-    /** Model từ chối trả lời vì lý do an toàn. */
+    /** Model declined to answer for safety reasons. */
     case Refusal = 'refusal';
 
-    /** Bị bộ lọc nội dung của nhà cung cấp chặn. */
+    /** Blocked by the provider's content filter. */
     case ContentFilter = 'content_filter';
 
     case Unknown = 'unknown';
 
     /**
-     * Chuẩn hoá stop reason của từng nhà cung cấp về một tập chung.
+     * Standardize the stop reasons of each supplier into a common set.
      */
     public static function normalize(?string $reason): self
     {
@@ -37,7 +37,7 @@ enum FinishReason: string
     }
 
     /**
-     * Phản hồi bị cắt ngang, không nên coi là kết quả hoàn chỉnh.
+     * Feedback is interrupted and should not be considered complete.
      */
     public function isTruncated(): bool
     {

@@ -18,15 +18,15 @@ class ToolFactoryTest extends TestCase
 
         $weather = $tools[0];
         $this->assertSame('get_weather', $weather->name);
-        $this->assertSame('Lấy nhiệt độ hiện tại của một thành phố', $weather->description);
+        $this->assertSame('Get the current temperature of a city', $weather->description);
 
         $schema = $weather->schema();
         $this->assertSame('string', $schema['properties']['city']['type']);
-        $this->assertSame('Tên thành phố', $schema['properties']['city']['description']);
+        $this->assertSame('City name', $schema['properties']['city']['description']);
         $this->assertSame(['c', 'f'], $schema['properties']['unit']['enum']);
         $this->assertSame('integer', $schema['properties']['days']['type']);
 
-        // city bắt buộc; unit có mặc định, days nullable nên đều không bắt buộc.
+        // city ​​required; unit has a default, days nullable, so it is not required.
         $this->assertSame(['city'], $schema['required']);
         $this->assertFalse($schema['additionalProperties']);
     }
@@ -68,7 +68,7 @@ class ToolFactoryTest extends TestCase
     {
         $toolbox = new Toolbox([new WeatherTools()]);
 
-        // Model hay trả số dưới dạng chuỗi, phải ép về đúng kiểu khai báo.
+        // Models often return numbers as strings, so they must be forced to the correct declaration type.
         $result = $toolbox->execute(new ToolCall('call_1', 'get_weather', [
             'city' => 'Hoi An',
             'unit' => 'f',

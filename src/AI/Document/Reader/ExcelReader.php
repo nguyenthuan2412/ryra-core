@@ -7,17 +7,17 @@ use Ryra\Core\AI\Exceptions\AIException;
 use Ryra\Core\AI\VectorStore\Document;
 
 /**
- * Đọc file Excel (.xlsx, .xls) qua phpoffice/phpspreadsheet.
+ * Read Excel files (.xlsx, .xls) via phpoffice/phpspreadsheet.
  *
- * Dòng đầu của mỗi sheet được coi là tiêu đề cột; mỗi dòng dữ liệu thành một
- * tài liệu dạng "cột: giá trị".
+ * The first line of each sheet is considered the column header; each data line into one
+ * "column:value" document.
  */
 class ExcelReader extends TextReader
 {
     /**
      * @param array<string, mixed>    $metadata
-     * @param array<int, string>|null $sheets          Chỉ đọc các sheet này, null = tất cả.
-     * @param array<int, string>      $metadataColumns Cột đưa vào metadata để lọc.
+     * @param array<int, string>|null $sheets Read only these sheets, null = all.
+     * @param array<int, string> $metadataColumns Column to include metadata for filtering.
      */
     public function __construct(
         string $path,
@@ -31,7 +31,7 @@ class ExcelReader extends TextReader
     public function read(): array
     {
         if (!class_exists(IOFactory::class)) {
-            throw new AIException('Cần cài gói phpoffice/phpspreadsheet để đọc file Excel.');
+            throw new AIException('Need to install phpoffice/phpspreadsheet package to read Excel files.');
         }
 
         if (!is_file($this->path)) {
@@ -39,7 +39,7 @@ class ExcelReader extends TextReader
         }
 
         $reader = IOFactory::createReaderForFile($this->path);
-        // Chỉ cần giá trị, bỏ định dạng cho nhẹ bộ nhớ.
+        // Just need the value, unformatted to save memory.
         $reader->setReadDataOnly(true);
         $spreadsheet = $reader->load($this->path);
 

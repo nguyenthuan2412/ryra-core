@@ -64,7 +64,7 @@ class VectorStoreManager extends Manager
     }
 
     /**
-     * Nhận cả SearchQuery đầy đủ lẫn cách gọi nhanh bằng chuỗi câu hỏi.
+     * Get both the full SearchQuery and a quick query string call.
      *
      * @param  array<string, mixed> $filter
      * @return array<int, Document>
@@ -91,7 +91,7 @@ class VectorStoreManager extends Manager
 
         if (!is_array($config)) {
             throw new AIException(
-                sprintf('Vector store driver "%s" chưa được cấu hình trong config/ai.php.', $driver)
+                sprintf('Vector store driver "%s" is not configured in config/ai.php.', $driver)
             );
         }
 
@@ -119,7 +119,7 @@ class VectorStoreManager extends Manager
     }
 
     /**
-     * Mỗi kho vector có thể dùng embedding driver riêng, không thì lấy mặc định.
+     * Each vector repository can use its own embedding driver, otherwise the default will be used.
      *
      * @param array<string, mixed> $config
      */
@@ -142,7 +142,7 @@ class VectorStoreManager extends Manager
     protected function elasticsearch(array $config): object
     {
         if (!class_exists(ClientBuilder::class)) {
-            throw new AIException('Cần cài gói elasticsearch/elasticsearch để dùng driver elasticsearch.');
+            throw new AIException('You need to install the elasticsearch/elasticsearch package to use the elasticsearch driver.');
         }
 
         $builder = ClientBuilder::create()->setHosts((array) ($config['hosts'] ?? ['localhost:9200']));

@@ -16,8 +16,8 @@ class ToolDefinition implements Arrayable
     ];
 
     /**
-     * @param array<string, mixed> $parameters JSON Schema mô tả tham số đầu vào.
-     * @param Closure|null         $handler    Hàm thực thi phía server; null nghĩa là client tự xử lý.
+     * @param array<string, mixed> $parameters JSON Schema describes input parameters.
+     * @param Closure|null $handler Server-side execution function; null means the client does the processing itself.
      */
     public function __construct(
         public readonly string $name,
@@ -25,7 +25,7 @@ class ToolDefinition implements Arrayable
         public readonly array $parameters = self::EMPTY_SCHEMA,
         public readonly ?Closure $handler = null,
         /**
-         * Bắt nhà cung cấp validate tham số đúng schema (OpenAI/Anthropic strict mode).
+         * Make the provider validate the correct schema parameters (OpenAI/Anthropic strict mode).
          */
         public readonly bool $strict = false,
     ) {
@@ -71,7 +71,7 @@ class ToolDefinition implements Arrayable
     }
 
     /**
-     * Schema đã chuẩn hoá: luôn có type/properties/required để mọi nhà cung cấp đều nhận.
+     * Schema is standardized: there are always types/properties/required so that every supplier accepts them.
      *
      * @return array<string, mixed>
      */
@@ -82,8 +82,8 @@ class ToolDefinition implements Arrayable
         $schema['properties'] ??= [];
         $schema['required'] ??= [];
 
-        // Tool không có tham số: mảng rỗng của PHP mã hoá thành "[]" nhưng JSON
-        // Schema yêu cầu object "{}". Gemini từ chối thẳng, nên phải ép kiểu.
+        // Tool has no parameters: PHP's empty array encodes as "[]" but JSON
+        // Schema requires object "{}". Gemini flatly refused, so he had to force her.
         if ($schema['properties'] === []) {
             $schema['properties'] = new stdClass();
         }

@@ -8,13 +8,13 @@ use Ryra\Core\Contracts\AI\EmbeddingModel;
 use Ryra\Core\Contracts\Database\Connection;
 
 /**
- * Kho vector chạy trên PostgreSQL + extension pgvector.
+ * The vector warehouse runs on PostgreSQL + extension pgvector.
  *
- * Khác với DatabaseDriver (tính tương đồng bằng PHP), driver này để Postgres
- * tìm bằng chỉ mục HNSW nên không phải nạp dữ liệu lên ứng dụng - dùng được
- * với hàng triệu bản ghi mà vẫn giữ dữ liệu trong database sẵn có.
+ * Different from DatabaseDriver (similar to PHP), this driver is for Postgres
+ * Search using the HNSW index so you don't have to upload data to the application - it works
+ * with millions of records while still keeping data in the existing database.
  *
- * Chuẩn bị một lần:
+ * Prepare once:
  *
  *   CREATE EXTENSION IF NOT EXISTS vector;
  *
@@ -32,7 +32,7 @@ use Ryra\Core\Contracts\Database\Connection;
  *
  *   CREATE INDEX ai_vector_documents_collection_idx ON ai_vector_documents (collection);
  *
- * Số chiều trong VECTOR(...) phải khớp "dimensions" của embedding driver.
+ * The dimensions in VECTOR(...) must match the "dimensions" of the embedding driver.
  */
 class PgVectorDriver extends AbstractVectorDriver
 {
@@ -93,8 +93,8 @@ class PgVectorDriver extends AbstractVectorDriver
             $bindings[] = (string) $value;
         }
 
-        // Toán tử <=> của pgvector là khoảng cách cosine, đổi về độ tương đồng
-        // để thống nhất quy ước "càng lớn càng giống" với các driver khác.
+        // The <=> operator of pgvector is the cosine distance, which converts to similarity
+        // to unify the "bigger, more similar" convention with other drivers.
         $sql = sprintf(
             'SELECT id, content, metadata, 1 - (embedding <=> ?::vector) AS score
              FROM %s WHERE %s ORDER BY embedding <=> ?::vector LIMIT ?',
@@ -150,7 +150,7 @@ class PgVectorDriver extends AbstractVectorDriver
     }
 
     /**
-     * pgvector nhận vector dưới dạng chuỗi "[0.1,0.2,...]".
+     * pgvector receives vector as string "[0.1,0.2,...]".
      *
      * @param array<int, float> $vector
      */

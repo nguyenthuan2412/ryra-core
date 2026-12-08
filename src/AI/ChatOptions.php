@@ -27,7 +27,7 @@ class ChatOptions implements Arrayable
     protected ?Toolbox $toolbox = null;
 
     /**
-     * auto | any | none | tên tool cụ thể
+     * auto | any | none | specific tool name
      */
     protected ?string $toolChoice = null;
 
@@ -39,15 +39,15 @@ class ChatOptions implements Arrayable
     protected string $responseSchemaName = 'response';
 
     /**
-     * Mức độ "suy nghĩ" của model: low | medium | high | xhigh | max.
-     * Driver nào không hỗ trợ sẽ bỏ qua.
+     * Model's "thinking" level: low | medium | high | xhigh | max.
+     * Drivers that do not support will be ignored.
      */
     protected ?string $effort = null;
 
     protected ?bool $thinking = null;
 
     /**
-     * Tham số thô, ghi đè trực tiếp vào payload của nhà cung cấp.
+     * Raw parameters, directly overriding the provider's payload.
      *
      * @var array<string, mixed>
      */
@@ -158,7 +158,7 @@ class ChatOptions implements Arrayable
     }
 
     /**
-     * @param array<string, mixed>|null $schema JSON Schema mà phản hồi phải tuân theo.
+     * @param array<string, mixed>|null $schema JSON Schema that the response must conform to.
      */
     public function responseSchema(?array $schema, string $name = 'response'): static
     {
@@ -236,8 +236,8 @@ class ChatOptions implements Arrayable
     }
 
     /**
-     * Lấp giá trị còn thiếu bằng bộ options mặc định của driver.
-     * Giá trị đã set ở đây luôn được ưu tiên.
+     * Fill in the missing value with the driver's default options set.
+     * The value set here always takes priority.
      */
     public function withDefaults(?ChatOptions $defaults): static
     {

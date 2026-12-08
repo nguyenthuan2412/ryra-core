@@ -30,7 +30,7 @@ class GeminiDriver extends AbstractDriver
     protected const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
     /**
-     * Gemini chỉ nhận một tập con của JSON Schema, gửi thừa khoá sẽ bị 400.
+     * Gemini only accepts a subset of the JSON Schema, sending too many keys will result in a 400.
      */
     protected const SCHEMA_ALLOWED_KEYS = [
         'type', 'format', 'description', 'nullable', 'enum',
@@ -47,7 +47,7 @@ class GeminiDriver extends AbstractDriver
         $method = $stream ? 'streamGenerateContent' : 'generateContent';
         $url = sprintf('%s/models/%s:%s', $this->baseUrl(), $this->model($options), $method);
 
-        // alt=sse để Gemini trả về SSE thay vì mảng JSON gộp.
+        // alt=sse so that Gemini returns SSE instead of the pooled JSON array.
         return $stream ? $url . '?alt=sse' : $url;
     }
 
@@ -76,8 +76,8 @@ class GeminiDriver extends AbstractDriver
             $generationConfig['responseSchema'] = $this->sanitizeSchema($options->getResponseSchema());
         }
 
-        // Dòng Gemini 3 mặc định bật suy nghĩ, và phần suy nghĩ ăn chung hạn mức
-        // maxOutputTokens. Không khống chế thì câu trả lời dễ bị cắt cụt.
+        // The Gemini 3 series defaults to thinking, and the thinking part shares the limit
+        // maxOutputTokens. Without control, the answer can easily be truncated.
         if (($thinkingLevel = $this->thinkingLevel($options)) !== null) {
             $generationConfig['thinkingConfig'] = ['thinkingLevel' => $thinkingLevel];
         }
@@ -119,7 +119,7 @@ class GeminiDriver extends AbstractDriver
 
             if (isset($part['functionCall'])) {
                 $toolCalls[] = new ToolCall(
-                    // Gemini không cấp id cho lời gọi tool, tự sinh để khớp khi trả kết quả.
+                    // Gemini does not provide an id for tool calls, it is automatically generated to match when returning results.
                     $this->toolCallId($part['functionCall']['name'] ?? '', $index),
                     $part['functionCall']['name'] ?? '',
                     (array) ($part['functionCall']['args'] ?? []),
@@ -173,9 +173,9 @@ class GeminiDriver extends AbstractDriver
     }
 
     /**
-     * Quy mức effort chung của lib về thang thinkingLevel của Gemini.
+     * Scale the lib's overall effort level to Gemini's thinkingLevel scale.
      *
-     * Gemini không có mức "tắt hẳn"; thấp nhất là "minimal".
+     * Gemini does not have a "turn off" level; The lowest is "minimal".
      */
     protected function thinkingLevel(ChatOptions $options): ?string
     {
@@ -218,7 +218,7 @@ class GeminiDriver extends AbstractDriver
                 continue;
             }
 
-            // Gemini gom nhiều functionResponse của cùng một lượt vào một content.
+            // Gemini collects multiple functionResponses of the same turn into one content.
             $previous = $contents === [] ? null : array_key_last($contents);
 
             if (
@@ -265,8 +265,8 @@ class GeminiDriver extends AbstractDriver
             }
 
             foreach ($message->toolCalls as $call) {
-                // Dòng Gemini 3 bắt buộc gửi trả thoughtSignature nhận được ở
-                // lượt trước, thiếu là bị từ chối với lỗi 400.
+                // Gemini 3 series requires returning thoughtSignature received
+                // Last round, missing was rejected with error 400.
                 $parts[] = array_filter([
                     'functionCall' => [
                         'name' => $call->name,
@@ -321,7 +321,7 @@ class GeminiDriver extends AbstractDriver
     }
 
     /**
-     * Lọc bỏ các khoá JSON Schema mà Gemini không hiểu và đổi type sang chữ hoa.
+     * Filter out JSON Schema keys that Gemini does not understand and change the type to uppercase.
      *
      * @param  array<string, mixed>|null $schema
      * @return array<string, mixed>
@@ -351,8 +351,8 @@ class GeminiDriver extends AbstractDriver
     }
 
     /**
-     * Giữ properties luôn ở dạng object: tool không tham số mà gửi mảng rỗng
-     * sẽ bị Gemini trả về "Cannot bind a list to map for field 'properties'".
+     * Keep properties always in object form: the tool takes no parameters but sends an empty array
+     * Gemini will return "Cannot bind a list to map for field 'properties'".
      *
      * @param  array<string, mixed> $properties
      * @return array<string, mixed>|stdClass
@@ -389,7 +389,7 @@ class GeminiDriver extends AbstractDriver
     }
 
     /**
-     * Chữ ký suy nghĩ đi kèm part, phải giữ nguyên để gửi trả ở lượt sau.
+     * The thoughtful signature that accompanies the part must be kept intact to return it next time.
      *
      * @param  array<string, mixed> $part
      * @return array<string, mixed>

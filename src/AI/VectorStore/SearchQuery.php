@@ -16,8 +16,8 @@ class SearchQuery
     protected int $topK = 4;
 
     /**
-     * Ngưỡng điểm tương đồng, tài liệu thấp hơn sẽ bị loại.
-     * 0 nghĩa là không lọc.
+     * Similarity score threshold, lower documents will be eliminated.
+     * 0 means no filtering.
      */
     protected float $threshold = 0.0;
 
@@ -98,7 +98,7 @@ class SearchQuery
     }
 
     /**
-     * Lọc theo metadata, so khớp bằng nhau. Giá trị mảng nghĩa là "thuộc một trong".
+     * Filter by metadata, equal matches. Array value means "belongs to one of".
      *
      * @param array<string, mixed> $filter
      */
@@ -130,7 +130,7 @@ class SearchQuery
     public function guard(): void
     {
         if ($this->text === null && $this->vector === null) {
-            throw new AIException('SearchQuery cần có text hoặc vector để tìm kiếm.');
+            throw new AIException('SearchQuery requires text or vector to search.');
         }
     }
 }

@@ -3,15 +3,15 @@
 namespace Ryra\Core\AI\Document\Splitter;
 
 /**
- * Cắt theo số token ước lượng thay vì số ký tự.
+ * Crop by estimated number of tokens instead of number of characters.
  *
- * Dùng khi cần khống chế lượng ngữ cảnh nhồi vào prompt, vì giới hạn của model
- * tính bằng token chứ không phải ký tự.
+ * Used when you need to control the amount of context stuffed into the prompt, due to model limitations
+ * calculated in tokens, not characters.
  *
- * Lưu ý: đây là ước lượng theo tỉ lệ ký tự/token, không phải đếm bằng tokenizer
- * thật. Tiếng Việt có dấu nên tốn token hơn tiếng Anh - mặc định 3.5 ký tự một
- * token là mức an toàn cho nội dung tiếng Việt lẫn tiếng Anh. Cần con số chính
- * xác tuyệt đối thì truyền hàm đếm riêng vào CharacterTextSplitter.
+ * Note: this is an estimate based on the character/token ratio, not counted by tokenizer
+ * really. Vietnamese has accents so it costs more tokens than English - default is 3.5 characters at a time
+ * token is a safe level for Vietnamese and English content. Need key numbers
+ * For absolute accuracy, pass a separate counting function into CharacterTextSplitter.
  */
 class TokenTextSplitter extends CharacterTextSplitter
 {

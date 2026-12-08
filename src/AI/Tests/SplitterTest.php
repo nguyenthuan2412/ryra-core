@@ -14,16 +14,16 @@ class SplitterTest extends TestCase
     {
         $splitter = new CharacterTextSplitter(chunkSize: 100, chunkOverlap: 0);
 
-        $this->assertSame(['Đoạn ngắn.'], $splitter->splitText('Đoạn ngắn.'));
+        $this->assertSame(['Short paragraph.'], $splitter->splitText('Short paragraph.'));
     }
 
     public function test_uu_tien_cat_theo_doan_van(): void
     {
         $splitter = new CharacterTextSplitter(chunkSize: 30, chunkOverlap: 0);
 
-        $chunks = $splitter->splitText("Đoạn một ở đây.\n\nĐoạn hai ở đây.\n\nĐoạn ba ở đây.");
+        $chunks = $splitter->splitText("Paragraph one is here.\n\nParagraph two is here.\n\nParagraph three is here.");
 
-        // Ranh giới đoạn văn được tôn trọng, không cắt ngang câu.
+        // Paragraph boundaries are respected, sentences are not interrupted.
         foreach ($chunks as $chunk) {
             $this->assertStringEndsWith('.', trim($chunk));
         }
@@ -31,7 +31,7 @@ class SplitterTest extends TestCase
 
     public function test_moi_doan_khong_vuot_qua_chunk_size(): void
     {
-        $text = str_repeat('Hướng dẫn viên báo cáo chi phí phát sinh trong ngày. ', 50);
+        $text = str_repeat('The tour guide reports expenses incurred during the day. ', 50);
         $splitter = new CharacterTextSplitter(chunkSize: 120, chunkOverlap: 20);
 
         $chunks = $splitter->splitText($text);
@@ -39,18 +39,18 @@ class SplitterTest extends TestCase
         $this->assertGreaterThan(1, count($chunks));
 
         foreach ($chunks as $chunk) {
-            $this->assertLessThanOrEqual(120, mb_strlen($chunk), "Đoạn quá dài: {$chunk}");
+            $this->assertLessThanOrEqual(120, mb_strlen($chunk), "Paragraph too long: {$chunk}");
         }
     }
 
     public function test_khong_lam_mat_chu_khi_cat(): void
     {
-        $text = str_repeat('một hai ba bốn năm sáu bảy tám chín mười ', 20);
+        $text = str_repeat('one two three four five six seven eight nine ten ', 20);
         $splitter = new CharacterTextSplitter(chunkSize: 80, chunkOverlap: 0);
 
         $chunks = $splitter->splitText($text);
 
-        // Không overlap thì ghép lại phải ra đúng số từ ban đầu.
+        // If there is no overlap, the combination must yield the correct number of original words.
         $original = preg_split('/\s+/', trim($text));
         $rebuilt = preg_split('/\s+/', trim(implode(' ', $chunks)));
 
@@ -65,14 +65,14 @@ class SplitterTest extends TestCase
         $chunks = $splitter->splitText($text);
         $this->assertGreaterThan(2, count($chunks));
 
-        // Đuôi đoạn trước phải xuất hiện lại ở đầu đoạn sau.
+        // The ending of the previous paragraph must appear again at the beginning of the following paragraph.
         $tailWords = array_slice(preg_split('/\s+/', trim($chunks[0])), -2);
         $this->assertStringContainsString(implode(' ', $tailWords), $chunks[1]);
     }
 
     public function test_cat_duoc_van_ban_khong_co_dau_cach(): void
     {
-        // Trường hợp xấu nhất: không tách được theo từ, phải hạ xuống ký tự.
+        // Worst case: cannot be separated by words, must be reduced to characters.
         $splitter = new CharacterTextSplitter(chunkSize: 10, chunkOverlap: 0);
 
         $chunks = $splitter->splitText(str_repeat('a', 55));
@@ -85,8 +85,8 @@ class SplitterTest extends TestCase
     {
         $splitter = new CharacterTextSplitter(chunkSize: 20, chunkOverlap: 0);
 
-        foreach ($splitter->splitText(str_repeat('nguyễn hoàng phượng ', 10)) as $chunk) {
-            // mb_strlen chứ không phải strlen: chữ có dấu chiếm nhiều byte hơn.
+        foreach ($splitter->splitText(str_repeat('Nguyen Hoang Phuong ', 10)) as $chunk) {
+            // mb_strlen not strlen: accented letters take up more bytes.
             $this->assertLessThanOrEqual(20, mb_strlen($chunk));
         }
     }
@@ -96,7 +96,7 @@ class SplitterTest extends TestCase
         $splitter = new CharacterTextSplitter(chunkSize: 50, chunkOverlap: 0);
 
         $chunks = $splitter->transform([
-            new Document('lich-trinh', str_repeat('Ngày một đón khách tại sân bay. ', 10), ['tour_id' => 'T123']),
+            new Document('lich-trinh', str_repeat('One day welcoming guests at the airport. ', 10), ['tour_id' => 'T123']),
         ]);
 
         $this->assertGreaterThan(1, count($chunks));
@@ -119,10 +119,10 @@ class SplitterTest extends TestCase
     {
         $splitter = new TokenTextSplitter(chunkTokens: 20, overlapTokens: 0, charsPerToken: 4.0);
 
-        $chunks = $splitter->splitText(str_repeat('báo cáo chi phí tour ', 30));
+        $chunks = $splitter->splitText(str_repeat('Tour cost report ', 30));
 
         foreach ($chunks as $chunk) {
-            // 20 token x 4 ký tự = khoảng 80 ký tự.
+            // 20 tokens x 4 characters = about 80 characters.
             $this->assertLessThanOrEqual(80, mb_strlen($chunk));
         }
     }

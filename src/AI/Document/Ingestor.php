@@ -10,7 +10,7 @@ use Ryra\Core\Contracts\AI\DocumentTransformer;
 use Ryra\Core\Contracts\AI\VectorStore;
 
 /**
- * Dây chuyền nạp tài liệu vào kho vector: đọc -> biến đổi -> ghi.
+ * Line for loading documents into vector warehouse: read -> transform -> write.
  *
  *   (new Ingestor($store))
  *       ->read(new DirectoryReader(base_path('docs/tour')))
@@ -38,8 +38,8 @@ class Ingestor
     protected ?string $collection = null;
 
     /**
-     * Số tài liệu nhúng mỗi lượt. Gửi cả nghìn tài liệu trong một request rất
-     * dễ chạm giới hạn của nhà cung cấp.
+     * Number of documents embedded per turn. Send thousands of documents in one request
+     * easy to reach the supplier's limit.
      */
     protected int $batchSize = 50;
 
@@ -55,7 +55,7 @@ class Ingestor
     }
 
     /**
-     * Thêm tài liệu dựng sẵn, không qua reader.
+     * Add pre-built documents, not via reader.
      *
      * @param array<int, Document>|Document $documents
      */
@@ -74,7 +74,7 @@ class Ingestor
     }
 
     /**
-     * Cắt nhỏ tài liệu - bước gần như luôn cần trước khi nhúng.
+     * Shred documents - a step almost always needed before embedding.
      */
     public function split(int $chunkSize = 1000, int $chunkOverlap = 200): static
     {
@@ -100,7 +100,7 @@ class Ingestor
     }
 
     /**
-     * Chạy dây chuyền, trả về số tài liệu đã ghi vào kho.
+     * Run the line, return the number of documents recorded to the warehouse.
      */
     public function run(): int
     {
@@ -114,8 +114,8 @@ class Ingestor
     }
 
     /**
-     * Chạy tới bước biến đổi rồi dừng - dùng để xem trước kết quả cắt nhỏ
-     * trước khi tốn tiền gọi API nhúng.
+     * Run until the conversion step and then stop - used to preview the shredding results
+     * before spending money calling the embedded API.
      *
      * @return array<int, Document>
      */

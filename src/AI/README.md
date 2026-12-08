@@ -1,24 +1,24 @@
 # Component AI
 
-Lớp trừu tượng cho phép làm việc với nhiều nhà cung cấp AI qua cùng một API, kèm
-kho vector phục vụ tìm kiếm ngữ nghĩa (RAG).
+The abstraction layer allows working with multiple AI providers via the same API, including
+Vector repository for semantic search (RAG).
 
-Đổi nhà cung cấp chỉ là đổi một dòng trong `config/ai.php`, code nghiệp vụ không
-phải sửa.
+Changing the supplier is just changing a line in `config/ai.php`, not the business code
+must fix.
 
-## Kiến trúc
+## Architecture
 
-Theo đúng mô hình Manager + Driver như `core/Cache` và `core/Mail`:
+In accordance with the Manager + Driver model such as `core/Cache` and `core/Mail`:
 
-| Service | Facade | Vai trò |
+| Service | Facade | Role |
 |---|---|---|
-| `ai` | `AI` | Hội thoại: Claude, OpenAI, Gemini |
-| `ai.embedding` | `Embedding` | Nhúng văn bản thành vector |
-| `ai.vector` | `VectorStore` | Lưu và tìm kiếm vector |
-| `ai.memory` | `ChatMemory` | Lịch sử hội thoại |
+| `ai` | `AI` | Conversation: Claude, OpenAI, Gemini |
+| `ai.embedding` | `Embedding` | Embed text into vector |
+| `ai.vector` | `VectorStore` | Save and search vectors |
+| `ai.memory` | `ChatMemory` | Conversation history |
 
-Mọi driver đều nói chuyện qua contract trong `core/Contracts/AI/`, nên module
-nghiệp vụ chỉ phụ thuộc vào interface.
+All drivers talk through the contract in `core/Contracts/AI/`, so module
+Business depends only on interface.
 
 ## Chat
 
@@ -26,53 +26,53 @@ nghiệp vụ chỉ phụ thuộc vào interface.
 use Ryra\Core\AI\Facade\AI;
 
 $text = AI::chat()
-    ->system('Bạn là trợ lý cho hướng dẫn viên du lịch.')
-    ->user('Tóm tắt lịch trình ngày 1 của tour Hạ Long.')
+    ->system('You are an assistant to a tour guide.')
+    ->user('Summary of day 1 itinerary of Ha Long tour.')
     ->text();
 ```
 
-Đổi nhà cung cấp cho riêng một lần gọi:
+Change provider for just one call:
 
 ```php
-AI::chat('openai')->model('gpt-4o')->user('Xin chào')->text();
-AI::chat('gemini')->user('Xin chào')->text();
+AI::chat('openai')->model('gpt-4o')->user('Hello')->text();
+AI::chat('gemini')->user('Hello')->text();
 ```
 
-Lấy đầy đủ thông tin thay vì chỉ chuỗi text:
+Get full information instead of just text strings:
 
 ```php
-$response = AI::chat()->user('Xin chào')->call();
+$response = AI::chat()->user('Hello')->call();
 
-$response->text;                     // nội dung trả lời
-$response->usage->totalTokens();     // số token đã dùng
+$response->text;                     // reply content
+$response->usage->totalTokens();     // number of tokens used
 $response->finishReason;             // Stop | Length | ToolCalls | Refusal...
-$response->finishReason->isTruncated();  // bị cắt vì chạm trần max_tokens
+$response->finishReason->isTruncated();  // cut off because max_tokens ceiling was reached
 ```
 
 ### Streaming
 
 ```php
-foreach (AI::chat()->user('Viết báo cáo tour')->stream() as $chunk) {
+foreach (AI::chat()->user('Write tour reports')->stream() as $chunk) {
     echo $chunk->text;
 }
 ```
 
-Vừa đẩy token ra ngoài vừa giữ lại kết quả cuối để lưu DB:
+Just push the token out and keep the final result to save the DB:
 
 ```php
 $response = AI::chat()
-    ->user('Viết báo cáo tour')
+    ->user('Write tour reports')
     ->streamTo(fn ($chunk) => $socket->push($chunk->text));
 
 $report->update(['content' => $response->text]);
 ```
 
-Streaming dựa trên `Http::stream()` của `core/HttpClient` (dùng `write_func` của
-Swoole) nên không chặn worker và token về tới đâu đẩy ra tới đó.
+Streaming based on `Http::stream()` of `core/HttpClient` (using `write_func` of
+Swoole) should not block the worker and push the token wherever it arrives.
 
 ## Tool calling
 
-Khai báo tool bằng attribute, schema tham số được suy ra từ kiểu dữ liệu PHP:
+Declare the tool using attributes, the parameter schema is inferred from the PHP data type:
 
 ```php
 use Ryra\Core\AI\Tool\Attributes\Tool;
@@ -80,10 +80,10 @@ use Ryra\Core\AI\Tool\Attributes\ToolParam;
 
 class TourTools
 {
-    #[Tool('Lấy chi phí đã ghi nhận của một tour')]
+    #[Tool('Get the recorded cost of a tour')]
     public function getTourExpenses(
-        #[ToolParam('ID của tour')] string $tourId,
-        #[ToolParam('Trạng thái duyệt', enum: ['moi', 'da_duyet', 'da_thanh_toan'])]
+        #[ToolParam('Tour ID')] string $tourId,
+        #[ToolParam('Browsing status', enum: ['moi', 'da_duyet', 'da_thanh_toan'])]
         ?string $status = null,
     ): array {
         return Expense::query()->where('tour_id', $tourId)->get()->toArray();
@@ -93,24 +93,24 @@ class TourTools
 
 ```php
 $answer = AI::chat()
-    ->user('Tour T123 đã chi bao nhiêu và còn khoản nào chưa duyệt?')
+    ->user('How much has been spent on Tour T123 and is there anything left unapproved?')
     ->tools([new TourTools()])
     ->text();
 ```
 
-Khi model yêu cầu gọi tool, `ChatClient` tự thực thi rồi gửi kết quả lại cho tới
-khi có câu trả lời cuối (mặc định tối đa 5 vòng, đổi bằng `maxToolIterations()`).
-Tool ném exception sẽ được trả về cho model dưới dạng lỗi để nó tự xoay xở, thay
-vì làm đứt cuộc hội thoại.
+When the model requests to call the tool, `ChatClient` executes itself and sends the results back to the server
+when there is a final answer (default maximum 5 rounds, change to `maxToolIterations()`).
+The tool that throws an exception will be returned to the model as an error so it can take care of itself
+for interrupting the conversation.
 
-Tool không có handler thì lib trả nguyên `toolCalls` ra ngoài để phía client tự
-xử lý — hợp cho những thao tác cần người dùng xác nhận trên giao diện.
+The tool does not have a handler, so the lib returns `toolCalls` and leaves it to the client side
+processing — suitable for operations that require user confirmation on the interface.
 
 ## Structured output
 
 ```php
 $data = AI::chat()
-    ->user('Trích thông tin chi phí từ hoá đơn này.')
+    ->user('Extract cost information from this invoice.')
     ->schema([
         'type' => 'object',
         'properties' => [
@@ -122,41 +122,41 @@ $data = AI::chat()
     ->json();
 ```
 
-## Gửi kèm ảnh
+## Attach photos
 
 ```php
 use Ryra\Core\AI\Message\Media;
 
 AI::chat()
-    ->user('Hoá đơn này bao nhiêu tiền?', [Media::fromPath($invoicePath)])
+    ->user('How much is this invoice?', [Media::fromPath($invoicePath)])
     ->text();
 ```
 
-## Mẫu prompt
+## Sample prompt
 
-Thay cho việc nối chuỗi rải rác trong code. Biến thiếu sẽ báo lỗi ngay thay vì
-lặng lẽ gửi `{ten_tour}` lên model.
+Instead of concatenating scattered strings in the code. Missing variables will immediately report an error instead
+quietly sent `{ten_tour}` to the model.
 
 ```php
 use Ryra\Core\AI\Template\PromptTemplate;
 use Ryra\Core\AI\Message\Role;
 
 AI::chat()
-    ->template('Bạn là trợ lý của {cong_ty}.', ['cong_ty' => 'OneGuide'], Role::System)
-    ->template('Tóm tắt chi phí tour {ma_tour} theo {tieu_chi}.', [
+    ->template('You are {cong_ty}'s assistant.', ['cong_ty' => 'OneGuide'], Role::System)
+    ->template('Summary of tour costs {ma_tour} according to {tieu_chi}.', [
         'ma_tour' => 'T123',
-        'tieu_chi' => ['loại chi phí', 'trạng thái duyệt'],  // mảng -> gạch đầu dòng
+        'tieu_chi' => ['cost type', 'browsing status'],  // array -> bullet points
     ])
     ->text();
 
-// Prompt dài nên để ra file riêng cho dễ review qua git
+// The prompt is long so put it in a separate file for easy review via git
 $template = PromptTemplate::fromFile(base_path('resources/prompts/bao-cao.txt'));
 ```
 
-## Nạp tài liệu vào kho vector (ETL)
+## Load documents into vector warehouse (ETL)
 
-Tài liệu dài **bắt buộc** phải cắt nhỏ trước khi nhúng: nhúng nguyên một file
-vào một vector sẽ làm loãng ngữ nghĩa, tìm kiếm gần như vô dụng.
+Long documents **must** be cut into small pieces before embedding: embed an entire file
+into a vector would dilute the semantics, making the search almost useless.
 
 ```php
 use Ryra\Core\AI\Document\Ingestor;
@@ -170,77 +170,77 @@ $soDoan = (new Ingestor(VectorStore::driver()))
     ->run();
 ```
 
-Reader có sẵn: `TextReader`, `MarkdownReader` (tách theo tiêu đề), `HtmlReader`,
-`JsonReader`, `CsvReader`, `ExcelReader`, `PdfReader`, `DirectoryReader` (tự chọn
-reader theo đuôi file). Thêm định dạng mới bằng `DirectoryReader::register()`.
+Available Readers: `TextReader`, `MarkdownReader` (separated by title), `HtmlReader`,
+`JsonReader`, `CsvReader`, `ExcelReader`, `PdfReader`, `DirectoryReader` (optional
+reader follows the file). Add new format using `DirectoryReader::register()`.
 
-Muốn xem trước kết quả cắt nhỏ mà chưa tốn tiền gọi API nhúng thì dùng
+If you want to preview the shredding results without having to spend money calling the embedded API, use it
 `->collect()` thay cho `->run()`.
 
-Cách cắt:
+Cutting way:
 
-| Splitter | Đo bằng | Dùng khi |
+| Splitter | Measured by | Use when |
 |---|---|---|
-| `CharacterTextSplitter` | ký tự | mặc định, tách đệ quy theo đoạn → dòng → câu → từ |
-| `TokenTextSplitter` | token ước lượng | cần khống chế lượng ngữ cảnh nhồi vào prompt |
+| `CharacterTextSplitter` | character | default, recursive separation by paragraph → line → sentence → word |
+| `TokenTextSplitter` | estimated tokens | need to control the amount of context stuffed into prompt |
 
-`PdfReader` cần thêm `smalot/pdfparser` hoặc lệnh `pdftotext`; thiếu cả hai sẽ
-báo lỗi rõ ràng chứ không trả về nội dung rỗng.
+`PdfReader` needs to add `smalot/pdfparser` or command `pdftotext`; lack of both will
+Report an error clearly and do not return empty content.
 
-## Kho vector và RAG
+## Vector repository and RAG
 
 ```php
 use Ryra\Core\AI\Facade\VectorStore;
 use Ryra\Core\AI\VectorStore\Document;
 
-// Lập chỉ mục thủ công (không qua Ingestor)
+// Manual indexing (no Ingestor)
 VectorStore::add([
-    Document::make('Ngày 1: đón khách tại sân bay Nội Bài...', ['tour_id' => 'T123']),
-    Document::make('Ngày 2: tham quan vịnh Hạ Long...', ['tour_id' => 'T123']),
+    Document::make('Day 1: pick up guests at Noi Bai airport...', ['tour_id' => 'T123']),
+    Document::make('Day 2: visit Ha Long Bay...', ['tour_id' => 'T123']),
 ], collection: 'lich_trinh');
 
-// Tìm theo ngữ nghĩa
-$docs = VectorStore::search('khách được đón ở đâu', topK: 3, filter: ['tour_id' => 'T123']);
+// Search semantically
+$docs = VectorStore::search('Where are guests picked up?', topK: 3, filter: ['tour_id' => 'T123']);
 ```
 
-Thực tế nên để `RetrievalAdvisor` làm hết phần truy xuất và nhồi ngữ cảnh — xem
-mục Advisor bên dưới.
+In fact, let `RetrievalAdvisor` do all the retrieval and context stuffing — see
+Advisor section below.
 
-Cần điều khiển chi tiết hơn thì dùng `SearchQuery`:
+If you need more detailed control, use `SearchQuery`:
 
 ```php
 use Ryra\Core\AI\VectorStore\SearchQuery;
 
 VectorStore::search(
-    SearchQuery::make('chi phí ăn uống')
+    SearchQuery::make('Food expenses')
         ->topK(5)
-        ->threshold(0.75)          // bỏ kết quả không đủ liên quan
+        ->threshold(0.75)          // Discard results that are not relevant enough
         ->filter(['tour_id' => 'T123', 'loai' => ['an_uong', 've']])
         ->collection('chi_phi'),
 );
 ```
 
-### Chọn driver cho kho vector
+### Select the driver for the vector repository
 
-Hai nhóm khác nhau về cách tìm hàng xóm gần nhất:
+The two groups differ in how to find the nearest neighbor:
 
-| Driver | Cách tìm | Dùng khi |
+| Driver | How to find | Use when |
 |---|---|---|
-| `memory` | duyệt toàn bộ, cosine bằng PHP | test, dữ liệu nạp lại mỗi lần chạy |
-| `file` | duyệt toàn bộ, cosine bằng PHP | vài nghìn tài liệu, không muốn thêm hạ tầng |
-| `database` | duyệt toàn bộ, cosine bằng PHP | tới vài chục nghìn bản ghi, tận dụng DB sẵn có |
-| `pgvector` | HNSW trong PostgreSQL | dữ liệu lớn nhưng vẫn muốn nằm trong DB chính |
-| `qdrant` | HNSW, DB vector chuyên dụng | dữ liệu lớn, cần tính năng vector nâng cao |
-| `elasticsearch` | kNN trên `dense_vector` | đã có sẵn Elasticsearch trong hệ thống |
+| `memory` | full, cosine browsing in PHP | test, data is reloaded each time it runs |
+| `file` | full, cosine browsing in PHP | several thousand documents, don't want to add infrastructure |
+| `database` | full, cosine browsing in PHP | up to several tens of thousands of records, taking advantage of the existing DB |
+| `pgvector` | HNSW in PostgreSQL | big data but still want to be in main DB |
+| `qdrant` | HNSW, dedicated vector DB | big data, need advanced vector features |
+| `elasticsearch` | kNN on `dense_vector` | Elasticsearch is already available in the system |
 
-Nhóm duyệt toàn bộ cho kết quả **chính xác tuyệt đối** nhưng chi phí tăng tuyến
-tính theo số tài liệu. Nhóm HNSW là tìm kiếm *xấp xỉ*: nhanh hơn nhiều lần, đổi
-lại có thể bỏ sót một vài kết quả ở rìa.
+The entire review group gives **absolutely accurate results** but the cost increases
+calculated according to the number of documents. The HNSW group is searching *approximately*: many times faster, exchange
+It is possible to miss some results at the edges.
 
-Thuật toán chấm điểm nằm ở `VectorStore/Similarity.php` (cosine, dot, euclidean)
-và `AbstractVectorDriver::rank()`.
+The scoring algorithm is at `VectorStore/Similarity.php` (cosine, dot, euclidean)
+and `AbstractVectorDriver::rank()`.
 
-### Bảng cần tạo
+### Table needs to be created
 
 `database` (MySQL/PostgreSQL):
 
@@ -256,15 +256,15 @@ CREATE TABLE ai_vector_documents (
 );
 ```
 
-`pgvector` — xem hướng dẫn đầy đủ trong `VectorStore/Drivers/PgVectorDriver.php`.
-Lưu ý số chiều khai báo trong `VECTOR(...)` phải khớp `dimensions` của embedding
-driver, lệch là kết quả sai hoặc bị từ chối.
+`pgvector` — see full instructions in `VectorStore/Drivers/PgVectorDriver.php`.
+Note that the number of dimensions declared in `VECTOR(...)` must match `dimensions` of embedding
+driver, deviation is a wrong or rejected result.
 
 ## Advisor
 
-Advisor bọc quanh mỗi lần gọi model, can thiệp được cả trước khi gửi lẫn sau khi
-nhận. Nhờ vậy chuyện nhớ hội thoại, nhồi ngữ cảnh, ghi log không phải lặp lại
-trong từng chỗ gọi.
+Advisor wraps around each model call, intervening both before sending and after
+receive. Thanks to that, remembering conversations, stuffing context, and recording logs doesn't have to be repeated
+in each call.
 
 ```php
 use Ryra\Core\AI\Advisor\ChatMemoryAdvisor;
@@ -277,7 +277,7 @@ use Ryra\Core\AI\Facade\VectorStore;
 $answer = AI::chat()
     ->user($cauHoi)
     ->advisors(
-        new SafeGuardAdvisor(['số thẻ tín dụng', 'mật khẩu']),
+        new SafeGuardAdvisor(['credit card number', 'password']),
         new RetrievalAdvisor(VectorStore::driver(), topK: 4, filter: ['tour_id' => $tourId]),
         new ChatMemoryAdvisor(ChatMemory::driver(), "tour:{$tourId}:user:{$userId}"),
         new LoggerAdvisor(logger()),
@@ -285,39 +285,39 @@ $answer = AI::chat()
     ->text();
 ```
 
-| Advisor | Thứ tự | Việc làm |
+| Advisor | Order | Jobs |
 |---|---|---|
-| `LoggerAdvisor` | 0 | Ghi model, thời gian, token đã dùng |
-| `SafeGuardAdvisor` | 10 | Chặn nội dung cấm, **không gọi model** nên không tốn tiền |
-| `RetrievalAdvisor` | 50 | Tìm tài liệu liên quan rồi chèn vào prompt (RAG) |
-| `ChatMemoryAdvisor` | 80 | Nạp lịch sử trước khi gửi, lưu lượt mới sau khi nhận |
+| `LoggerAdvisor` | 0 | Record model, time, token used |
+| `SafeGuardAdvisor` | 10 | Block prohibited content, **don't call models** so it doesn't cost money |
+| `RetrievalAdvisor` | 50 | Find related documents and insert them into prompt (RAG) |
+| `ChatMemoryAdvisor` | 80 | Load history before sending, save new turns after receiving |
 
-Số `order` nhỏ chạy trước và nằm ngoài cùng. Tự viết advisor thì kế thừa
-`BaseAdvisor`; không gọi `$next($request)` nghĩa là chặn hẳn request và tự trả về
-phản hồi.
+The small number `order` runs first and is on the outside. If you write your own advisor, you will inherit it
+`BaseAdvisor`; Not calling `$next($request)` means completely blocking the request and returning it automatically
+feedback.
 
-Advisor chạy được với `call()` và `streamTo()`. Riêng `stream()` trả về generator
-nên không chạy được advisor — gọi `stream()` khi đã đăng ký advisor sẽ báo lỗi rõ
-thay vì lặng lẽ bỏ qua.
+Advisor works with `call()` and `streamTo()`. Particularly `stream()` returns generator
+so the advisor cannot run — calling `stream()` once the advisor has been registered will give a clear error message
+instead of quietly ignoring it.
 
-## Bộ nhớ hội thoại
+## Conversational memory
 
 ```php
 use Ryra\Core\AI\Facade\ChatMemory;
 
-// Thường dùng gián tiếp qua ChatMemoryAdvisor, nhưng gọi thẳng cũng được
+// Usually used indirectly via ChatMemoryAdvisor, but calling directly is also possible
 ChatMemory::messages("tour:{$tourId}");
 ChatMemory::clear("tour:{$tourId}");
 ```
 
-`MessageWindowChatMemory` chỉ giữ N lượt gần nhất (mặc định 20). Message system
-luôn được giữ lại, và cửa sổ được cắt sao cho không để lại `tool_result` mồ côi —
-thiếu lượt assistant tương ứng thì nhà cung cấp sẽ từ chối request.
+`MessageWindowChatMemory` only keeps the last N turns (default 20). Message system
+is always retained, and the window is cut so as not to leave orphaned `tool_result` —
+If the corresponding assistant is missing, the provider will reject the request.
 
-## Thêm nhà cung cấp mới
+## Add new supplier
 
-Cách nhanh nhất: nếu dịch vụ nói cùng giao thức OpenAI thì chỉ cần đổi `base_url`
-trong `config/ai.php`, không phải viết code (áp dụng cho Azure OpenAI, Groq,
+Fastest way: if the service speaks the same OpenAI protocol, just change `base_url`
+in `config/ai.php`, no need to write code (applies to Azure OpenAI, Groq,
 Together, OpenRouter, Ollama...).
 
 ```php
@@ -329,27 +329,27 @@ Together, OpenRouter, Ollama...).
 ],
 ```
 
-Giao thức khác hẳn thì viết driver kế thừa `AbstractDriver` và đăng ký:
+If the protocol is different, write the legacy driver `AbstractDriver` and register:
 
 ```php
 AI::extend('mistral', fn (array $config) => new MistralDriver($config));
 ```
 
-Cách này áp dụng cho cả `Embedding::extend()` và `VectorStore::extend()`.
+This method applies to both `Embedding::extend()` and `VectorStore::extend()`.
 
-## Lưu ý theo từng nhà cung cấp
+## Note according to each supplier
 
-Driver đã xử lý sẵn các khác biệt sau, không cần bận tâm khi dùng:
+The driver has already handled the following differences, no need to worry when using:
 
-- **Claude**: `max_tokens` là bắt buộc; dòng Opus 5 / Sonnet 5 **từ chối**
-  `temperature` và `top_p` (trả về 400) nên driver tự bỏ qua — điều chỉnh hành vi
-  bằng prompt và `effort()`. System prompt tách riêng và có thể đánh dấu cache
-  (`->system($text, cacheable: true)`), rất đáng dùng vì system prompt thường lặp
-  lại giữa các request.
-- **OpenAI**: dùng `max_completion_tokens`; muốn có usage khi stream phải bật
-  `stream_options.include_usage` (driver tự bật).
-- **Gemini**: cấu trúc `contents`/`parts` riêng, `assistant` gọi là `model`, và
-  chỉ nhận một tập con của JSON Schema — driver tự lọc bỏ khoá không hợp lệ.
+- **Claude**: `max_tokens` is required; Opus 5 / Sonnet 5 **rejected**
+  `temperature` and `top_p` (return 400) should be ignored by the driver — adjust behavior
+  with prompt and `effort()`. System prompt is separate and cacheable
+  (`->system($text, cacheable: true)`), is worth using because the system prompt often repeats
+  between requests.
+- **OpenAI**: use `max_completion_tokens`; If you want to have usage while streaming, you must turn it on
+  `stream_options.include_usage` (driver turns on automatically).
+- **Gemini**: private `contents`/`parts` structure, `assistant` called `model`, and
+  accepts only a subset of the JSON Schema — the driver automatically filters out invalid keys.
 
 ## Test
 
@@ -357,32 +357,32 @@ Driver đã xử lý sẵn các khác biệt sau, không cần bận tâm khi d�
 ./vendor/bin/phpunit core/AI/Tests
 ```
 
-Test dùng model và transport giả nên không gọi ra ngoài mạng, không cần API key.
+Test using fake model and transport so no calls outside the network, no API key needed.
 
-### Test với API thật
+### Test with real API
 
 ```bash
 export GEMINI_API_KEY=...        # hoac ANTHROPIC_API_KEY / OPENAI_API_KEY
 docker compose exec php php core/AI/Tests/Live/run.php
 ```
 
-Nhà cung cấp nào không có key thì tự bỏ qua. Bộ này kiểm những thứ chỉ lộ ra khi
-gọi thật: payload có bị từ chối không, SSE thật có parse đúng không, số chiều
-vector có khớp config không, tool calling có chạy trọn vòng không.
+Any supplier that does not have a key can ignore it. This set checks things that are only revealed when
+real call: was the payload rejected, did the real SSE parse correctly, dimension number
+Does the vector match the config, does the tool calling run completely?
 
-Phải chạy trong container vì `core/HttpClient` dùng `Swoole\Coroutine\Http\Client`
-— client này cần Swoole có OpenSSL mới gọi được HTTPS.
+Must run in a container because `core/HttpClient` uses `Swoole\Coroutine\Http\Client`
+— This client needs Swoole to have OpenSSL to call HTTPS.
 
-## Lưu ý riêng cho Gemini 3
+## Special note for Gemini 3
 
-Dòng Gemini 3 bật suy nghĩ mặc định và **phần suy nghĩ ăn chung hạn mức
-`maxOutputTokens`**. Với `maxTokens(100)`, model có thể tiêu 400 token cho suy
-nghĩ rồi trả về câu cụt. Khống chế bằng:
+Gemini 3 series enables default thinking and **shared thinking part
+`maxOutputTokens`**. With `maxTokens(100)`, the model can spend 400 tokens for speculation
+Think and come back with a dead end sentence. Control with:
 
 ```php
 AI::chat('gemini')->thinking(false)->user('...')->text();   // thinkingLevel: minimal
 AI::chat('gemini')->effort('low')->user('...')->text();     // thinkingLevel: low
 ```
 
-Driver cũng tự giữ và gửi trả `thoughtSignature` khi tool calling — thiếu nó
-Gemini 3 trả về 400.
+The driver also keeps and sends back `thoughtSignature` when the tool calls — without it
+Gemini 3 returns 400.

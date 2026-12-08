@@ -29,7 +29,7 @@ class ProviderException extends AIException
     }
 
     /**
-     * Lỗi có thể thử lại: quá tải, rate limit hoặc lỗi phía nhà cung cấp.
+     * Errors that can be retried: overload, rate limit or supplier error.
      */
     public function isRetryable(): bool
     {
@@ -39,11 +39,11 @@ class ProviderException extends AIException
     }
 
     /**
-     * Thời gian nhà cung cấp yêu cầu chờ trước khi gọi lại, tính bằng giây.
+     * The time the provider is required to wait before calling back, in seconds.
      *
-     * Gemini trả về trong error.details dạng RetryInfo. Chờ đúng khoảng này
-     * hiệu quả hơn nhiều so với backoff đoán mò, nhất là khi dùng gói miễn phí
-     * có hạn mức theo phút.
+     * Gemini returns in error.details as RetryInfo. Wait for this right amount of time
+     * Much more effective than guessing backoff, especially when using the free plan
+     * There is a minute limit.
      */
     public function retryAfter(): ?float
     {

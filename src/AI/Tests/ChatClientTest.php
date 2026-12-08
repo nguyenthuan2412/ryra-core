@@ -19,14 +19,14 @@ class ChatClientTest extends TestCase
 {
     public function test_gui_prompt_don_gian(): void
     {
-        $model = new FakeChatModel([new ChatResponse('Xin chào')]);
+        $model = new FakeChatModel([new ChatResponse('Hello')]);
 
         $text = (new ChatClient($model))
-            ->system('Bạn là trợ lý tour')
-            ->user('Chào bạn')
+            ->system('You are a tour assistant')
+            ->user('Hello')
             ->text();
 
-        $this->assertSame('Xin chào', $text);
+        $this->assertSame('Hello', $text);
         $this->assertCount(2, $model->received[0]->messages());
         $this->assertSame(Role::System, $model->received[0]->messages()[0]->role());
     }
@@ -42,25 +42,25 @@ class ChatClientTest extends TestCase
                 new Usage(10, 5),
                 FinishReason::ToolCalls,
             ),
-            new ChatResponse('Đà Nẵng đang 30 độ C', usage: new Usage(20, 8)),
+            new ChatResponse('Da Nang is 30 degrees Celsius', usage: new Usage(20, 8)),
         ]);
 
         $response = (new ChatClient($model))
-            ->user('Thời tiết Đà Nẵng thế nào?')
+            ->user('How is the weather in Da Nang?')
             ->tools([$tools])
             ->call();
 
-        $this->assertSame('Đà Nẵng đang 30 độ C', $response->text);
+        $this->assertSame('Da Nang is 30 degrees Celsius', $response->text);
         $this->assertSame(1, $tools->invocations);
 
-        // Lượt gọi thứ hai phải kèm kết quả tool.
+        // The second call must include the tool results.
         $second = $model->received[1]->messages();
         $toolResult = end($second);
         $this->assertInstanceOf(ToolResultMessage::class, $toolResult);
         $this->assertSame('call_1', $toolResult->toolCallId);
         $this->assertStringContainsString('Da Nang: 30 do c', $toolResult->content);
 
-        // Token của cả hai lượt phải được cộng dồn.
+        // Tokens from both turns must be accumulated.
         $this->assertSame(30, $response->usage->inputTokens);
         $this->assertSame(13, $response->usage->outputTokens);
     }
@@ -69,20 +69,20 @@ class ChatClientTest extends TestCase
     {
         $model = new FakeChatModel([
             new ChatResponse('', [new ToolCall('call_1', 'broken_tool', [])], finishReason: FinishReason::ToolCalls),
-            new ChatResponse('Xin lỗi, dịch vụ đang lỗi'),
+            new ChatResponse('Sorry, the service is having an error'),
         ]);
 
         $response = (new ChatClient($model))
-            ->user('Thời tiết?')
+            ->user('Weather?')
             ->tools([new WeatherTools()])
             ->call();
 
-        $this->assertSame('Xin lỗi, dịch vụ đang lỗi', $response->text);
+        $this->assertSame('Sorry, the service is having an error', $response->text);
 
         $second = $model->received[1]->messages();
         $toolResult = end($second);
         $this->assertTrue($toolResult->isError);
-        $this->assertStringContainsString('dịch vụ thời tiết đang lỗi', $toolResult->content);
+        $this->assertStringContainsString('The weather service is failing', $toolResult->content);
     }
 
     public function test_chan_vong_lap_tool_vo_han(): void
@@ -94,7 +94,7 @@ class ChatClientTest extends TestCase
         ));
 
         $client = (new ChatClient(new FakeChatModel($looping)))
-            ->user('Thời tiết?')
+            ->user('Weather?')
             ->tools([new WeatherTools()])
             ->maxToolIterations(3);
 
@@ -106,14 +106,14 @@ class ChatClientTest extends TestCase
 
     public function test_khong_chay_vong_lap_khi_tool_khong_co_handler(): void
     {
-        // Tool do client tự xử lý: lib phải trả nguyên tool call ra ngoài.
+        // The tool is handled by the client itself: the lib must return the tool call in its entirety.
         $model = new FakeChatModel([
             new ChatResponse('', [new ToolCall('call_1', 'ui_confirm', [])], finishReason: FinishReason::ToolCalls),
         ]);
 
         $response = (new ChatClient($model))
-            ->user('Xoá chi phí này')
-            ->tools([ToolDefinition::make('ui_confirm', 'Hỏi xác nhận trên giao diện')])
+            ->user('Delete this cost')
+            ->tools([ToolDefinition::make('ui_confirm', 'Ask for confirmation on the interface')])
             ->call();
 
         $this->assertTrue($response->hasToolCalls());
@@ -125,11 +125,11 @@ class ChatClientTest extends TestCase
         $model = new FakeChatModel([new ChatResponse('```json' . PHP_EOL . '{"total": 15000}' . PHP_EOL . '```')]);
 
         $data = (new ChatClient($model))
-            ->user('Tổng chi phí?')
+            ->user('Total cost?')
             ->schema(['type' => 'object', 'properties' => ['total' => ['type' => 'integer']]])
             ->json();
 
-        // Model đôi khi vẫn bọc markdown, lib phải bóc được.
+        // Models sometimes still wrap markdown, lib must be peelable.
         $this->assertSame(['total' => 15000], $data);
     }
 }

@@ -12,7 +12,7 @@ class ChatResponse implements Arrayable, Stringable
 {
     /**
      * @param array<int, ToolCall>  $toolCalls
-     * @param array<string, mixed>  $raw Payload gốc của nhà cung cấp, dùng khi cần dữ liệu đặc thù.
+     * @param array<string, mixed> $raw Provider's original Payload, used when specific data is needed.
      */
     public function __construct(
         public readonly string $text = '',
@@ -35,7 +35,7 @@ class ChatResponse implements Arrayable, Stringable
     }
 
     /**
-     * Giải mã phản hồi dạng JSON (dùng với structured output).
+     * Decode the JSON response (used with structured output).
      *
      * @return array<string, mixed>
      */
@@ -43,7 +43,7 @@ class ChatResponse implements Arrayable, Stringable
     {
         $text = trim($this->text);
 
-        // Vài model vẫn bọc JSON trong markdown fence dù đã yêu cầu structured output.
+        // Some models still wrap JSON in a markdown fence even though structured output is required.
         if (str_starts_with($text, '```')) {
             $text = trim(preg_replace('/^```(?:json)?|```$/m', '', $text) ?? '');
         }

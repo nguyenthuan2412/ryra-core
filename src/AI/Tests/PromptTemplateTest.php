@@ -14,47 +14,47 @@ class PromptTemplateTest extends TestCase
 {
     public function test_thay_bien_trong_mau(): void
     {
-        $template = PromptTemplate::make('Tóm tắt tour {ten} trong {so_cau} câu.');
+        $template = PromptTemplate::make('Summarize tour {ten} in {so_cau} sentences.');
 
         $this->assertSame(
-            'Tóm tắt tour Hạ Long trong 3 câu.',
-            $template->render(['ten' => 'Hạ Long', 'so_cau' => 3]),
+            'Summary of Ha Long tour in 3 sentences.',
+            $template->render(['ten' => 'Ha Long', 'so_cau' => 3]),
         );
     }
 
     public function test_bao_loi_khi_thieu_bien(): void
     {
-        // Thiếu biến mà vẫn gửi đi thì model nhận được chuỗi "{so_cau}" vô nghĩa,
-        // rất khó phát hiện. Chặn ngay từ đầu.
+        // If the variable is missing and still sent, the model will receive the meaningless string "{so_cau}",
+        // very difficult to detect. Block from the start.
         $this->expectException(AIException::class);
         $this->expectExceptionMessage('Missing prompt variables: so_cau');
 
-        PromptTemplate::make('Tóm tắt {ten} trong {so_cau} câu.')->render(['ten' => 'Hạ Long']);
+        PromptTemplate::make('Summarize {ten} in {so_cau} sentence.')->render(['ten' => 'Ha Long']);
     }
 
     public function test_gia_tri_mac_dinh(): void
     {
-        $template = PromptTemplate::make('Trả lời bằng {ngon_ngu}.', ['ngon_ngu' => 'tiếng Việt']);
+        $template = PromptTemplate::make('Reply with {ngon_ngu}.', ['ngon_ngu' => 'Vietnamese']);
 
-        $this->assertSame('Trả lời bằng tiếng Việt.', $template->render());
-        $this->assertSame('Trả lời bằng tiếng Anh.', $template->render(['ngon_ngu' => 'tiếng Anh']));
+        $this->assertSame('Reply in Vietnamese.', $template->render());
+        $this->assertSame('Reply in English.', $template->render(['ngon_ngu' => 'English']));
     }
 
     public function test_liet_ke_bien_co_trong_mau(): void
     {
-        $template = PromptTemplate::make('{a} và {b} và {a}');
+        $template = PromptTemplate::make('{a} and {b} and {a}');
 
         $this->assertSame(['a', 'b'], $template->variables());
     }
 
     public function test_mang_tuan_tu_thanh_gach_dau_dong(): void
     {
-        $rendered = PromptTemplate::make('Các mục:\n{muc}')->render([
-            'muc' => ['ăn uống', 'vé tham quan'],
+        $rendered = PromptTemplate::make('Items:\\n{muc}')->render([
+            'muc' => ['eat and drink', 'sightseeing tickets'],
         ]);
 
-        $this->assertStringContainsString('- ăn uống', $rendered);
-        $this->assertStringContainsString('- vé tham quan', $rendered);
+        $this->assertStringContainsString('- eating and drinking', $rendered);
+        $this->assertStringContainsString('- sightseeing tickets', $rendered);
     }
 
     public function test_mang_khoa_thanh_json(): void
@@ -68,20 +68,20 @@ class PromptTemplateTest extends TestCase
 
     public function test_with_khong_lam_thay_doi_mau_goc(): void
     {
-        $base = PromptTemplate::make('{a}', ['a' => 'gốc']);
-        $derived = $base->with(['a' => 'mới']);
+        $base = PromptTemplate::make('{a}', ['a' => 'root']);
+        $derived = $base->with(['a' => 'new']);
 
-        $this->assertSame('gốc', $base->render());
-        $this->assertSame('mới', $derived->render());
+        $this->assertSame('root', $base->render());
+        $this->assertSame('new', $derived->render());
     }
 
     public function test_nap_mau_tu_file(): void
     {
         $path = sys_get_temp_dir() . '/ryra_prompt_' . uniqid() . '.txt';
-        file_put_contents($path, 'Xin chào {ten}');
+        file_put_contents($path, 'Hello {ten}');
 
         try {
-            $this->assertSame('Xin chào Thuận', PromptTemplate::fromFile($path)->render(['ten' => 'Thuận']));
+            $this->assertSame('Hello Thuan', PromptTemplate::fromFile($path)->render(['ten' => 'Thuan']));
         } finally {
             unlink($path);
         }
@@ -100,12 +100,12 @@ class PromptTemplateTest extends TestCase
         $model = new FakeChatModel([new ChatResponse('xong')]);
 
         (new ChatClient($model))
-            ->template('Bạn là trợ lý của {cong_ty}.', ['cong_ty' => 'OneGuide'], Role::System)
-            ->template('Tóm tắt tour {ma_tour}.', ['ma_tour' => 'T123'])
+            ->template('You are {cong_ty}\'s assistant.', ['cong_ty' => 'OneGuide'], Role::System)
+            ->template('{ma_tour} tour summary.', ['ma_tour' => 'T123'])
             ->call();
 
         $messages = $model->received[0]->messages();
-        $this->assertSame('Bạn là trợ lý của OneGuide.', $messages[0]->content);
-        $this->assertSame('Tóm tắt tour T123.', $messages[1]->content);
+        $this->assertSame('You are OneGuide\'s assistant.', $messages[0]->content);
+        $this->assertSame('Summary of tour T123.', $messages[1]->content);
     }
 }

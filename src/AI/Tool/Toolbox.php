@@ -27,7 +27,7 @@ class Toolbox implements Arrayable, Countable, IteratorAggregate
     }
 
     /**
-     * Thêm tool. Nhận cả ToolDefinition lẫn object có method gắn #[Tool].
+     * Add tools. Gets both the ToolDefinition and the object with the #[Tool] method attached.
      *
      * @param ToolDefinition|object ...$tools
      */
@@ -71,7 +71,7 @@ class Toolbox implements Arrayable, Countable, IteratorAggregate
     }
 
     /**
-     * Có ít nhất một tool chạy được ở phía server (dùng để bật vòng lặp tool tự động).
+     * Have at least one tool that can run on the server side (used to enable automatic tool looping).
      */
     public function hasExecutable(): bool
     {
@@ -85,9 +85,9 @@ class Toolbox implements Arrayable, Countable, IteratorAggregate
     }
 
     /**
-     * Chạy một lời gọi tool và bọc kết quả thành message gửi ngược lại cho model.
-     * Lỗi được trả về dưới dạng tool result có is_error để model tự xử lý,
-     * thay vì ném exception làm đứt vòng hội thoại.
+     * Run a tool call and wrap the result into a message sent back to the model.
+     * The error is returned as a tool result with is_error for the model to handle itself,
+     * instead of throwing an exception that breaks the conversation.
      */
     public function execute(ToolCall $call): ToolResultMessage
     {

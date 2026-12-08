@@ -7,12 +7,12 @@ use Ryra\Core\AI\VectorStore\Document;
 use Ryra\Core\Contracts\AI\DocumentReader;
 
 /**
- * Đọc file văn bản thuần. Cũng là lớp cha cho các reader đọc từ file khác.
+ * Read plain text files. Also a parent class for readers reading from other files.
  */
 class TextReader implements DocumentReader
 {
     /**
-     * @param array<string, mixed> $metadata Metadata gắn thêm cho mọi tài liệu đọc được.
+     * @param array<string, mixed> $metadata Metadata appended to all readable documents.
      */
     public function __construct(
         protected string $path,
@@ -30,7 +30,7 @@ class TextReader implements DocumentReader
     }
 
     /**
-     * Đọc nội dung thô của file, báo lỗi rõ ràng nếu không đọc được.
+     * Read the raw content of the file, clearly report an error if it cannot be read.
      */
     protected function contents(): string
     {

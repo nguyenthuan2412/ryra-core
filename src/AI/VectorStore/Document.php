@@ -8,9 +8,9 @@ use Ryra\Core\Support\Str;
 class Document implements Arrayable
 {
     /**
-     * @param array<string, mixed> $metadata Dữ liệu kèm theo để lọc khi tìm kiếm.
+     * @param array<string, mixed> $metadata Included data to filter when searching.
      * @param array<int, float>    $embedding
-     * @param float|null           $score    Điểm tương đồng, chỉ có sau khi search.
+     * @param float|null $score Similarities, only after searching.
      */
     public function __construct(
         public readonly string $id,
@@ -47,7 +47,7 @@ class Document implements Arrayable
     }
 
     /**
-     * Bỏ vector đi cho nhẹ khi trả kết quả ra ngoài.
+     * Remove the vector to make it easier to return the results.
      */
     public function withoutEmbedding(): static
     {

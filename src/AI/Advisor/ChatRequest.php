@@ -9,12 +9,12 @@ use Ryra\Core\AI\Message\UserMessage;
 use Ryra\Core\AI\Prompt;
 
 /**
- * Yêu cầu đang trên đường đi tới model. Advisor được phép sửa trực tiếp.
+ * The request is on its way to the model. Advisor is allowed to edit directly.
  */
 class ChatRequest
 {
     /**
-     * @param array<string, mixed> $context Chỗ để advisor truyền dữ liệu cho nhau.
+     * @param array<string, mixed> $context Place for advisors to transmit data to each other.
      */
     public function __construct(
         public Prompt $prompt,
@@ -23,7 +23,7 @@ class ChatRequest
     ) {}
 
     /**
-     * Câu hỏi mới nhất của người dùng - thứ mà advisor RAG cần để đi tìm tài liệu.
+     * Latest user question - what advisor RAG needs to find documents.
      */
     public function lastUserMessage(): ?UserMessage
     {
@@ -37,7 +37,7 @@ class ChatRequest
     }
 
     /**
-     * Chèn chỉ dẫn hệ thống lên đầu, trước mọi lượt hội thoại.
+     * Insert system instructions at the top, before every conversation.
      */
     public function prependSystem(string $content): static
     {
@@ -48,7 +48,7 @@ class ChatRequest
     }
 
     /**
-     * Chèn lịch sử vào giữa: sau phần system, trước lượt nói hiện tại.
+     * Insert history in the middle: after the system part, before the current turn.
      *
      * @param array<int, Message> $history
      */

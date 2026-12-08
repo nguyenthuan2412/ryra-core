@@ -5,17 +5,17 @@ namespace Ryra\Core\AI\Document\Reader;
 use Ryra\Core\AI\VectorStore\Document;
 
 /**
- * Đọc file Markdown.
+ * Read Markdown files.
  *
- * Mặc định tách theo tiêu đề: mỗi mục trở thành một tài liệu riêng và mang theo
- * tên tiêu đề trong metadata. Cách này cho kết quả tìm kiếm tốt hơn hẳn so với
- * cắt mù theo độ dài, vì mỗi mục thường đã là một đơn vị ngữ nghĩa trọn vẹn.
+ * Default separation by title: each item becomes a separate document and carries it along
+ * title name in metadata. This method gives much better search results than
+ * Blind cut by length, because each item is usually already a complete semantic unit.
  */
 class MarkdownReader extends TextReader
 {
     /**
      * @param array<string, mixed> $metadata
-     * @param int                  $splitLevel Mức tiêu đề dùng để tách (1 = "#", 2 = "##"). 0 = không tách.
+     * @param int $splitLevel Header level used for separation (1 = "#", 2 = "##"). 0 = no separation.
      */
     public function __construct(
         string $path,
@@ -67,7 +67,7 @@ class MarkdownReader extends TextReader
                     $sections[] = $current;
                 }
 
-                // Giữ lại dòng tiêu đề trong nội dung để model biết đang nói về mục nào.
+                // Keep the headline in the content so the model knows what item it's talking about.
                 $current = ['heading' => trim($matches[1]), 'content' => $line . PHP_EOL];
                 continue;
             }

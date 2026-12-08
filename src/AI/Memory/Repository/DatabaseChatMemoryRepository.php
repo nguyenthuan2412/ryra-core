@@ -8,9 +8,9 @@ use Ryra\Core\Contracts\AI\ChatMemoryRepository;
 use Ryra\Core\Contracts\Database\Connection;
 
 /**
- * Lưu lịch sử hội thoại xuống database.
+ * Save conversation history to database.
  *
- * Bảng cần tạo trước:
+ * Table needs to be created first:
  *
  *   CREATE TABLE ai_chat_messages (
  *       id              BIGINT       NOT NULL PRIMARY KEY,
@@ -22,7 +22,7 @@ use Ryra\Core\Contracts\Database\Connection;
  *       INDEX idx_ai_chat_conversation (conversation_id, position)
  *   );
  *
- * Cột id dùng Snowflake theo quy ước chung của dự án.
+ * The id column uses Snowflake according to the project's general convention.
  */
 class DatabaseChatMemoryRepository implements ChatMemoryRepository
 {
@@ -58,8 +58,8 @@ class DatabaseChatMemoryRepository implements ChatMemoryRepository
     {
         $table = $this->table();
 
-        // Ghi đè cả cuộc hội thoại: cửa sổ trượt có thể đã cắt bớt lượt cũ,
-        // nên chèn thêm không phản ánh đúng trạng thái hiện tại.
+        // Overwrites the entire conversation: the sliding window may have truncated old turns,
+        // should be inserted that does not reflect the current state.
         $this->connection->transaction(function () use ($conversationId, $messages, $table): void {
             $this->connection->delete(
                 sprintf('DELETE FROM %s WHERE conversation_id = ?', $table),
@@ -94,13 +94,13 @@ class DatabaseChatMemoryRepository implements ChatMemoryRepository
 
     protected function nextId(): string
     {
-        // Dùng Snowflake nếu ứng dụng đã khởi động, không thì lùi về uniqid
-        // để repository vẫn chạy được trong test.
+        // Use Snowflake if the application has started, otherwise revert to uniqid
+        // so that the repository can still run in testing.
         if (function_exists('app')) {
             try {
                 return (string) app('snowflake')->id();
             } catch (\Throwable) {
-                // Chưa có container - rơi xuống nhánh dưới.
+                // No container yet - falls to lower branch.
             }
         }
 

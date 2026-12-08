@@ -8,9 +8,9 @@ class ToolCall implements Arrayable
 {
     /**
      * @param array<string, mixed> $arguments
-     * @param array<string, mixed> $metadata Dữ liệu riêng của nhà cung cấp phải
-     *                                       gửi trả nguyên vẹn ở lượt sau, ví dụ
-     *                                       thoughtSignature của Gemini 3.
+     * @param array<string, mixed> $metadata Right vendor-specific data
+     *                                       Return it intact the next time, for example
+     *                                       thoughtSignature of Gemini 3.
      */
     public function __construct(
         public readonly string $id,

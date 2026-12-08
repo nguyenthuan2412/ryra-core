@@ -1,15 +1,15 @@
 <?php
 
 /**
- * Bộ kiểm thử kho vector trên hạ tầng thật.
+ * Vector repository test suite on real infrastructure.
  *
- * Chạy cùng một bộ kiểm tra cho mọi driver để vừa xác nhận từng driver hoạt
- * động, vừa lộ ra chỗ các driver hành xử khác nhau - điều mà test dùng đồ giả
- * không bao giờ thấy được.
+ * Run the same tester for all drivers to confirm each driver works
+ * dynamic, just revealing where the drivers behave differently - something that the test uses fakes
+ * never seen.
  *
- * Dùng embedding giả nên không cần API key.
+ * Using fake embedding so no API key needed.
  *
- * Chạy:
+ * Run:
  *   docker run --rm --network ai-test -v "$PWD":/var/www/html -w /var/www/html \
  *       oneguide-backend php core/AI/Tests/Live/vector.php
  */
@@ -113,8 +113,8 @@ Coroutine\run(function () use ($report): void {
         try {
             $store = $factory();
 
-            // Thăm dò bằng search chứ không phải clear: nhiều driver cố tình
-            // nuốt lỗi trong clear() nên dịch vụ chết vẫn lọt qua.
+            // Explore by search, not clear: many drivers do it intentionally
+            // swallow the error in clear() so the dead service still gets through.
             $store->search(SearchQuery::make('smoke')->collection('smoke'));
         } catch (Throwable $e) {
             $report->skip('tat ca', mb_strimwidth($e->getMessage(), 0, 90, '...'));
@@ -142,8 +142,8 @@ function mysqlConnection(): Connection
 }
 
 /**
- * Dựng bảng đúng như hướng dẫn ghi trong DatabaseDriver, để kiểm luôn xem
- * hướng dẫn đó có chạy được thật không.
+ * Build the table exactly as instructed in DatabaseDriver, just to check
+ * Does that guide really work?
  */
 function createVectorTable(Connection $connection): void
 {
@@ -162,13 +162,13 @@ function createVectorTable(Connection $connection): void
 }
 
 /**
- * Bộ kiểm tra chung mà mọi driver đều phải qua.
+ * General test that every driver must pass.
  */
 function conformance(Report $report, VectorStore $store): void
 {
-    // Từ vựng của FakeEmbeddingModel: tour guide chi phi khach san.
-    // Tài liệu nào cũng phải chứa ít nhất một từ, vector toàn 0 sẽ bị
-    // Qdrant/Elasticsearch từ chối vì không tính được cosine.
+    // FakeEmbeddingModel vocabulary: tour guide hotel expenses.
+    // Every document must contain at least one word, a vector full of 0 will be affected
+    // Qdrant/Elasticsearch rejected because cosine cannot be calculated.
     $collection = 'conformance';
 
     try {
@@ -187,7 +187,7 @@ function conformance(Report $report, VectorStore $store): void
         return;
     }
 
-    // 1. Tìm đúng tài liệu gần nhất về ngữ nghĩa.
+    // 1. Find the closest document in terms of semantics.
     try {
         $results = $store->search(SearchQuery::make('chi phi')->collection($collection)->topK(3));
 
@@ -215,7 +215,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('search', $e);
     }
 
-    // 2. topK giới hạn số lượng trả về.
+    // 2. topK limits the number returned.
     try {
         $results = $store->search(SearchQuery::make('tour')->collection($collection)->topK(1));
         $report->check('topK gioi han so luong', count($results) === 1, sprintf('%d ket qua', count($results)));
@@ -223,7 +223,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('topK', $e);
     }
 
-    // 3. Lọc theo metadata dạng giá trị đơn.
+    // 3. Filter by single value metadata.
     try {
         $results = $store->search(
             SearchQuery::make('chi phi')->collection($collection)->topK(10)->filter(['tour' => 'T2']),
@@ -238,7 +238,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('loc metadata', $e);
     }
 
-    // 4. Lọc theo danh sách giá trị.
+    // 4. Filter by value list.
     try {
         $results = $store->search(
             SearchQuery::make('tour')->collection($collection)->topK(10)->filter(['loai' => ['chi_phi', 'luu_tru']]),
@@ -249,7 +249,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('loc danh sach', $e);
     }
 
-    // 5. Ngưỡng điểm loại kết quả không liên quan.
+    // 5. Score threshold to eliminate irrelevant results.
     try {
         $results = $store->search(
             SearchQuery::make('khach san')->collection($collection)->topK(10)->threshold(0.9),
@@ -264,7 +264,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('nguong diem', $e);
     }
 
-    // 6. Ghi đè theo id thay vì tạo bản ghi mới.
+    // 6. Overwrite by id instead of creating a new record.
     try {
         $store->add(
             new Document('doc-tour', 'tour tour da cap nhat', ['loai' => 'lich_trinh', 'tour' => 'T1', 'v' => 2]),
@@ -286,7 +286,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('ghi de theo id', $e);
     }
 
-    // 7. Tách biệt giữa các collection.
+    // 7. Separation between collections.
     try {
         $store->clear('khac');
         $store->add(new Document('rieng', 'tour tour rieng biet'), 'khac');
@@ -302,7 +302,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('tach biet collection', $e);
     }
 
-    // 8. Xoá theo id.
+    // 8. Delete by id.
     try {
         $store->delete(['doc-khach-san'], $collection);
 
@@ -314,7 +314,7 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('xoa theo id', $e);
     }
 
-    // 9. Xoá sạch collection.
+    // 9. Delete the collection.
     try {
         $store->clear($collection);
 
@@ -325,10 +325,10 @@ function conformance(Report $report, VectorStore $store): void
         $report->fail('xoa sach collection', $e);
     }
 
-    // Dọn dẹp.
+    // Clean up.
     try {
         $store->clear('khac');
     } catch (Throwable) {
-        // Không quan trọng nếu dọn không được.
+        // It doesn't matter if you can't clean it up.
     }
 }

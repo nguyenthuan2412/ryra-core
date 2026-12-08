@@ -5,8 +5,8 @@ namespace Ryra\Core\AI\Http;
 use Generator;
 
 /**
- * Bộ gom Server-Sent Events. Nhận từng mảnh byte rời rạc từ socket và
- * chỉ nhả ra event khi đã nhận đủ (kết thúc bằng dòng trống).
+ * Server-Sent Events collector. Receive each discrete piece of bytes from the socket and
+ * Only release the event when it has received enough (ending with an empty line).
  */
 class SseParser
 {
@@ -19,7 +19,7 @@ class SseParser
     {
         $this->buffer .= $chunk;
 
-        // Chuẩn hoá CRLF để tách block bằng "\n\n" trong mọi trường hợp.
+        // Normalize CRLF to separate blocks with "\n\n" in all cases.
         $this->buffer = str_replace("\r\n", "\n", $this->buffer);
 
         while (($position = strpos($this->buffer, "\n\n")) !== false) {
@@ -35,7 +35,7 @@ class SseParser
     }
 
     /**
-     * Phần còn sót lại chưa kết thúc bằng dòng trống (server đóng kết nối sớm).
+     * The remainder does not end in a blank line (the server closes the connection prematurely).
      */
     public function flush(): ?SseEvent
     {

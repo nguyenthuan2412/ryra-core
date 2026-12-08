@@ -29,12 +29,12 @@ class ClaudeDriver extends AbstractDriver
 
     protected const DEFAULT_BASE_URL = 'https://api.anthropic.com/v1';
 
-    /** Khoá metadata của ToolCall giữ các khối thinking cần gửi trả ở lượt sau. */
+    /** ToolCall's metadata key holds thinking blocks that need to be returned in the next turn. */
     protected const THINKING_META = 'claude_thinking';
 
     /**
-     * Các dòng model đã bỏ tham số sampling: gửi temperature/top_p sẽ bị trả về 400.
-     * Muốn điều chỉnh hành vi thì dùng prompt và effort thay thế.
+     * Model lines have removed the sampling parameter: sending temperature/top_p will return 400.
+     * If you want to adjust behavior, use prompt and effort instead.
      */
     protected const NO_SAMPLING_MODELS = [
         'claude-fable-5',
@@ -75,7 +75,7 @@ class ClaudeDriver extends AbstractDriver
 
         $payload = [
             'model' => $model,
-            // Anthropic bắt buộc phải có max_tokens.
+            // Anthropic is required to have max_tokens.
             'max_tokens' => $options->getMaxTokens() ?? 4096,
             'messages' => $this->mapMessages($prompt),
         ];
@@ -155,10 +155,10 @@ class ClaudeDriver extends AbstractDriver
                     $block['id'] ?? '',
                     $block['name'] ?? '',
                     (array) ($block['input'] ?? []),
-                    // Có thinking mà gọi tool: Anthropic bắt gửi lại khối thinking (kèm signature) ở lượt sau.
+                    // If you have thinking, call the tool: Anthropic sends back the thinking block (with signature) in the next turn.
                     $toolCalls === [] && $thinking !== [] ? [self::THINKING_META => $thinking] : [],
                 ),
-                // Khối thinking không phải nội dung trả lời, chỉ giữ lại để gửi trả khi có gọi tool.
+                // The thinking block is not the content of the reply, it is only retained to send back when the tool is called.
                 'thinking', 'redacted_thinking' => $thinking[] = $block,
                 default => null,
             };
@@ -188,7 +188,7 @@ class ClaudeDriver extends AbstractDriver
                 $block = $data['content_block'] ?? [];
 
                 if (($block['type'] ?? '') === 'tool_use') {
-                    // Khối thinking luôn đứng trước tool_use: gắn vào tool call đầu tiên để gửi trả ở lượt sau.
+                    // The thinking block always comes before tool_use: attached to the first tool call to return in the next turn.
                     $thinking = $state->takeBlocks();
                     $state->openToolCall(
                         $data['index'] ?? 0,
@@ -239,8 +239,8 @@ class ClaudeDriver extends AbstractDriver
     }
 
     /**
-     * Anthropic tách system prompt ra khỏi luồng hội thoại và cho phép
-     * đánh dấu cache từng block - rất đáng dùng vì system prompt thường lặp lại.
+     * Anthropic separates the system prompt from the conversation flow and allows it
+     * mark each block cache - worth using because the system prompt often repeats.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -275,8 +275,8 @@ class ClaudeDriver extends AbstractDriver
                 continue;
             }
 
-            // Anthropic yêu cầu gộp mọi tool_result của cùng một lượt vào một
-            // message user duy nhất, nếu tách ra model sẽ dừng gọi tool song song.
+            // Anthropic requires combining all tool_results of the same pass into one
+            // single user message, if separated the model will stop calling the tool in parallel.
             $previous = $messages === [] ? null : array_key_last($messages);
 
             if (
@@ -320,7 +320,7 @@ class ClaudeDriver extends AbstractDriver
         }
 
         if ($message instanceof AssistantMessage) {
-            // Khối thinking của lượt gọi tool phải đứng đầu, nguyên vẹn (kèm signature).
+            // The thinking block of the tool call must come first, intact (with signature).
             $content = array_values((array) ($message->toolCalls[0]->metadata[self::THINKING_META] ?? []));
 
             if ($message->content !== '') {

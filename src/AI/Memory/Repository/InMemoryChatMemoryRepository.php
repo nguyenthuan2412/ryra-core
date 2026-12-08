@@ -5,8 +5,8 @@ namespace Ryra\Core\AI\Memory\Repository;
 use Ryra\Core\Contracts\AI\ChatMemoryRepository;
 
 /**
- * Lưu lịch sử trong tiến trình. Mất khi worker khởi động lại - chỉ dùng cho
- * test hoặc hội thoại ngắn trong phạm vi một request.
+ * Save history in progress. Lost when worker restarts - for use only
+ * test or short conversation within a request.
  */
 class InMemoryChatMemoryRepository implements ChatMemoryRepository
 {

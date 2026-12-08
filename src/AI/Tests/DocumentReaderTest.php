@@ -49,12 +49,12 @@ class DocumentReaderTest extends TestCase
 
     public function test_doc_file_van_ban(): void
     {
-        $path = $this->write('note.txt', 'Ghi chú tour Hạ Long.');
+        $path = $this->write('note.txt', 'Notes on Ha Long tour.');
 
         $documents = (new TextReader($path, ['tour_id' => 'T123']))->read();
 
         $this->assertCount(1, $documents);
-        $this->assertSame('Ghi chú tour Hạ Long.', $documents[0]->content);
+        $this->assertSame('Notes on Ha Long tour.', $documents[0]->content);
         $this->assertSame('T123', $documents[0]->metadata('tour_id'));
         $this->assertSame('note.txt', $documents[0]->metadata('file_name'));
     }
@@ -70,27 +70,27 @@ class DocumentReaderTest extends TestCase
     public function test_markdown_tach_theo_tieu_de(): void
     {
         $path = $this->write('lich-trinh.md', <<<'MD'
-        # Tour Hạ Long
+        # Ha Long Tour
 
-        ## Ngày 1
-        Đón khách tại sân bay Nội Bài.
+        ## Day 1
+        Pick up guests at Noi Bai airport.
 
-        ## Ngày 2
-        Tham quan vịnh Hạ Long.
+        ## Day 2
+        Visit Ha Long Bay.
         MD);
 
         $documents = (new MarkdownReader($path))->read();
 
         $this->assertCount(3, $documents);
-        $this->assertSame('Ngày 1', $documents[1]->metadata('heading'));
-        $this->assertStringContainsString('Nội Bài', $documents[1]->content);
-        // Giữ lại dòng tiêu đề trong nội dung để model biết đang nói về mục nào.
-        $this->assertStringContainsString('## Ngày 2', $documents[2]->content);
+        $this->assertSame('Day 1', $documents[1]->metadata('heading'));
+        $this->assertStringContainsString('Noi Bai', $documents[1]->content);
+        // Keep the headline in the content so the model knows what item it's talking about.
+        $this->assertStringContainsString('## Day 2', $documents[2]->content);
     }
 
     public function test_markdown_khong_tach_khi_tat(): void
     {
-        $path = $this->write('a.md', "# A\n\n## B\nnội dung");
+        $path = $this->write('a.md', "#A\n\n## B\ncontent");
 
         $this->assertCount(1, (new MarkdownReader($path, splitLevel: 0))->read());
     }
@@ -98,27 +98,27 @@ class DocumentReaderTest extends TestCase
     public function test_html_bo_script_va_style(): void
     {
         $path = $this->write('page.html', <<<'HTML'
-        <html><head><title>Hạ Long</title><style>body{color:red}</style></head>
-        <body><script>alert(1)</script><p>Vịnh Hạ Long là di sản.</p></body></html>
+        <html><head><title>Ha Long</title><style>body{color:red}</style></head>
+        <body><script>alert(1)</script><p>Ha Long Bay is a heritage.</p></body></html>
         HTML);
 
         $documents = (new HtmlReader($path))->read();
 
-        $this->assertStringContainsString('Vịnh Hạ Long là di sản.', $documents[0]->content);
+        $this->assertStringContainsString('Ha Long Bay is a heritage.', $documents[0]->content);
         $this->assertStringNotContainsString('alert', $documents[0]->content);
         $this->assertStringNotContainsString('color:red', $documents[0]->content);
-        $this->assertSame('Hạ Long', $documents[0]->metadata('title'));
+        $this->assertSame('Ha Long', $documents[0]->metadata('title'));
     }
 
     public function test_csv_moi_dong_mot_tai_lieu(): void
     {
-        $path = $this->write('chi-phi.csv', "muc,so_tien,tour_id\nĂn trưa,500000,T123\nVé tham quan,250000,T124\n");
+        $path = $this->write('chi-phi.csv', "muc,so_tien,tour_id\nLunch,500000,T123\nTourism ticket,250000,T124\n");
 
         $documents = (new CsvReader($path, metadataColumns: ['tour_id']))->read();
 
         $this->assertCount(2, $documents);
-        // Trình bày "cột: giá trị" để model hiểu ngữ cảnh.
-        $this->assertStringContainsString('muc: Ăn trưa', $documents[0]->content);
+        // Present "column: value" so the model understands the context.
+        $this->assertStringContainsString('Category: Lunch', $documents[0]->content);
         $this->assertStringContainsString('so_tien: 500000', $documents[0]->content);
         $this->assertSame('T123', $documents[0]->metadata('tour_id'));
         $this->assertSame(1, $documents[0]->metadata('row'));
@@ -139,7 +139,7 @@ class DocumentReaderTest extends TestCase
         $path = $this->write('tours.json', json_encode([
             'data' => [
                 'items' => [
-                    ['ten' => 'Hạ Long', 'gia' => 3000000],
+                    ['ten' => 'Ha Long', 'gia' => 3000000],
                     ['ten' => 'Sa Pa', 'gia' => 2500000],
                 ],
             ],
@@ -148,7 +148,7 @@ class DocumentReaderTest extends TestCase
         $documents = (new JsonReader($path, pointer: 'data.items', metadataKeys: ['ten']))->read();
 
         $this->assertCount(2, $documents);
-        $this->assertStringContainsString('ten: Hạ Long', $documents[0]->content);
+        $this->assertStringContainsString('Name: Ha Long', $documents[0]->content);
         $this->assertSame('Sa Pa', $documents[1]->metadata('ten'));
     }
 
@@ -174,10 +174,10 @@ class DocumentReaderTest extends TestCase
 
     public function test_directory_reader_chon_dung_reader_theo_duoi_file(): void
     {
-        $this->write('a.txt', 'văn bản thuần');
-        $this->write('b.md', "## Mục\nnội dung markdown");
+        $this->write('a.txt', 'plain text');
+        $this->write('b.md', "## Item\nmarkdown content");
         $this->write('c.csv', "cot\ngia tri");
-        $this->write('d.xyz', 'định dạng không hỗ trợ');
+        $this->write('d.xyz', 'format not supported');
 
         $documents = (new DirectoryReader($this->folder))->read();
 
@@ -186,13 +186,13 @@ class DocumentReaderTest extends TestCase
         $this->assertContains('a.txt', $sources);
         $this->assertContains('b.md', $sources);
         $this->assertContains('c.csv', $sources);
-        // File lạ được bỏ qua chứ không làm hỏng cả lượt quét.
+        // Strange files are ignored without ruining the entire scan.
         $this->assertNotContains('d.xyz', $sources);
     }
 
     public function test_directory_reader_loc_theo_duoi_file(): void
     {
-        $this->write('a.txt', 'một');
+        $this->write('a.txt', 'one');
         $this->write('b.md', 'hai');
 
         $documents = (new DirectoryReader($this->folder, extensions: ['txt']))->read();
@@ -202,7 +202,7 @@ class DocumentReaderTest extends TestCase
 
     public function test_ingestor_chay_ca_day_chuyen(): void
     {
-        $this->write('lich-trinh.txt', str_repeat('Ngày một đón khách tại sân bay Nội Bài. ', 20));
+        $this->write('lich-trinh.txt', str_repeat('One day welcoming guests at Noi Bai airport. ', 20));
 
         $store = new MemoryDriver(new FakeEmbeddingModel());
 
@@ -215,7 +215,7 @@ class DocumentReaderTest extends TestCase
         $this->assertGreaterThan(1, $written);
         $this->assertSame($written, $store->count('lich_trinh'));
 
-        $results = $store->search(SearchQuery::make('đón khách')->collection('lich_trinh'));
+        $results = $store->search(SearchQuery::make('welcome guests')->collection('lich_trinh'));
         $this->assertNotEmpty($results);
     }
 
@@ -224,12 +224,12 @@ class DocumentReaderTest extends TestCase
         $store = new MemoryDriver(new FakeEmbeddingModel());
 
         $chunks = (new Ingestor($store))
-            ->add(new \Ryra\Core\AI\VectorStore\Document('a', str_repeat('nội dung dài. ', 30)))
+            ->add(new \Ryra\Core\AI\VectorStore\Document('a', str_repeat('long content. ', 30)))
             ->transform(new CharacterTextSplitter(chunkSize: 60, chunkOverlap: 0))
             ->collect();
 
         $this->assertGreaterThan(1, count($chunks));
-        // collect() chỉ xem trước, chưa tốn tiền gọi API nhúng.
+        // collect() is for preview only, does not require calling the embedded API.
         $this->assertSame(0, $store->count());
     }
 
@@ -239,12 +239,12 @@ class DocumentReaderTest extends TestCase
 
         $documents = [];
         for ($i = 0; $i < 25; $i++) {
-            $documents[] = new \Ryra\Core\AI\VectorStore\Document("doc-{$i}", "nội dung {$i}");
+            $documents[] = new \Ryra\Core\AI\VectorStore\Document("doc-{$i}", "content {$i}");
         }
 
         (new Ingestor($store))->add($documents)->batchSize(10)->run();
 
-        // 25 tài liệu, mỗi lô 10 -> 3 lần gọi API nhúng.
+        // 25 documents, 10 each -> 3 embedded API calls.
         $this->assertSame(3, $embeddings->calls);
         $this->assertSame(25, $store->count());
     }

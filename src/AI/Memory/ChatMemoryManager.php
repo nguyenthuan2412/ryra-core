@@ -62,7 +62,7 @@ class ChatMemoryManager extends Manager
 
         if (!is_array($config)) {
             throw new AIException(
-                sprintf('Chat memory driver "%s" chưa được cấu hình trong config/ai.php.', $driver)
+                sprintf('Chat memory driver "%s" is not configured in config/ai.php.', $driver)
             );
         }
 

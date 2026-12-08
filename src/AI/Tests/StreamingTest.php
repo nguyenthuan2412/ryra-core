@@ -17,7 +17,7 @@ class StreamingTest extends TestCase
     {
         $parser = new SseParser();
 
-        // Gói tin TCP có thể cắt ở bất kỳ đâu, kể cả giữa từ "data".
+        // TCP packets can be cut anywhere, including the word "data".
         $events = [];
 
         foreach (["event: delta\nda", "ta: {\"a\":1}\n", "\nevent: delta\ndata: {\"a\":2}\n\n"] as $chunk) {
@@ -56,10 +56,10 @@ class StreamingTest extends TestCase
         data: {"type":"message_start","message":{"usage":{"input_tokens":25,"cache_read_input_tokens":100}}}
 
         event: content_block_delta
-        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Để tôi "}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me "}}
 
         event: content_block_delta
-        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"tra cứu."}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"look it up."}}
 
         event: content_block_start
         data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_weather"}}
@@ -83,16 +83,16 @@ class StreamingTest extends TestCase
         $text = '';
         $last = null;
 
-        foreach ($driver->stream(Prompt::of('Thời tiết Huế?')) as $chunk) {
+        foreach ($driver->stream(Prompt::of('Hue weather?')) as $chunk) {
             $text .= $chunk->text;
             $last = $chunk;
         }
 
-        $this->assertSame('Để tôi tra cứu.', $text);
+        $this->assertSame('Let me look it up.', $text);
         $this->assertTrue($last->isLast);
         $this->assertSame(FinishReason::ToolCalls, $last->finishReason);
 
-        // Tham số tool được gửi thành nhiều mảnh JSON, phải ghép đúng.
+        // The tool parameter is sent in multiple JSON pieces, which must be concatenated correctly.
         $this->assertCount(1, $last->toolCalls);
         $this->assertSame('get_weather', $last->toolCalls[0]->name);
         $this->assertSame(['city' => 'Hue'], $last->toolCalls[0]->arguments);
@@ -109,10 +109,10 @@ class StreamingTest extends TestCase
         data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
 
         event: content_block_delta
-        data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Cần tra "}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Need to check "}}
 
         event: content_block_delta
-        data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"thời tiết."}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"the weather."}}
 
         event: content_block_delta
         data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig123"}}
@@ -137,22 +137,22 @@ class StreamingTest extends TestCase
         );
 
         $last = null;
-        foreach ($driver->stream(Prompt::of('Thời tiết?')) as $chunk) {
+        foreach ($driver->stream(Prompt::of('Weather?')) as $chunk) {
             $last = $chunk;
         }
 
         $this->assertSame(
-            [['type' => 'thinking', 'thinking' => 'Cần tra thời tiết.', 'signature' => 'sig123']],
+            [['type' => 'thinking', 'thinking' => 'Need to check the weather.', 'signature' => 'sig123']],
             $last->toolCalls[0]->metadata['claude_thinking'],
         );
-        // Chỉ gắn vào tool call đầu, không lặp lại ở các tool call sau.
+        // Only attach to the first tool call, do not repeat the following tool calls.
         $this->assertSame([], $last->toolCalls[1]->metadata);
     }
 
     public function test_openai_stream_gom_tool_call_theo_index(): void
     {
         $raw = <<<SSE
-        data: {"choices":[{"delta":{"content":"Đang tra"},"index":0}]}
+        data: {"choices":[{"delta":{"content":"Investigating"},"index":0}]}
 
         data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"get_weather","arguments":"{\\"city\\""}}]},"index":0}]}
 
@@ -174,17 +174,17 @@ class StreamingTest extends TestCase
         $text = '';
         $last = null;
 
-        foreach ($driver->stream(Prompt::of('Thời tiết Huế?')) as $chunk) {
+        foreach ($driver->stream(Prompt::of('Hue weather?')) as $chunk) {
             $text .= $chunk->text;
             $last = $chunk;
         }
 
-        $this->assertSame('Đang tra', $text);
+        $this->assertSame('Investigating', $text);
         $this->assertSame(FinishReason::ToolCalls, $last->finishReason);
         $this->assertSame('call_1', $last->toolCalls[0]->id);
         $this->assertSame(['city' => 'Hue'], $last->toolCalls[0]->arguments);
 
-        // prompt_tokens đã gồm cached, không được đếm hai lần.
+        // prompt_tokens are cached and cannot be counted twice.
         $this->assertSame(20, $last->usage->inputTokens);
         $this->assertSame(10, $last->usage->cacheReadTokens);
         $this->assertSame(12, $last->usage->outputTokens);
@@ -193,9 +193,9 @@ class StreamingTest extends TestCase
     public function test_gemini_stream_gom_text_va_function_call(): void
     {
         $raw = <<<SSE
-        data: {"candidates":[{"content":{"parts":[{"text":"Đang "}],"role":"model"}}]}
+        data: {"candidates":[{"content":{"parts":[{"text":"Looking "}],"role":"model"}}]}
 
-        data: {"candidates":[{"content":{"parts":[{"text":"tra cứu."}],"role":"model"}}]}
+        data: {"candidates":[{"content":{"parts":[{"text":"up."}],"role":"model"}}]}
 
         data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"Hue"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":18,"candidatesTokenCount":7}}
 
@@ -209,12 +209,12 @@ class StreamingTest extends TestCase
         $text = '';
         $last = null;
 
-        foreach ($driver->stream(Prompt::of('Thời tiết Huế?')) as $chunk) {
+        foreach ($driver->stream(Prompt::of('Hue weather?')) as $chunk) {
             $text .= $chunk->text;
             $last = $chunk;
         }
 
-        $this->assertSame('Đang tra cứu.', $text);
+        $this->assertSame('Looking up.', $text);
         $this->assertSame(FinishReason::Stop, $last->finishReason);
         $this->assertSame('get_weather', $last->toolCalls[0]->name);
         $this->assertSame(['city' => 'Hue'], $last->toolCalls[0]->arguments);
@@ -226,9 +226,9 @@ class StreamingTest extends TestCase
         $transport = new FakeTransport([]);
         $driver = new GeminiDriver(['api_key' => 'k', 'model' => 'gemini-2.5-flash'], $transport);
 
-        iterator_to_array($driver->stream(Prompt::of('Chào')));
+        iterator_to_array($driver->stream(Prompt::of('Hi')));
 
-        // Thiếu alt=sse thì Gemini trả về một mảng JSON lớn chứ không phải SSE.
+        // Missing alt=sse means Gemini returns a large JSON array, not SSE.
         $this->assertStringContainsString(':streamGenerateContent?alt=sse', $transport->requests[0]['url']);
     }
 
@@ -240,17 +240,17 @@ class StreamingTest extends TestCase
                 'model' => 'claude-opus-5',
                 'stop_reason' => 'end_turn',
                 'content' => [
-                    ['type' => 'thinking', 'thinking' => 'suy nghĩ nội bộ'],
-                    ['type' => 'text', 'text' => 'Xin chào'],
+                    ['type' => 'thinking', 'thinking' => 'internal thinking'],
+                    ['type' => 'text', 'text' => 'Hello'],
                     ['type' => 'tool_use', 'id' => 't1', 'name' => 'get_weather', 'input' => ['city' => 'Hue']],
                 ],
                 'usage' => ['input_tokens' => 10, 'output_tokens' => 5],
             ]),
         );
 
-        $response = $claude->call(Prompt::of('Chào'));
-        // Khối thinking không được lẫn vào nội dung trả lời.
-        $this->assertSame('Xin chào', $response->text);
+        $response = $claude->call(Prompt::of('Hi'));
+        // The thinking block must not be mixed with the answer content.
+        $this->assertSame('Hello', $response->text);
         $this->assertSame('get_weather', $response->toolCalls[0]->name);
         $this->assertSame(FinishReason::Stop, $response->finishReason);
 
@@ -261,7 +261,7 @@ class StreamingTest extends TestCase
                 'choices' => [[
                     'finish_reason' => 'stop',
                     'message' => [
-                        'content' => 'Xin chào',
+                        'content' => 'Hello',
                         'tool_calls' => [[
                             'id' => 'call_1',
                             'function' => ['name' => 'get_weather', 'arguments' => '{"city":"Hue"}'],
@@ -272,8 +272,8 @@ class StreamingTest extends TestCase
             ]),
         );
 
-        $response = $openai->call(Prompt::of('Chào'));
-        $this->assertSame('Xin chào', $response->text);
+        $response = $openai->call(Prompt::of('Hi'));
+        $this->assertSame('Hello', $response->text);
         $this->assertSame(['city' => 'Hue'], $response->toolCalls[0]->arguments);
 
         $gemini = new GeminiDriver(
@@ -281,15 +281,15 @@ class StreamingTest extends TestCase
             new FakeTransport([], [
                 'candidates' => [[
                     'finishReason' => 'MAX_TOKENS',
-                    'content' => ['parts' => [['text' => 'Xin chào']]],
+                    'content' => ['parts' => [['text' => 'Hello']]],
                 ]],
                 'usageMetadata' => ['promptTokenCount' => 10, 'candidatesTokenCount' => 5],
             ]),
         );
 
-        $response = $gemini->call(Prompt::of('Chào'));
-        $this->assertSame('Xin chào', $response->text);
-        // Bị cắt giữa chừng phải nhận ra được để không coi là câu trả lời đủ.
+        $response = $gemini->call(Prompt::of('Hi'));
+        $this->assertSame('Hello', $response->text);
+        // Being cut off in the middle must be recognized so as not to be considered a sufficient answer.
         $this->assertTrue($response->finishReason->isTruncated());
     }
 }

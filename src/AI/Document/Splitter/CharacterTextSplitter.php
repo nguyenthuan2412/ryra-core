@@ -5,19 +5,19 @@ namespace Ryra\Core\AI\Document\Splitter;
 use Ryra\Core\AI\Exceptions\AIException;
 
 /**
- * Cắt theo ký tự nhưng ưu tiên giữ nguyên cấu trúc văn bản.
+ * Cut by character but prioritize keeping the text structure intact.
  *
- * Thuật toán đệ quy: thử tách theo đoạn văn trước, đoạn nào vẫn quá dài thì
- * hạ xuống tách theo dòng, rồi theo câu, theo từ. Nhờ vậy đoạn cắt ra hiếm khi
- * đứt ngang giữa câu như cách cắt cứng theo độ dài.
+ * Recursive algorithm: try separating by paragraph first, if any paragraph is still too long
+ * Move down and separate by line, then by sentence, then by word. Thanks to this, sections are cut out rarely
+ * interrupted in the middle of a sentence like a hard cut to length.
  *
- * Các đoạn liền nhau chồng lấn một phần (overlap) để câu nằm ở ranh giới không
- * bị mất ngữ cảnh.
+ * Adjacent paragraphs partially overlap (overlap) so that the sentence lies at the zero boundary
+ * lost context.
  */
 class CharacterTextSplitter extends TextSplitter
 {
     /**
-     * Thứ tự ưu tiên: đoạn văn -> xuống dòng -> câu -> mệnh đề -> từ -> ký tự.
+     * Priority order: paragraph -> line break -> sentence -> clause -> word -> character.
      */
     public const DEFAULT_SEPARATORS = ["\n\n", "\n", '. ', ', ', ' ', ''];
 
@@ -28,7 +28,7 @@ class CharacterTextSplitter extends TextSplitter
 
     /**
      * @param array<int, string>          $separators
-     * @param (callable(string):int)|null $lengthFunction Cách đo độ dài, mặc định đếm ký tự.
+     * @param (callable(string):int)|null $lengthFunction How to measure length, default character count.
      */
     public function __construct(
         protected int $chunkSize = 1000,
@@ -77,14 +77,14 @@ class CharacterTextSplitter extends TextSplitter
                 continue;
             }
 
-            // Gộp phần đang chờ trước khi đi sâu vào đoạn quá dài.
+            // Merge pending sections before diving into too long paragraphs.
             if ($pending !== []) {
                 array_push($chunks, ...$this->merge($pending, $separator));
                 $pending = [];
             }
 
             $chunks = $remaining === []
-                // Hết cách tách: đành giữ nguyên đoạn dài còn hơn cắt mất chữ.
+                // There was no way to separate it: it was better to keep the length intact than to cut out the words.
                 ? [...$chunks, $piece]
                 : [...$chunks, ...$this->split($piece, $remaining)];
         }
@@ -97,7 +97,7 @@ class CharacterTextSplitter extends TextSplitter
     }
 
     /**
-     * Chọn dấu tách nhỏ nhất còn xuất hiện trong văn bản.
+     * Select the smallest separator that still appears in the text.
      *
      * @param  array<int, string> $separators
      * @return array{0: string, 1: array<int, string>}
@@ -114,8 +114,8 @@ class CharacterTextSplitter extends TextSplitter
     }
 
     /**
-     * Ghép các mảnh nhỏ thành đoạn sát trần chunkSize, giữ phần chồng lấn ở đầu
-     * đoạn kế tiếp.
+     * Join small pieces into segments close to the chunkSize ceiling, keeping the overlap at the top
+     * next paragraph.
      *
      * @param  array<int, string> $pieces
      * @return array<int, string>
@@ -145,7 +145,7 @@ class CharacterTextSplitter extends TextSplitter
     }
 
     /**
-     * Giữ lại phần đuôi của đoạn vừa chốt để làm phần chồng lấn cho đoạn kế tiếp.
+     * Keep the tail of the section you just latched as an overlap for the next section.
      *
      * @param  array<int, string> $pieces
      * @return array<int, string>
@@ -158,7 +158,7 @@ class CharacterTextSplitter extends TextSplitter
 
         $tail = [];
 
-        // Lấy ngược từ cuối lên cho tới khi đủ lượng chồng lấn mong muốn.
+        // Work backwards from the end until you have the desired amount of overlap.
         foreach (array_reverse($pieces) as $piece) {
             $candidate = [$piece, ...$tail];
 

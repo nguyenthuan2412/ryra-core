@@ -7,17 +7,17 @@ use Ryra\Core\Support\Arrayable;
 use Stringable;
 
 /**
- * Mẫu prompt có biến, thay cho việc nối chuỗi rải rác trong code nghiệp vụ.
+ * The prompt template has variables, instead of concatenating scattered strings in business code.
  *
- *   $template = PromptTemplate::make('Tóm tắt tour {ten_tour} trong {so_cau} câu.');
- *   $template->render(['ten_tour' => 'Hạ Long 3N2Đ', 'so_cau' => 3]);
+ *   $template = PromptTemplate::make('Summary tour {name_tour} in {so_cau} sentences.');
+ *   $template->render(['name_tour' => 'Ha Long 3D2D', 'so_cau' => 3]);
  *
- * Biến thiếu sẽ báo lỗi ngay thay vì lặng lẽ gửi "{ten_tour}" lên model.
+ * The missing variable will report an error immediately instead of quietly sending "{ten_tour}" to the model.
  */
 class PromptTemplate implements Stringable
 {
     /**
-     * @param array<string, mixed> $defaults Giá trị mặc định cho biến.
+     * @param array<string, mixed> $defaults Default value for the variable.
      */
     public function __construct(
         protected string $template,
@@ -33,7 +33,7 @@ class PromptTemplate implements Stringable
     }
 
     /**
-     * Nạp mẫu từ file, tiện khi prompt dài và cần review qua git.
+     * Load samples from file, convenient when the prompt is long and needs to be reviewed via git.
      */
     public static function fromFile(string $path, array $defaults = []): static
     {
@@ -78,7 +78,7 @@ class PromptTemplate implements Stringable
     }
 
     /**
-     * Danh sách biến có trong mẫu.
+     * List of variables included in the template.
      *
      * @return array<int, string>
      */
@@ -101,7 +101,7 @@ class PromptTemplate implements Stringable
         }
 
         if (is_array($value)) {
-            // Mảng tuần tự trình bày dạng gạch đầu dòng cho model dễ đọc.
+            // Sequential arrays are presented in bullet form for an easy-to-read model.
             if (array_is_list($value)) {
                 return implode(PHP_EOL, array_map(
                     fn (mixed $item): string => '- ' . $this->stringify($item),

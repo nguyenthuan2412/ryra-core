@@ -8,7 +8,7 @@ use Attribute;
 class ToolParam
 {
     /**
-     * @param array<int, string|int|float>|null $enum Giới hạn giá trị hợp lệ.
+     * @param array<int, string|int|float>|null $enum Limits on valid values.
      */
     public function __construct(
         public readonly string $description = '',

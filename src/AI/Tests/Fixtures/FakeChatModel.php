@@ -8,13 +8,13 @@ use Ryra\Core\AI\Response\ChatResponse;
 use Ryra\Core\Contracts\AI\ChatModel;
 
 /**
- * Model giả trả về lần lượt các phản hồi đã dựng sẵn, dùng để kiểm tra
- * vòng lặp tool mà không cần gọi ra ngoài mạng.
+ * The mock model returns built-in responses one at a time, used for testing
+ * tool loop without calling outside the network.
  */
 class FakeChatModel implements ChatModel
 {
     /**
-     * @var array<int, Prompt> Prompt của từng lượt gọi, để test kiểm tra lại.
+     * @var array<int, Prompt> Prompt of each call, to test and check again.
      */
     public array $received = [];
 
@@ -29,7 +29,7 @@ class FakeChatModel implements ChatModel
     {
         $this->received[] = $prompt->clone();
 
-        return array_shift($this->responses) ?? new ChatResponse('hết phản hồi dựng sẵn');
+        return array_shift($this->responses) ?? new ChatResponse('out of built-in responses');
     }
 
     public function name(): string

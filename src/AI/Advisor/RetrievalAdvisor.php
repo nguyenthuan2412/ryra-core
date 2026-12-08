@@ -10,19 +10,19 @@ use Ryra\Core\AI\VectorStore\SearchQuery;
 use Ryra\Core\Contracts\AI\VectorStore;
 
 /**
- * RAG: lấy câu hỏi của người dùng đi tìm trong kho vector rồi chèn tài liệu tìm
- * được vào prompt trước khi gửi cho model.
+ * RAG: takes the user's question and searches it in the vector repository and then inserts the search document
+ * be prompted before sending it to the model.
  *
- * Nhờ đó model trả lời dựa trên dữ liệu của hệ thống thay vì bịa theo trí nhớ.
- * Danh sách tài liệu đã dùng được lưu vào context để tầng trên trích dẫn nguồn.
+ * Thanks to that, the model responds based on system data instead of making things up from memory.
+ * The list of used documents is saved in context so that the upper layer can cite the source.
  */
 class RetrievalAdvisor extends BaseAdvisor
 {
     public const CONTEXT_KEY = 'retrieved_documents';
 
     protected const DEFAULT_TEMPLATE = <<<'TXT'
-        Trả lời dựa trên phần tài liệu dưới đây. Nếu tài liệu không chứa thông tin
-        cần thiết, hãy nói rõ là không tìm thấy thay vì suy đoán.
+        Answer based on the material below. If the document does not contain information
+        If necessary, state clearly that it was not found instead of speculating.
 
         <tai_lieu>
         {context}
@@ -32,7 +32,7 @@ class RetrievalAdvisor extends BaseAdvisor
     protected PromptTemplate $template;
 
     /**
-     * @param array<string, mixed> $filter Điều kiện lọc theo metadata.
+     * @param array<string, mixed> $filter Filter condition by metadata.
      */
     public function __construct(
         protected VectorStore $store,
@@ -64,8 +64,8 @@ class RetrievalAdvisor extends BaseAdvisor
 
         $request->withContext(static::CONTEXT_KEY, $documents);
 
-        // Không tìm được gì thì cứ để model tự trả lời, chèn khối tài liệu rỗng
-        // chỉ làm nhiễu prompt.
+        // If you can't find anything, just let the model answer for itself, inserting an empty document block
+        // just disturbs the prompt.
         if ($documents !== []) {
             $request->prependSystem($this->template->render(['context' => $this->format($documents)]));
         }
@@ -83,7 +83,7 @@ class RetrievalAdvisor extends BaseAdvisor
         foreach ($documents as $index => $document) {
             $source = $document->metadata('source', $document->metadata('file_name', $document->id));
 
-            $blocks[] = sprintf("[%d] (nguồn: %s)\n%s", $index + 1, $source, $document->content);
+            $blocks[] = sprintf("[%d] (source: %s)\n%s", $index + 1, $source, $document->content);
         }
 
         return implode(PHP_EOL . PHP_EOL, $blocks);

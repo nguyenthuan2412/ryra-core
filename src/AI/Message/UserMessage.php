@@ -5,7 +5,7 @@ namespace Ryra\Core\AI\Message;
 class UserMessage extends Message
 {
     /**
-     * @param array<int, Media> $media Ảnh/tài liệu đính kèm theo lượt nói này.
+     * @param array<int, Media> $media Photos/documents attached to this talk.
      */
     public function __construct(
         string $content = '',

@@ -6,11 +6,11 @@ use Ryra\Core\AI\VectorStore\Document;
 use Ryra\Core\Contracts\AI\DocumentTransformer;
 
 /**
- * Cắt tài liệu dài thành nhiều đoạn nhỏ trước khi nhúng.
+ * Cut long documents into small pieces before embedding.
  *
- * Bắt buộc phải làm bước này: nhúng nguyên một file dài vào một vector sẽ làm
- * loãng ngữ nghĩa, tìm kiếm gần như vô dụng. Đoạn nhỏ cũng giúp phần ngữ cảnh
- * nhồi vào prompt gọn hơn.
+ * This step is mandatory: embedding an entire long file into a vector will do
+ * Dilute semantics, search is almost useless. Small paragraphs also help with context
+ * Stuff it into the prompt more compactly.
  */
 abstract class TextSplitter implements DocumentTransformer
 {
@@ -24,7 +24,7 @@ abstract class TextSplitter implements DocumentTransformer
 
             foreach ($pieces as $index => $piece) {
                 $chunks[] = new Document(
-                    // Giữ liên hệ với tài liệu gốc để còn truy ngược nguồn.
+                    // Keep in touch with the original document to trace back to the source.
                     sprintf('%s#%d', $document->id, $index),
                     $piece,
                     array_merge($document->metadata, [

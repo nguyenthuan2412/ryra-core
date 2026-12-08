@@ -9,11 +9,11 @@ use Ryra\Core\AI\Response\ChatResponse;
 use Ryra\Core\Contracts\AI\ChatMemory;
 
 /**
- * Nạp lịch sử hội thoại vào prompt trước khi gửi, và lưu lại lượt mới sau khi
- * nhận phản hồi.
+ * Load conversation history into the prompt before sending, and save the new session after
+ * get feedback.
  *
- * Nhờ advisor này, tầng nghiệp vụ chỉ cần gửi câu hỏi mới nhất mà model vẫn nhớ
- * được toàn bộ mạch hội thoại.
+ * Thanks to this advisor, the business layer only needs to send the latest question that the model still remembers
+ * get the entire conversation flow.
  */
 class ChatMemoryAdvisor extends BaseAdvisor
 {
@@ -21,8 +21,8 @@ class ChatMemoryAdvisor extends BaseAdvisor
         protected ChatMemory $memory,
         protected string $conversationId,
     ) {
-        // Chạy sát model nhất để lịch sử được nạp sau khi các advisor khác đã
-        // sửa xong prompt của lượt hiện tại.
+        // Run closest to the model so that the history is loaded after other advisors have
+        // Completed editing of the current turn's prompt.
         $this->order = 80;
     }
 
@@ -30,7 +30,7 @@ class ChatMemoryAdvisor extends BaseAdvisor
     {
         $history = $this->memory->messages($this->conversationId);
 
-        // Chỉ lấy phần hội thoại: chỉ dẫn hệ thống đã có sẵn ở lượt hiện tại.
+        // Take only the dialogue: system instructions are available in the current turn.
         $history = array_values(array_filter(
             $history,
             static fn (Message $message): bool => !$message instanceof SystemMessage,

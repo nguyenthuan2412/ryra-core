@@ -11,13 +11,13 @@ use Ryra\Core\Contracts\AI\ChatMemory;
 use Ryra\Core\Contracts\AI\ChatMemoryRepository;
 
 /**
- * Chỉ giữ N lượt nói gần nhất.
+ * Only keep the N most recent speaking turns.
  *
- * Hội thoại dài mà gửi hết lên sẽ chạm giới hạn ngữ cảnh và tốn tiền vô ích.
- * Message system luôn được giữ lại vì đó là phần định nghĩa vai trò của trợ lý.
+ * Sending all of a long conversation will reach the context limit and waste money in vain.
+ * The message system is always retained because it is the part that defines the assistant's role.
  *
- * Cửa sổ được cắt sao cho không bỏ sót kết quả tool: một message tool_result mà
- * mất lượt assistant yêu cầu gọi tool tương ứng sẽ bị nhà cung cấp từ chối.
+ * The window is cropped so as not to miss the tool result: a message tool_result
+ * If you lose the assistant's turn, your request to call the corresponding tool will be rejected by the provider.
  */
 class MessageWindowChatMemory implements ChatMemory
 {
@@ -79,7 +79,7 @@ class MessageWindowChatMemory implements ChatMemory
     }
 
     /**
-     * Bỏ các tool_result ở đầu cửa sổ không còn lượt assistant tương ứng.
+     * Remove the tool_results at the top of the window to no longer have the corresponding assistant turn.
      *
      * @param  array<int, Message> $messages
      * @return array<int, Message>

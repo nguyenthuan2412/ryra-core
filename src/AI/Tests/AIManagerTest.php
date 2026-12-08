@@ -70,12 +70,12 @@ class AIManagerTest extends TestCase
 
     public function test_ten_goi_khac_tro_ve_cung_driver(): void
     {
-        // anthropic/google là alias, phải dùng lại config của claude/gemini
-        // chứ không đi tìm khoá cấu hình cùng tên.
+        // anthropic/google is an alias, must reuse claude/gemini's config
+        // rather than looking for a configuration key of the same name.
         $this->assertInstanceOf(ClaudeDriver::class, $this->ai()->driver('anthropic'));
         $this->assertInstanceOf(GeminiDriver::class, $this->ai()->driver('google'));
 
-        // Và phải là cùng một instance với tên chuẩn.
+        // And must be the same instance with the standard name.
         $this->assertSame($this->ai()->driver('claude'), $this->ai()->driver('anthropic'));
     }
 
@@ -93,7 +93,7 @@ class AIManagerTest extends TestCase
     public function test_bao_loi_ro_rang_khi_driver_chua_cau_hinh(): void
     {
         $this->expectException(AIException::class);
-        $this->expectExceptionMessage('chưa được cấu hình');
+        $this->expectExceptionMessage('not configured yet');
 
         $this->ai()->driver('mistral');
     }
@@ -113,7 +113,7 @@ class AIManagerTest extends TestCase
         $second = $this->ai()->chat();
 
         $this->assertInstanceOf(ChatClient::class, $first);
-        // Mỗi request một client riêng, tránh lẫn state khi chạy coroutine.
+        // Each request has a separate client, avoiding state confusion when running coroutines.
         $this->assertNotSame($first, $second);
     }
 
@@ -132,7 +132,7 @@ class AIManagerTest extends TestCase
         $vector = $this->container->services['ai.vector'];
 
         $this->assertInstanceOf(MemoryDriver::class, $vector->driver('memory'));
-        // Kho này khai báo embedding riêng nên phải dùng đúng driver gemini.
+        // This repository declares its own embedding, so the correct gemini driver must be used.
         $this->assertInstanceOf(MemoryDriver::class, $vector->driver('memory_gemini'));
     }
 }

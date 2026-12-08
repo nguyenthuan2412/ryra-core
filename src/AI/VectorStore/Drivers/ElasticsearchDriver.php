@@ -11,10 +11,10 @@ use Ryra\Core\Contracts\AI\EmbeddingModel;
 use Throwable;
 
 /**
- * Kho vector chạy trên Elasticsearch, dùng kiểu dense_vector và tìm kiếm kNN.
+ * The vector store runs on Elasticsearch, using dense_vector and kNN search.
  *
- * Đây là driver nên dùng khi số tài liệu lớn: việc chấm điểm do Elasticsearch
- * đảm nhiệm nên không phải nạp toàn bộ dữ liệu lên PHP.
+ * This is the driver to use when the number of documents is large: scoring is done by Elasticsearch
+ * takes care of it so you don't have to upload all the data to PHP.
  */
 class ElasticsearchDriver extends AbstractVectorDriver
 {
@@ -50,7 +50,7 @@ class ElasticsearchDriver extends AbstractVectorDriver
 
         $response = $this->client->bulk([
             'body' => $operations,
-            // Thấy được ngay ở lần tìm kiếm kế tiếp, tránh bẫy "vừa ghi xong tìm không ra".
+            // See it right away the next time you search, avoid the trap of "I just finished writing and can't find it".
             'refresh' => 'wait_for',
         ]);
 
@@ -69,7 +69,7 @@ class ElasticsearchDriver extends AbstractVectorDriver
                 'field' => 'embedding',
                 'query_vector' => $vector,
                 'k' => $topK,
-                // Xét rộng hơn topK để kết quả gần với tìm kiếm chính xác hơn.
+                // Consider topK more broadly to get results closer to the exact search.
                 'num_candidates' => max($topK * 10, 100),
             ],
             '_source' => ['content', 'metadata'],
@@ -86,8 +86,8 @@ class ElasticsearchDriver extends AbstractVectorDriver
                 'body' => $body,
             ]);
         } catch (ClientResponseException $e) {
-            // Index chưa tồn tại (chưa nạp gì, hoặc vừa clear) đồng nghĩa không
-            // có kết quả - trả mảng rỗng cho đồng nhất với các driver khác.
+            // Index does not exist (nothing has been loaded yet, or just cleared) which means no
+            // got result - return empty array to be consistent with other drivers.
             if ($e->getCode() === 404) {
                 return [];
             }
@@ -98,8 +98,8 @@ class ElasticsearchDriver extends AbstractVectorDriver
         $documents = [];
 
         foreach ($response->asArray()['hits']['hits'] ?? [] as $hit) {
-            // Elasticsearch dịch điểm cosine về [0, 1]; đưa lại về [-1, 1] cho
-            // thống nhất với các driver tự tính bằng Similarity::cosine().
+            // Elasticsearch shifts the cosine score to [0, 1]; returns [-1, 1] for
+            // Unified with auto-calculated drivers using Similarity::cosine().
             $score = ((float) ($hit['_score'] ?? 0)) * 2 - 1;
 
             if ($score < $query->getThreshold()) {
@@ -141,12 +141,12 @@ class ElasticsearchDriver extends AbstractVectorDriver
         try {
             $this->client->indices()->delete(['index' => $index]);
         } catch (Throwable) {
-            // Index chưa tồn tại thì coi như đã sạch.
+            // If the Index does not exist, it is considered clean.
         }
     }
 
     /**
-     * Tạo index kèm mapping dense_vector nếu chưa có.
+     * Create an index with dense_vector mapping if you don't have one.
      */
     protected function ensureIndex(string $collection): void
     {
@@ -160,8 +160,8 @@ class ElasticsearchDriver extends AbstractVectorDriver
 
         if ($dimensions < 1) {
             throw new AIException(
-                'Elasticsearch cần biết trước số chiều của vector. '
-                . 'Khai báo "dimensions" trong config embedding driver.'
+                'Elasticsearch needs to know the dimensionality of the vector in advance. '
+                . 'Declare "dimensions" in the embedding driver config.'
             );
         }
 

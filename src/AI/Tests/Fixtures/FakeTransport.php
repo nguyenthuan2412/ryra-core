@@ -7,7 +7,7 @@ use Ryra\Core\AI\Http\SseEvent;
 use Ryra\Core\AI\Http\Transport;
 
 /**
- * Transport giả: trả về SSE event dựng sẵn thay vì gọi ra ngoài mạng.
+ * Fake Transport: returns the builtin SSE event instead of calling it outside the network.
  */
 class FakeTransport extends Transport
 {
@@ -28,7 +28,7 @@ class FakeTransport extends Transport
     }
 
     /**
-     * Tách chuỗi SSE thô thành từng event, mô phỏng đúng dữ liệu server gửi về.
+     * Split the raw SSE string into individual events, simulating the correct data sent by the server.
      *
      * @return array<int, SseEvent>
      */

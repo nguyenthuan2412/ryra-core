@@ -20,8 +20,8 @@ use Ryra\Core\AI\Tool\ToolDefinition;
 /**
  * Driver cho OpenAI Chat Completions API.
  *
- * Dùng được với mọi dịch vụ nói cùng giao thức (Azure OpenAI, Groq, Together,
- * OpenRouter, Ollama...) bằng cách đổi base_url trong config.
+ * Works with all services that speak the same protocol (Azure OpenAI, Groq, Together,
+ * OpenRouter, Ollama...) by changing base_url in config.
  *
  * @see https://platform.openai.com/docs/api-reference/chat
  */
@@ -58,7 +58,7 @@ class OpenAIDriver extends AbstractDriver
         ];
 
         if ($options->getMaxTokens() !== null) {
-            // Các model đời mới dùng max_completion_tokens; max_tokens đã deprecated.
+            // Newer models use max_completion_tokens; max_tokens has been deprecated.
             $payload['max_completion_tokens'] = $options->getMaxTokens();
         }
 
@@ -76,7 +76,7 @@ class OpenAIDriver extends AbstractDriver
 
         if ($stream) {
             $payload['stream'] = true;
-            // Không bật cờ này thì chunk cuối không kèm usage.
+            // If this flag is not enabled, the last chunk does not include usage.
             $payload['stream_options'] = ['include_usage' => true];
         }
 
@@ -161,7 +161,7 @@ class OpenAIDriver extends AbstractDriver
 
         $delta = $choice['delta'] ?? [];
 
-        // Model có chế độ suy nghĩ (DeepSeek, các API tương thích): reasoning_content đi riêng, không thuộc câu trả lời.
+        // Model has a thinking mode (DeepSeek, compatible APIs): reasoning_content goes separately, not part of the answer.
         $thinking = $delta['reasoning_content'] ?? $delta['reasoning'] ?? null;
         if (is_string($thinking) && $thinking !== '') {
             yield StreamChunk::reasoning($thinking, $data);
@@ -277,7 +277,7 @@ class OpenAIDriver extends AbstractDriver
         $cached = (int) ($usage['prompt_tokens_details']['cached_tokens'] ?? 0);
 
         return new Usage(
-            // prompt_tokens đã bao gồm cả phần đọc từ cache, trừ ra để không đếm hai lần.
+            // prompt_tokens includes the read from cache, subtracted to avoid double counting.
             max(0, (int) ($usage['prompt_tokens'] ?? 0) - $cached),
             (int) ($usage['completion_tokens'] ?? 0),
             $cached,

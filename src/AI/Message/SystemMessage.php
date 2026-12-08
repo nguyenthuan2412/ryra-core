@@ -7,8 +7,8 @@ class SystemMessage extends Message
     public function __construct(
         string $content = '',
         /**
-         * Đánh dấu block này để nhà cung cấp cache lại (Anthropic prompt caching).
-         * Chỉ có tác dụng với driver hỗ trợ, driver khác sẽ bỏ qua.
+         * Mark this block for the provider to cache (Anthropic prompt caching).
+         * Only works with supporting drivers, other drivers will be ignored.
          */
         public readonly bool $cacheable = false,
     ) {

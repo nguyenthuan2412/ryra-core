@@ -7,15 +7,15 @@ use Ryra\Core\AI\Exceptions\AIException;
 use Ryra\Core\AI\VectorStore\Document;
 
 /**
- * Đọc file JSON. Nếu dữ liệu là mảng thì mỗi phần tử thành một tài liệu.
+ * Read JSON files. If the data is an array, each element becomes a document.
  */
 class JsonReader extends TextReader
 {
     /**
      * @param array<string, mixed>    $metadata
-     * @param array<int, string>|null $contentKeys  Khoá đưa vào nội dung, null = toàn bộ.
-     * @param array<int, string>      $metadataKeys Khoá đưa vào metadata để lọc.
-     * @param string|null             $pointer      Đường dẫn tới mảng cần đọc, ví dụ "data.items".
+     * @param array<int, string>|null $contentKeys Content key, null = entire.
+     * @param array<int, string> $metadataKeys Keys to include in metadata for filtering.
+     * @param string|null $pointer Path to the array to read, for example "data.items".
      */
     public function __construct(
         string $path,

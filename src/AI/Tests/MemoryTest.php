@@ -25,11 +25,11 @@ class MemoryTest extends TestCase
     {
         $memory = $this->memory();
 
-        $memory->add('c1', new UserMessage('Chào'), new AssistantMessage('Chào bạn'));
+        $memory->add('c1', new UserMessage('Hi'), new AssistantMessage('Hello'));
 
         $messages = $memory->messages('c1');
         $this->assertCount(2, $messages);
-        $this->assertSame('Chào', $messages[0]->content);
+        $this->assertSame('Hi', $messages[0]->content);
     }
 
     public function test_cat_bot_luot_cu_khi_vuot_cua_so(): void
@@ -37,32 +37,32 @@ class MemoryTest extends TestCase
         $memory = $this->memory(max: 4);
 
         for ($i = 1; $i <= 5; $i++) {
-            $memory->add('c1', new UserMessage("hỏi {$i}"), new AssistantMessage("đáp {$i}"));
+            $memory->add('c1', new UserMessage("asked {$i}"), new AssistantMessage("replied {$i}"));
         }
 
         $messages = $memory->messages('c1');
 
         $this->assertCount(4, $messages);
-        // Giữ lại phần mới nhất.
-        $this->assertSame('hỏi 4', $messages[0]->content);
-        $this->assertSame('đáp 5', $messages[3]->content);
+        // Keep the latest part.
+        $this->assertSame('ask 4', $messages[0]->content);
+        $this->assertSame('answer 5', $messages[3]->content);
     }
 
     public function test_luon_giu_lai_chi_dan_he_thong(): void
     {
         $memory = $this->memory(max: 3);
 
-        $memory->add('c1', new SystemMessage('Bạn là trợ lý tour'));
+        $memory->add('c1', new SystemMessage('You are a tour assistant'));
 
         for ($i = 1; $i <= 5; $i++) {
-            $memory->add('c1', new UserMessage("hỏi {$i}"), new AssistantMessage("đáp {$i}"));
+            $memory->add('c1', new UserMessage("asked {$i}"), new AssistantMessage("replied {$i}"));
         }
 
         $messages = $memory->messages('c1');
 
-        // System không bị cắt vì đó là phần định nghĩa vai trò.
+        // System is not cut because that is the part that defines the role.
         $this->assertSame(Role::System, $messages[0]->role());
-        $this->assertSame('Bạn là trợ lý tour', $messages[0]->content);
+        $this->assertSame('You are a tour assistant', $messages[0]->content);
         $this->assertCount(3, $messages);
     }
 
@@ -72,15 +72,15 @@ class MemoryTest extends TestCase
 
         $memory->add(
             'c1',
-            new UserMessage('thời tiết?'),
+            new UserMessage('weather?'),
             new AssistantMessage('', [new ToolCall('c1', 'get_weather', [])]),
             new ToolResultMessage('c1', 'get_weather', '30 do'),
-            new AssistantMessage('30 độ'),
-            new UserMessage('còn mai?'),
+            new AssistantMessage('30 degrees'),
+            new UserMessage('What about tomorrow?'),
         );
 
-        // Cửa sổ cắt mất lượt assistant yêu cầu gọi tool -> tool_result tương ứng
-        // cũng phải bị bỏ, nếu không nhà cung cấp sẽ từ chối request.
+        // The window cuts off the assistant's request to call the corresponding tool -> tool_result
+        // must also be omitted, otherwise the provider will reject the request.
         foreach ($memory->messages('c1') as $message) {
             $this->assertNotInstanceOf(ToolResultMessage::class, $message);
         }
@@ -89,7 +89,7 @@ class MemoryTest extends TestCase
     public function test_xoa_lich_su(): void
     {
         $memory = $this->memory();
-        $memory->add('c1', new UserMessage('Chào'));
+        $memory->add('c1', new UserMessage('Hi'));
 
         $memory->clear('c1');
 
@@ -100,11 +100,11 @@ class MemoryTest extends TestCase
     {
         $memory = $this->memory();
 
-        $memory->add('a', new UserMessage('của A'));
-        $memory->add('b', new UserMessage('của B'));
+        $memory->add('a', new UserMessage('by A'));
+        $memory->add('b', new UserMessage('by B'));
 
-        $this->assertSame('của A', $memory->messages('a')[0]->content);
-        $this->assertSame('của B', $memory->messages('b')[0]->content);
+        $this->assertSame('by A', $memory->messages('a')[0]->content);
+        $this->assertSame('by B', $memory->messages('b')[0]->content);
     }
 
     public function test_bao_loi_khi_cua_so_vo_ly(): void
@@ -118,13 +118,13 @@ class MemoryTest extends TestCase
     public function test_dung_lai_message_tu_mang_da_luu(): void
     {
         $original = [
-            new SystemMessage('chỉ dẫn', cacheable: true),
-            new UserMessage('câu hỏi'),
-            new AssistantMessage('trả lời', [new ToolCall('t1', 'get_weather', ['city' => 'Hue'])]),
+            new SystemMessage('instructions', cacheable: true),
+            new UserMessage('question'),
+            new AssistantMessage('reply', [new ToolCall('t1', 'get_weather', ['city' => 'Hue'])]),
             new ToolResultMessage('t1', 'get_weather', '30 do', isError: true),
         ];
 
-        // Mô phỏng vòng đời lưu xuống DB rồi đọc lên.
+        // Simulate the life cycle and save it to the DB and then read it back.
         $restored = MessageFactory::fromArrayList(
             array_map(static fn ($message): array => $message->toArray(), $original),
         );

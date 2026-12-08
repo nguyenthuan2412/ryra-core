@@ -5,8 +5,8 @@ namespace Ryra\Core\AI\Tests\Fixtures;
 use Ryra\Core\Contracts\AI\EmbeddingModel;
 
 /**
- * Embedding giả lập theo túi từ: văn bản càng chung từ vựng thì vector càng gần.
- * Nhờ vậy test kiểm tra được thứ tự kết quả mà không cần gọi API thật.
+ * Embedding simulates bag of words: the more vocabulary a text shares, the closer the vector is.
+ * Thanks to that, the test can check the order of results without calling the actual API.
  */
 class FakeEmbeddingModel implements EmbeddingModel
 {

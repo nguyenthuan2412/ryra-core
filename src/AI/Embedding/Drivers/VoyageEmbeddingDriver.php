@@ -5,8 +5,8 @@ namespace Ryra\Core\AI\Embedding\Drivers;
 /**
  * Voyage AI Embeddings.
  *
- * Anthropic không có API embedding riêng nên đây là lựa chọn đi kèm khi
- * dùng Claude cho phần chat.
+ * Anthropic doesn't have its own embedding API so this is an option
+ * Use Claude for chat.
  *
  * @see https://docs.voyageai.com/reference/embeddings-api
  */
@@ -28,7 +28,7 @@ class VoyageEmbeddingDriver extends AbstractEmbeddingDriver
             'input' => array_values($texts),
         ];
 
-        // document khi lập chỉ mục, query khi tìm kiếm - đặt đúng giúp tăng độ chính xác.
+        // document when indexing, query when searching - setting correctly helps increase accuracy.
         if (!empty($this->config['input_type'])) {
             $payload['input_type'] = (string) $this->config['input_type'];
         }

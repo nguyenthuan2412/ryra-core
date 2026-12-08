@@ -12,16 +12,16 @@ use Swoole\Coroutine\Channel;
 use Throwable;
 
 /**
- * Lớp truyền tải HTTP dùng chung cho mọi driver AI.
+ * The HTTP transport layer is common to all AI drivers.
  *
- * Bọc quanh core/HttpClient để thống nhất phần xử lý lỗi, retry và đọc SSE,
- * tránh việc mỗi driver tự lặp lại những đoạn này.
+ * Wrap around core/HttpClient to unify error handling, retry and SSE reading,
+ * Avoid each driver repeating these segments.
  */
 class Transport
 {
     /**
-     * Giữ tối đa 8KB đầu của body khi stream để dựng thông báo lỗi,
-     * không gom cả stream vào bộ nhớ.
+     * Keep up to 8KB of the first part of the body when streaming to display error messages,
+     * Do not collect the entire stream into memory.
      */
     protected const ERROR_BODY_LIMIT = 8192;
 
@@ -31,11 +31,11 @@ class Transport
         protected float $connectTimeout = 10,
         protected int $maxRetries = 2,
         protected int $retryDelayMs = 500,
-        /** Sức chứa hàng đợi bắc cầu giữa coroutine đọc socket và caller. */
+        /** The bridging queue capacity between the socket reading coroutine and the caller. */
         protected int $channelSize = 64,
         /**
-         * Hàm tạo HTTP client. Mặc định lấy từ container; cho phép truyền vào
-         * để test không cần dựng cả ứng dụng.
+         * HTTP client constructor. Default taken from container; Allow input
+         * To test, there is no need to build the entire application.
          *
          * @var (callable():Http)|null
          */
@@ -101,8 +101,8 @@ class Transport
                     throw $e;
                 }
 
-                // Nhà cung cấp nói rõ phải chờ bao lâu thì nghe theo, backoff
-                // của mình chỉ là mức sàn.
+                // The supplier clearly states how long you have to wait before obeying and backing off
+                // mine is just the floor level.
                 $this->sleep(max($this->backoff($attempt), $e->retryAfter() ?? 0));
             }
         }
@@ -115,7 +115,7 @@ class Transport
      */
     protected function send(string $method, string $url, array $headers, array $body): array
     {
-        // Tự quản vòng lặp thử lại nên tắt retry của HttpClient để không nhân đôi.
+        // Self-managing the retry loop should turn off HttpClient's retry to avoid duplication.
         $client = $this->client($headers)->timeout($this->timeout)->retry(1);
 
         $response = match (strtoupper($method)) {
@@ -136,15 +136,15 @@ class Transport
     }
 
     /**
-     * Mở kết nối stream và nhả từng SSE event ra ngoài ngay khi nhận được.
+     * Open the stream connection and release each SSE event as soon as it is received.
      *
-     * HttpClient đẩy dữ liệu qua callback nên không thể yield trực tiếp từ trong đó.
-     * Trong coroutine ta chạy request ở một coroutine riêng và bắc cầu qua Channel,
-     * nhờ vậy caller nhận token theo thời gian thực thay vì đợi hết response.
+     * HttpClient pushes data through callback so it cannot yield directly from there.
+     * In coroutine, we run the request in a separate coroutine and bridge it across the Channel,
+     * Thanks to that, the caller receives the token in real time instead of waiting for the end of the response.
      *
-     * Ngắt giữa chừng: caller chỉ cần thôi đọc (break khỏi vòng lặp / bỏ generator). Khối finally báo dừng
-     * và đóng Channel; coroutine bên kia ngừng đẩy và ĐÓNG KẾT NỐI HTTP - nhà cung cấp ngừng sinh token
-     * (không tính tiền tiếp), không có coroutine nào bị treo chờ Channel đầy.
+     * Interrupt midway: the caller just needs to stop reading (break from the loop / quit the generator). The finally block stops
+     * and close the Channel; The other coroutine stops pushing and CLOSES the HTTP CONNECTION - the provider stops generating tokens
+     * (no further billing), no coroutine hangs waiting for Channel to fill up.
      *
      * @param  array<string, string> $headers
      * @param  array<string, mixed>  $body
@@ -163,7 +163,7 @@ class Transport
         Coroutine::create(function () use ($channel, $url, $headers, $body, &$stopped): void {
             try {
                 $this->pump($url, $headers, $body, static function (SseEvent $event) use ($channel, &$stopped): bool {
-                    // Consumer đã thôi đọc (Channel đóng -> push trả false): báo pump đóng kết nối.
+                    // Consumer has stopped reading (Channel closed -> push returns false): indicates pump closes connection.
                     if ($stopped || !$channel->push($event)) {
                         $stopped = true;
 
@@ -177,7 +177,7 @@ class Transport
                     $channel->push($e);
                 }
             } finally {
-                // Terminator: báo cho consumer biết producer đã kết thúc.
+                // Terminator: informs the consumer that the producer has ended.
                 if (!$stopped) {
                     $channel->push(null);
                 }
@@ -199,18 +199,18 @@ class Transport
                 yield $item;
             }
         } finally {
-            // Chạy cả khi consumer bỏ ngang generator: dừng producer + giải phóng Channel.
+            // Runs even when the consumer abandons the generator: stop the producer + release the Channel.
             $stopped = true;
             $channel->close();
         }
     }
 
     /**
-     * Chạy request stream và gọi $onEvent cho mỗi SSE event nhận được.
+     * Run request stream and call $onEvent for each SSE event received.
      *
      * @param array<string, string>   $headers
      * @param array<string, mixed>    $body
-     * @param callable(SseEvent):(bool|void) $onEvent trả false để dừng (đóng kết nối).
+     * @param callable(SseEvent):(bool|void) $onEvent return false to stop (close the connection).
      */
     protected function pump(string $url, array $headers, array $body, callable $onEvent): void
     {
@@ -218,8 +218,8 @@ class Transport
         $errorBody = '';
         $stopped = false;
 
-        // Khi đọc theo chunk, Swoole trả về byte thô và không tự giải nén.
-        // Yêu cầu server gửi nguyên bản để parse SSE và thông báo lỗi không bị hỏng.
+        // When reading in chunks, Swoole returns raw bytes and does not decompress itself.
+        // Ask the server to send the original so that SSE parsing and error messages are not broken.
         $headers['Accept-Encoding'] = 'identity';
 
         $response = $this->client($headers)->stream(
@@ -236,7 +236,7 @@ class Transport
                     if ($onEvent($event) === false) {
                         $stopped = true;
 
-                        return false; // HttpClient đóng kết nối
+                        return false; // HttpClient closes the connection
                     }
                 }
 
@@ -246,7 +246,7 @@ class Transport
         );
 
         if ($stopped) {
-            return; // người gọi chủ động dừng: không phải lỗi
+            return; // caller actively stops: not an error
         }
 
         if ($response->failed()) {
@@ -264,7 +264,7 @@ class Transport
     }
 
     /**
-     * Fallback khi chạy ngoài coroutine (CLI, unit test): gom hết rồi nhả một lượt.
+     * Fallback when running outside coroutine (CLI, unit test): collect everything and release it at once.
      *
      * @param  array<string, string> $headers
      * @param  array<string, mixed>  $body
@@ -294,8 +294,8 @@ class Transport
     }
 
     /**
-     * Ưu tiên lấy từ container để tôn trọng cấu hình của ứng dụng; nếu container
-     * chưa khởi động (script CLI, test) thì tự dựng client mặc định.
+     * Prioritize pulling from the container to respect the application's configuration; if container
+     * If not started (CLI script, test), then automatically build the default client.
      */
     protected function resolveClient(): Http
     {
@@ -321,7 +321,7 @@ class Transport
     }
 
     /**
-     * Backoff luỹ thừa theo số lần đã thử, tính bằng giây.
+     * Backoff is exponential in number of attempts, in seconds.
      */
     protected function backoff(int $attempt): float
     {
@@ -329,7 +329,7 @@ class Transport
     }
 
     /**
-     * Trong coroutine phải dùng Coroutine::sleep để không chặn worker.
+     * In coroutine, you must use Coroutine::sleep to not block the worker.
      */
     protected function sleep(float $seconds): void
     {
@@ -346,8 +346,8 @@ class Transport
     }
 
     /**
-     * Đang chạy bên trong coroutine của Swoole hay không.
-     * Bên ngoài môi trường Swoole (unit test, script CLI) sẽ trả về false.
+     * Is running inside Swoole's coroutine or not.
+     * Outside the Swoole environment (unit test, CLI script) will return false.
      */
     protected function inCoroutine(): bool
     {

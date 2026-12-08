@@ -17,8 +17,8 @@ use Ryra\Core\Support\Str;
 class ToolFactory
 {
     /**
-     * Quét các method có attribute #[Tool] trên một object và dựng ToolDefinition,
-     * schema tham số được suy ra từ kiểu dữ liệu khai báo trong PHP.
+     * Scans for methods with #[Tool] attribute on an object and constructs ToolDefinition,
+     * The parameter schema is inferred from the data type declared in PHP.
      *
      * @return array<int, ToolDefinition>
      */
@@ -141,7 +141,7 @@ class ToolFactory
     }
 
     /**
-     * Ghép mảng tham số do model trả về vào đúng thứ tự tham số của method.
+     * Match the parameter array returned by the model into the correct parameter order of the method.
      *
      * @param  array<int, ReflectionParameter> $parameters
      * @param  array<string, mixed>            $arguments

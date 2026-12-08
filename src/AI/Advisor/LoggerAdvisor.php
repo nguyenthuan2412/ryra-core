@@ -8,20 +8,20 @@ use Ryra\Core\AI\Response\ChatResponse;
 use Throwable;
 
 /**
- * Ghi lại mỗi lần gọi model: model nào, mất bao lâu, tốn bao nhiêu token.
+ * Record each model call: which model, how long it takes, how many tokens it costs.
  *
- * Không có số liệu này thì không thể biết tính năng AI đang tốn bao nhiêu tiền
- * và chỗ nào chậm.
+ * Without this data, it is impossible to know how much AI features are costing
+ * and where is it slow?
  */
 class LoggerAdvisor extends BaseAdvisor
 {
     public function __construct(
         protected LoggerInterface $logger,
         protected string $level = 'info',
-        /** Ghi cả nội dung prompt - cân nhắc vì có thể chứa dữ liệu cá nhân. */
+        /** Include prompt content - consider it because it may contain personal data. */
         protected bool $logContent = false,
     ) {
-        // Nằm ngoài cùng để đo được cả thời gian của những advisor khác.
+        // Located on the outside to measure the time of other advisors.
         $this->order = 0;
     }
 

@@ -10,10 +10,10 @@ use Ryra\Core\AI\VectorStore\SearchQuery;
 use Ryra\Core\Contracts\AI\EmbeddingModel;
 
 /**
- * Kho vector chạy trên Qdrant - cơ sở dữ liệu vector chuyên dụng.
+ * Vector warehouse runs on Qdrant - a specialized vector database.
  *
- * Toàn bộ việc đánh chỉ mục HNSW và chấm điểm do Qdrant đảm nhiệm; ứng dụng
- * chỉ gửi vector truy vấn và nhận về topK.
+ * All HNSW indexing and scoring is handled by Qdrant; application
+ * Just send query vector and receive topK.
  */
 class QdrantDriver extends AbstractVectorDriver
 {
@@ -47,13 +47,13 @@ class QdrantDriver extends AbstractVectorDriver
                 'payload' => [
                     'content' => $document->content,
                     'metadata' => (object) $document->metadata,
-                    // Giữ lại id gốc vì Qdrant chỉ nhận id dạng số hoặc UUID.
+                    // Retain the original id because Qdrant only accepts numeric ids or UUIDs.
                     'source_id' => $document->id,
                 ],
             ];
         }
 
-        // wait=true để lần tìm kiếm ngay sau đó thấy được dữ liệu vừa ghi.
+        // wait=true so that the next search will see the data just recorded.
         $this->transport->put(
             $this->url($collection, '/points?wait=true'),
             $this->headers(),
@@ -84,9 +84,9 @@ class QdrantDriver extends AbstractVectorDriver
                 $body,
             );
         } catch (ProviderException $e) {
-            // Collection chưa tồn tại (chưa nạp gì, hoặc vừa clear) đồng nghĩa
-            // không có kết quả - phải trả mảng rỗng như các driver khác, không
-            // được ném lỗi.
+            // Collection does not exist yet (not loaded yet, or just cleared) is synonymous
+            // no results - must return empty array like other drivers, no
+            // error is thrown.
             if ($e->status === 404) {
                 return [];
             }
@@ -124,7 +124,7 @@ class QdrantDriver extends AbstractVectorDriver
                 ['points' => array_map(fn (string $id): string => $this->pointId($id), array_values($ids))],
             );
         } catch (ProviderException $e) {
-            // Xoá trong collection không tồn tại thì coi như đã xong.
+            // Deleting a collection that does not exist is considered complete.
             if ($e->status !== 404) {
                 throw $e;
             }
@@ -136,7 +136,7 @@ class QdrantDriver extends AbstractVectorDriver
         try {
             $this->transport->delete($this->url($this->collectionOf($collection)), $this->headers());
         } catch (ProviderException $e) {
-            // Collection chưa tồn tại thì coi như đã sạch.
+            // Collection that does not exist is considered clean.
             if ($e->status !== 404) {
                 throw $e;
             }
@@ -144,7 +144,7 @@ class QdrantDriver extends AbstractVectorDriver
     }
 
     /**
-     * Tạo collection với cấu hình cosine nếu chưa có.
+     * Create a collection with a cosine configuration if you don't already have one.
      */
     protected function ensureCollection(string $collection): void
     {
@@ -161,8 +161,8 @@ class QdrantDriver extends AbstractVectorDriver
 
         if ($dimensions < 1) {
             throw new AIException(
-                'Qdrant cần biết trước số chiều của vector. '
-                . 'Khai báo "dimensions" trong config embedding driver.'
+                'Qdrant needs to know in advance the dimensionality of the vector. '
+                . 'Declare "dimensions" in the embedding driver config.'
             );
         }
 
@@ -194,8 +194,8 @@ class QdrantDriver extends AbstractVectorDriver
     }
 
     /**
-     * Qdrant chỉ chấp nhận id là số nguyên không dấu hoặc UUID.
-     * Id không hợp lệ được băm về UUID cố định để luôn ánh xạ 1-1.
+     * Qdrant only accepts ids as unsigned integers or UUIDs.
+     * Invalid Ids are hashed to a fixed UUID to always map 1-1.
      */
     protected function pointId(string $id): string
     {

@@ -23,10 +23,10 @@ use Ryra\Core\Macro\Macroable;
 use Ryra\Core\Pipeline\Pipeline;
 
 /**
- * API dạng chuỗi để dựng và gửi một lượt hội thoại.
+ * String API for constructing and sending a conversation.
  *
- * Mỗi lần gọi AI::chat() sẽ tạo một instance mới nên có thể dùng thoải mái
- * trong môi trường coroutine mà không sợ lẫn state giữa các request.
+ * Each time you call AI::chat(), a new instance will be created so you can use it freely
+ * in a coroutine environment without fear of state confusion between requests.
  */
 class ChatClient
 {
@@ -37,8 +37,8 @@ class ChatClient
     protected ChatOptions $options;
 
     /**
-     * Số vòng tối đa cho phép model gọi tool rồi nhận kết quả và gọi tiếp.
-     * Chặn trường hợp model lặp vô hạn.
+     * The maximum number of rounds allowed for the model to call the tool, receive the results, and call again.
+     * Prevents cases where the model repeats indefinitely.
      */
     protected int $maxToolIterations = 5;
 
@@ -48,7 +48,7 @@ class ChatClient
     protected array $advisors = [];
 
     /**
-     * Dữ liệu dùng chung giữa các advisor trong một lần gọi.
+     * Data is shared between advisors in one call.
      *
      * @var array<string, mixed>
      */
@@ -82,7 +82,7 @@ class ChatClient
     }
 
     /**
-     * Dựng lượt nói từ mẫu có biến.
+     * Construct speaking turns from variable samples.
      *
      * @param array<string, mixed> $variables
      */
@@ -99,7 +99,7 @@ class ChatClient
     }
 
     /**
-     * Gắn dữ liệu tuỳ ý cho advisor dùng trong lần gọi này.
+     * Attach arbitrary data to the advisor used in this call.
      */
     public function context(string $key, mixed $value): static
     {
@@ -114,7 +114,7 @@ class ChatClient
     }
 
     /**
-     * Nạp sẵn lịch sử hội thoại (ví dụ lấy từ DB).
+     * Preload conversation history (eg from DB).
      *
      * @param array<int, Message> $messages
      */
@@ -190,7 +190,7 @@ class ChatClient
     }
 
     /**
-     * Buộc model trả về JSON đúng theo schema.
+     * Force the model to return correct JSON according to the schema.
      *
      * @param array<string, mixed> $schema
      */
@@ -201,7 +201,7 @@ class ChatClient
     }
 
     /**
-     * @param array<string, mixed> $extra Tham số thô riêng của nhà cung cấp.
+     * @param array<string, mixed> $extra Provider-specific raw parameters.
      */
     public function extra(array $extra): static
     {
@@ -226,8 +226,8 @@ class ChatClient
     }
 
     /**
-     * Bọc lần gọi này bằng các advisor: nhớ hội thoại, chèn ngữ cảnh RAG,
-     * ghi log, chặn nội dung cấm...
+     * Wrap this call with advisors: remember conversation, insert RAG context,
+     * log, block prohibited content...
      */
     public function advisors(Advisor ...$advisors): static
     {
@@ -237,8 +237,8 @@ class ChatClient
     }
 
     /**
-     * Gửi prompt. Nếu model yêu cầu gọi tool và tool có handler chạy được thì
-     * tự động thực thi rồi gửi kết quả lại cho tới khi model đưa ra câu trả lời.
+     * Send prompt. If the model requires calling the tool and the tool has a handler that can run
+     * automatically executes and then sends the results back until the model gives an answer.
      */
     public function call(): ChatResponse
     {
@@ -246,7 +246,7 @@ class ChatClient
     }
 
     /**
-     * Chạy chuỗi advisor rồi tới đích cuối cùng.
+     * Run the advisor sequence and then reach the final destination.
      *
      * @param Closure(ChatRequest): ChatResponse $destination
      */
@@ -269,7 +269,7 @@ class ChatClient
     }
 
     /**
-     * Gọi model kèm vòng lặp tool.
+     * Call model with tool loop.
      */
     protected function execute(ChatRequest $request): ChatResponse
     {
@@ -326,12 +326,12 @@ class ChatClient
             );
         }
 
-        // Generator không đi qua được chuỗi advisor vì advisor cần một
-        // ChatResponse hoàn chỉnh để xử lý sau khi gọi. Báo lỗi rõ thay vì
-        // lặng lẽ bỏ qua advisor mà người dùng đã đăng ký.
+        // The generator cannot traverse the advisor chain because the advisor needs one
+        // Complete ChatResponse for post-call processing. Report errors clearly instead
+        // quietly ignore the advisor that the user has registered with.
         if ($this->advisors !== []) {
             throw new AIException(
-                'stream() không chạy được advisor. Dùng streamTo() nếu cần cả streaming lẫn advisor.'
+                'stream() cannot run advisor. Use streamTo() if both streaming and advisor are needed.'
             );
         }
 
@@ -339,8 +339,8 @@ class ChatClient
     }
 
     /**
-     * Stream nhưng vẫn trả về kết quả gộp ở cuối - tiện khi vừa đẩy token ra
-     * WebSocket vừa cần lưu lại toàn bộ câu trả lời.
+     * Stream but still returns the combined results at the end - convenient when just pushing the token out
+     * WebSocket just needs to save the entire response.
      *
      * @param callable(StreamChunk):void $onChunk
      */

@@ -35,7 +35,7 @@ class Prompt implements Arrayable, Countable
     }
 
     /**
-     * Tạo nhanh prompt một lượt: system (tuỳ chọn) + user.
+     * Quickly create a prompt at once: system (optional) + user.
      */
     public static function of(string $user, ?string $system = null): static
     {
@@ -92,7 +92,7 @@ class Prompt implements Arrayable, Countable
     }
 
     /**
-     * Các message system - nhiều nhà cung cấp tách riêng khỏi luồng hội thoại.
+     * Message systems - multiple providers separate from the conversation flow.
      *
      * @return array<int, SystemMessage>
      */
@@ -105,7 +105,7 @@ class Prompt implements Arrayable, Countable
     }
 
     /**
-     * Luồng hội thoại đã bỏ system message.
+     * The conversation flow has dropped the system message.
      *
      * @return array<int, Message>
      */

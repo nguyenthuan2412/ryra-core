@@ -9,11 +9,11 @@ class WeatherTools
 {
     public int $invocations = 0;
 
-    #[Tool('Lấy nhiệt độ hiện tại của một thành phố')]
+    #[Tool('Get the current temperature of a city')]
     public function getWeather(
-        #[ToolParam('Tên thành phố')]
+        #[ToolParam('City name')]
         string $city,
-        #[ToolParam('Đơn vị nhiệt độ', enum: ['c', 'f'])]
+        #[ToolParam('Temperature unit', enum: ['c', 'f'])]
         string $unit = 'c',
         ?int $days = null,
     ): string {
@@ -22,14 +22,14 @@ class WeatherTools
         return sprintf('%s: 30 do %s (%s ngay)', $city, $unit, $days ?? 1);
     }
 
-    #[Tool('Ném lỗi để kiểm tra xử lý ngoại lệ', name: 'broken_tool')]
+    #[Tool('Throw an error to test exception handling', name: 'broken_tool')]
     public function broken(): string
     {
-        throw new \RuntimeException('dịch vụ thời tiết đang lỗi');
+        throw new \RuntimeException('The weather service is failing');
     }
 
     public function notATool(): string
     {
-        return 'không được đăng ký';
+        return 'not registered';
     }
 }

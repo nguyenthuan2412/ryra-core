@@ -82,8 +82,8 @@ abstract class AbstractDriver implements StreamingChatModel
     }
 
     /**
-     * Gom phản hồi stream thành một ChatResponse hoàn chỉnh.
-     * Dùng khi muốn hiển thị dần cho người dùng nhưng vẫn cần kết quả cuối.
+     * Merge stream responses into a complete ChatResponse.
+     * Used when you want to gradually display it to the user but still need the final result.
      */
     public function collect(Prompt $prompt, ?ChatOptions $options = null, ?callable $onChunk = null): ChatResponse
     {
@@ -110,7 +110,7 @@ abstract class AbstractDriver implements StreamingChatModel
     }
 
     /**
-     * Options mặc định lấy từ config của driver.
+     * Default options are taken from the driver's config.
      */
     protected function buildDefaults(): ChatOptions
     {
@@ -135,7 +135,7 @@ abstract class AbstractDriver implements StreamingChatModel
 
         if ($key === '') {
             throw new AIException(
-                sprintf('Missing API key for AI driver "%s". Kiểm tra lại config/ai.php và file .env.', $this->name())
+                sprintf('Missing API key for AI driver "%s". Check config/ai.php and .env file again.', $this->name())
             );
         }
 
@@ -154,7 +154,7 @@ abstract class AbstractDriver implements StreamingChatModel
     }
 
     /**
-     * URL đích của một lần gọi.
+     * Destination URL of a call.
      */
     abstract protected function endpoint(ChatOptions $options, bool $stream): string;
 
@@ -174,7 +174,7 @@ abstract class AbstractDriver implements StreamingChatModel
     abstract protected function parseResponse(array $body): ChatResponse;
 
     /**
-     * Một SSE event có thể sinh ra 0 hoặc nhiều chunk.
+     * An SSE event can generate zero or more chunks.
      *
      * @return iterable<int, StreamChunk>
      */

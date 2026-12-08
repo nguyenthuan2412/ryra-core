@@ -7,8 +7,8 @@ use Ryra\Core\AI\Exceptions\AIException;
 class Similarity
 {
     /**
-     * Độ tương đồng cosine, giá trị trong khoảng [-1, 1].
-     * Đây là phép đo mặc định cho embedding vì không phụ thuộc độ dài vector.
+     * Cosine similarity, value in the range [-1, 1].
+     * This is the default measurement for embedding because it is independent of vector length.
      *
      * @param array<int, float> $a
      * @param array<int, float> $b
@@ -53,7 +53,7 @@ class Similarity
     }
 
     /**
-     * Khoảng cách Euclid đổi dấu để dùng chung quy ước "càng lớn càng giống".
+     * The Euclidean distance changes sign to use the same convention "the larger, the more similar".
      *
      * @param array<int, float> $a
      * @param array<int, float> $b
@@ -80,7 +80,7 @@ class Similarity
     {
         if (count($a) !== count($b)) {
             throw new AIException(sprintf(
-                'Vector dimensions do not match: %d vs %d. Nhiều khả năng dữ liệu được nhúng bằng model khác.',
+                'Vector dimensions do not match: %d vs %d. Most likely the data is embedded using another model.',
                 count($a),
                 count($b),
             ));

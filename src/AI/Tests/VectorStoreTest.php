@@ -40,15 +40,15 @@ class VectorStoreTest extends TestCase
 
     public function test_cosine_dung_cong_thuc_chuan(): void
     {
-        // Dùng delta vì phép chia số thực có sai số ở chữ số cuối.
+        // Use delta because dividing real numbers has errors in the last digit.
         $this->assertEqualsWithDelta(1.0, Similarity::cosine([1, 0], [1, 0]), 1e-9);
         $this->assertEqualsWithDelta(0.0, Similarity::cosine([1, 0], [0, 1]), 1e-9);
         $this->assertEqualsWithDelta(-1.0, Similarity::cosine([1, 0], [-1, 0]), 1e-9);
 
-        // Cosine bỏ qua độ dài vector, chỉ quan tâm hướng.
+        // Cosine ignores the vector length, only the direction.
         $this->assertEqualsWithDelta(1.0, Similarity::cosine([1, 1], [5, 5]), 1e-9);
 
-        // Vector rỗng (tài liệu chưa nhúng được) không được gây chia cho 0.
+        // Empty vectors (documents that cannot be embedded) cannot be divided by zero.
         $this->assertSame(0.0, Similarity::cosine([0, 0], [0, 0]));
     }
 
@@ -74,7 +74,7 @@ class VectorStoreTest extends TestCase
 
         $this->assertCount(2, $results);
         $this->assertSame('doc-chi-phi', $results[0]->id);
-        // Kết quả phải xếp theo điểm giảm dần.
+        // Results must be sorted in descending order.
         $this->assertGreaterThanOrEqual($results[1]->score, $results[0]->score);
     }
 
@@ -88,7 +88,7 @@ class VectorStoreTest extends TestCase
             Document::make('chi phi'),
         ]);
 
-        // Ba tài liệu nhưng chỉ được gọi API một lần.
+        // Three documents but only one API call.
         $this->assertSame(1, $this->embeddings->calls);
     }
 
@@ -182,7 +182,7 @@ class VectorStoreTest extends TestCase
             Document::make('khach san ha long', ['muc' => 'luu_tru'], 'doc-2'),
         ]);
 
-        // Instance mới đọc lại từ đĩa, dữ liệu phải còn nguyên.
+        // The new instance is read back from disk, the data must be intact.
         $reopened = new FileDriver($this->embeddings, ['path' => $this->folder, 'collection' => 'tour']);
         $results = $reopened->search(SearchQuery::make('chi phi')->topK(1));
 
@@ -205,7 +205,7 @@ class VectorStoreTest extends TestCase
     public function test_bat_buoc_co_text_hoac_vector(): void
     {
         $this->expectException(AIException::class);
-        $this->expectExceptionMessage('cần có text hoặc vector');
+        $this->expectExceptionMessage('Requires text or vector');
 
         (new MemoryDriver($this->embeddings))->search(SearchQuery::make());
     }

@@ -8,7 +8,7 @@ use Stringable;
 class StreamChunk implements Arrayable, Stringable
 {
     /**
-     * @param array<int, ToolCall> $toolCalls Chỉ có ở chunk cuối, khi model yêu cầu gọi tool.
+     * @param array<int, ToolCall> $toolCalls Available only in the last chunk, when the model requests a tool call.
      * @param array<string, mixed> $raw
      */
     public function __construct(
@@ -18,8 +18,8 @@ class StreamChunk implements Arrayable, Stringable
         public readonly ?Usage $usage = null,
         public readonly ?FinishReason $finishReason = null,
         public readonly array $raw = [],
-        // Phần "suy nghĩ" của model có chế độ thinking (DeepSeek reasoning_content...): không nằm trong text,
-        // nhưng vẫn tính vào giới hạn output - để người gọi theo dõi / ngắt khi suy nghĩ quá dài.
+        // The "thinking" part of the model has thinking mode (DeepSeek reasoning_content...): not in text,
+        // but still counts towards output limit - so caller monitors/interrupts when thinking too long.
         public readonly string $reasoning = '',
     ) {}
 

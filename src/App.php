@@ -68,16 +68,16 @@ class App extends Container
     }
 
     /**
-     * Lưu đường dẫn chạy application.
+     * Save the application run path.
      */
     public function setBasePath(string $path): static
     {
         if (\chdir($path)) {
             $this->basePath = $path;
-            // Proxy sinh sẵn cho Container::make()/injectProperties(), thay cho Reflection mỗi lần gọi.
+            // Built-in proxy for Container::make()/injectProperties(), instead of Reflection on each call.
             $proxyFolder = \join_paths($path, 'storage', 'runtime', 'proxy');
             static::setProxyManager(ProxyManager::create($proxyFolder));
-            // Class AOP ghi ra file để opcache/JIT cache được; giữ lại aspect đã đăng ký trước đó (nếu có).
+            // The AOP class writes to a file so that opcache/JIT can cache it; retain previously registered aspect (if any).
             static::setAopProxyManager(AopProxyManager::create(
                 static::getAopProxyManager()?->getAspects() ?? new AspectCollector(),
                 $proxyFolder,
@@ -87,7 +87,7 @@ class App extends Container
     }
 
     /**
-     * Lấy đường dẫn chạy application.
+     * Get the path to run application.
      */
     public function getBasePath(): string
     {
@@ -95,7 +95,7 @@ class App extends Container
     }
 
     /**
-     * Lấy đường dẫn thư mục làm việc hiện tại.
+     * Get the current working directory path.
      */
     public static function root(): string
     {
@@ -164,7 +164,7 @@ class App extends Container
     }
 
     /**
-     * Lấy đường dẫn của config.
+     * Get the path of config.
      */
     public function getConfigPath(): string
     {
@@ -172,7 +172,7 @@ class App extends Container
     }
 
     /**
-     * Lấy đường dẫn của storage bạn đang sử dụng.
+     * Get the path of the storage you are using.
      */
     public function storagePath(?string $path = null): string
     {
@@ -184,7 +184,7 @@ class App extends Container
     }
     
     /**
-     * Đăng ký global middleware
+     * Register global middleware
      */
     public function withMiddleware(Closure $callback): static
     {
@@ -193,7 +193,7 @@ class App extends Container
     }
 
     /**
-     * Đăng ký các provider mặc định
+     * Register default providers
      */
     public function withProviders(Closure $callback): static
     {
@@ -202,7 +202,7 @@ class App extends Container
     }
 
     /**
-     * Đăng ký aspect (AOP). Chạy trước khi boot service provider để service tạo ra đều có proxy.
+     * Register aspect (AOP). Run before booting the service provider so that the created service has a proxy.
      */
     public function withAspects(Closure $callback): static
     {
@@ -211,7 +211,7 @@ class App extends Container
     }
 
     /**
-     * Khởi tạo console application.
+     * Initialize console application.
      */
     public function start(): int
     {
@@ -248,7 +248,7 @@ class App extends Container
     }
 
     /**
-     * Đăng ký các service provider và khỏi động nó.
+     * Register the service provider and start it up.
      */
     public function bootServiceProviders(): void
     {

@@ -8,13 +8,13 @@ use Ryra\Core\Contracts\AI\EmbeddingModel;
 use Ryra\Core\Contracts\Database\Connection;
 
 /**
- * Kho vector lưu trong bảng SQL sẵn có, không cần dựng thêm dịch vụ.
+ * The vector store is stored in an existing SQL table, no need to build additional services.
  *
- * Độ tương đồng được tính ở phía PHP nên toàn bộ tài liệu của collection sẽ
- * được nạp lên khi tìm kiếm - phù hợp tới khoảng vài chục nghìn bản ghi.
- * Vượt quá mức đó nên chuyển sang driver elasticsearch.
+ * Similarity is calculated on the PHP side so the entire collection's documents will be
+ * loaded when searching - suitable for up to several tens of thousands of records.
+ * If you exceed that level, you should switch to the elasticsearch driver.
  *
- * Bảng cần tạo trước:
+ * Table needs to be created first:
  *
  *   CREATE TABLE ai_vector_documents (
  *       id          VARCHAR(64)  NOT NULL PRIMARY KEY,
@@ -45,7 +45,7 @@ class DatabaseDriver extends AbstractVectorDriver
 
         $this->connection->transaction(function () use ($documents, $collection, $table): void {
             foreach ($documents as $document) {
-                // Xoá rồi chèn lại để cùng một câu lệnh chạy được trên cả MySQL lẫn Postgres.
+                // Delete and re-insert so that the same command runs on both MySQL and Postgres.
                 $this->connection->delete("DELETE FROM {$table} WHERE id = ?", [$document->id]);
 
                 $this->connection->insert(

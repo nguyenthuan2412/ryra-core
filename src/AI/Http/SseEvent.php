@@ -10,7 +10,7 @@ class SseEvent
     ) {}
 
     /**
-     * OpenAI báo hiệu kết thúc stream bằng "data: [DONE]".
+     * OpenAI signals the end of the stream with "data: [DONE]".
      */
     public function isDone(): bool
     {

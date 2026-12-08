@@ -7,12 +7,12 @@ use DOMXPath;
 use Ryra\Core\AI\VectorStore\Document;
 
 /**
- * Đọc file HTML, bóc lấy phần chữ và bỏ script/style/nav.
+ * Read the HTML file, remove the text and remove script/style/nav.
  */
 class HtmlReader extends TextReader
 {
     /**
-     * Những thẻ không mang nội dung cần nhúng.
+     * Tags do not contain content that needs to be embedded.
      */
     protected const NOISE_TAGS = ['script', 'style', 'noscript', 'nav', 'footer', 'header'];
 
@@ -21,7 +21,7 @@ class HtmlReader extends TextReader
         $html = $this->contents();
 
         $dom = new DOMDocument();
-        // HTML thật gần như luôn có lỗi cú pháp, tắt cảnh báo của libxml.
+        // Real HTML almost always has syntax errors, setting off libxml's warnings.
         $previous = libxml_use_internal_errors(true);
         $dom->loadHTML('<?xml encoding="UTF-8">' . $html);
         libxml_clear_errors();
@@ -38,7 +38,7 @@ class HtmlReader extends TextReader
         $title = $xpath->query('//title')?->item(0)?->textContent;
         $text = $dom->textContent ?? '';
 
-        // Gom khoảng trắng thừa do thụt lề HTML sinh ra.
+        // Collects extra white space created by HTML indentation.
         $text = trim((string) preg_replace('/\n{3,}/', "\n\n", (string) preg_replace('/[ \t]+/', ' ', $text)));
 
         return [new Document(

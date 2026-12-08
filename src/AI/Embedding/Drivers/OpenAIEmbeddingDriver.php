@@ -3,7 +3,7 @@
 namespace Ryra\Core\AI\Embedding\Drivers;
 
 /**
- * OpenAI Embeddings API - dùng được cho mọi dịch vụ tương thích giao thức.
+ * OpenAI Embeddings API - available for any protocol compatible service.
  *
  * @see https://platform.openai.com/docs/api-reference/embeddings
  */
@@ -25,7 +25,7 @@ class OpenAIEmbeddingDriver extends AbstractEmbeddingDriver
             'input' => array_values($texts),
         ];
 
-        // text-embedding-3-* cho phép rút gọn số chiều để tiết kiệm dung lượng lưu trữ.
+        // text-embedding-3-* allows dimensionality reduction to save storage space.
         if ($this->dimensions() > 0) {
             $payload['dimensions'] = $this->dimensions();
         }
@@ -39,7 +39,7 @@ class OpenAIEmbeddingDriver extends AbstractEmbeddingDriver
         $vectors = [];
 
         foreach ($body['data'] ?? [] as $item) {
-            // API không đảm bảo thứ tự, phải xếp lại theo index.
+            // API does not guarantee order, must reorder according to index.
             $vectors[$item['index'] ?? count($vectors)] = array_map('floatval', $item['embedding'] ?? []);
         }
 

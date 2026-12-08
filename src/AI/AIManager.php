@@ -14,9 +14,9 @@ use Ryra\Core\Macro\Macroable;
 use Ryra\Core\Support\Manager;
 
 /**
- * Điểm vào của toàn bộ component AI.
+ * The entry point of the entire AI component.
  *
- * Method không khai báo ở đây sẽ được Manager chuyển tiếp sang driver mặc định.
+ * Method not declared here will be forwarded by Manager to the default driver.
  *
  * @method \Ryra\Core\AI\Response\ChatResponse call(Prompt $prompt, ?ChatOptions $options = null)
  * @method \Generator                          stream(Prompt $prompt, ?ChatOptions $options = null)
@@ -26,7 +26,7 @@ class AIManager extends Manager
     use Macroable;
 
     /**
-     * Tên gọi khác của cùng một driver, quy về tên chuẩn trước khi đọc config.
+     * Another name for the same driver, converted to the standard name before reading the config.
      */
     protected const ALIASES = [
         'anthropic' => 'claude',
@@ -36,7 +36,7 @@ class AIManager extends Manager
     protected Repository $config;
 
     /**
-     * Driver do ứng dụng tự đăng ký thêm ngoài các driver có sẵn.
+     * Drivers are automatically registered by the application in addition to the available drivers.
      *
      * @var array<string, Closure>
      */
@@ -58,7 +58,7 @@ class AIManager extends Manager
     }
 
     /**
-     * Lấy driver theo tên, có cache để không dựng lại mỗi lần gọi.
+     * Get the driver by name, have a cache so it doesn't rebuild each time you call it.
      */
     public function driver(?string $driver = null, array $params = []): mixed
     {
@@ -69,7 +69,7 @@ class AIManager extends Manager
     }
 
     /**
-     * Mở một phiên hội thoại mới trên driver chỉ định.
+     * Open a new conversation session on the specified driver.
      */
     public function chat(?string $driver = null): ChatClient
     {
@@ -77,7 +77,7 @@ class AIManager extends Manager
     }
 
     /**
-     * Đăng ký thêm nhà cung cấp mới mà không phải sửa core.
+     * Register a new supplier without having to edit the core.
      *
      * AI::extend('grok', fn (array $config) => new GrokDriver($config));
      */
@@ -90,7 +90,7 @@ class AIManager extends Manager
     }
 
     /**
-     * Danh sách driver đã cấu hình trong config/ai.php.
+     * List of configured drivers in config/ai.php.
      *
      * @return array<int, string>
      */
@@ -107,7 +107,7 @@ class AIManager extends Manager
             return ($this->customCreators[$driver])($config, $this->container);
         }
 
-        // Cho phép chỉ định thẳng class trong config, tiện khi tự viết driver riêng.
+        // Allows you to specify classes directly in the config, convenient when writing your own driver.
         if (isset($config['driver']) && class_exists($config['driver'])) {
             return new $config['driver']($config);
         }
@@ -117,7 +117,7 @@ class AIManager extends Manager
             'openai' => new OpenAIDriver($config),
             'gemini' => new GeminiDriver($config),
             default => throw new AIException(
-                sprintf('AI driver "%s" is not supported. Dùng AI::extend() để tự đăng ký.', $driver)
+                sprintf('AI driver "%s" is not supported. Use AI::extend() to register yourself.', $driver)
             ),
         };
     }
@@ -131,7 +131,7 @@ class AIManager extends Manager
 
         if (!is_array($config)) {
             throw new AIException(
-                sprintf('AI driver "%s" chưa được cấu hình trong config/ai.php.', $driver)
+                sprintf('AI driver "%s" is not configured in config/ai.php.', $driver)
             );
         }
 

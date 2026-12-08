@@ -9,9 +9,9 @@ class Usage implements Arrayable
     public function __construct(
         public readonly int $inputTokens = 0,
         public readonly int $outputTokens = 0,
-        /** Token đọc được từ cache - rẻ hơn nhiều so với input thường. */
+        /** Tokens can be read from cache - much cheaper than regular input. */
         public readonly int $cacheReadTokens = 0,
-        /** Token ghi vào cache - đắt hơn input thường một chút. */
+        /** Token written to cache - a bit more expensive than regular input. */
         public readonly int $cacheWriteTokens = 0,
     ) {}
 

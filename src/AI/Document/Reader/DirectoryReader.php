@@ -10,7 +10,7 @@ use Ryra\Core\Contracts\AI\DocumentReader;
 use SplFileInfo;
 
 /**
- * Quét cả thư mục và chọn reader phù hợp theo phần mở rộng của từng file.
+ * Scan the entire folder and select the appropriate reader according to the extension of each file.
  */
 class DirectoryReader implements DocumentReader
 {
@@ -33,7 +33,7 @@ class DirectoryReader implements DocumentReader
 
     /**
      * @param array<string, mixed>    $metadata
-     * @param array<int, string>|null $extensions Chỉ đọc các phần mở rộng này, null = mọi loại hỗ trợ.
+     * @param array<int, string>|null $extensions Read only these extensions, null = all types supported.
      */
     public function __construct(
         protected string $path,
@@ -43,7 +43,7 @@ class DirectoryReader implements DocumentReader
     ) {}
 
     /**
-     * Đăng ký reader cho định dạng mới.
+     * Register reader for new format.
      *
      * @param class-string<DocumentReader> $reader
      */
