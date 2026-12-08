@@ -17,7 +17,7 @@ class RedisDriver extends AbstractDriver
     }
 
     /**
-     * Lấy Redis connection.
+     * Get Redis connection.
      */
     protected function connection(): object
     {
@@ -123,7 +123,7 @@ class RedisDriver extends AbstractDriver
             return (bool) $connection->mset($pairs);
         }
 
-        // Với TTL, phải set từng key
+        // With TTL, each key must be set
         $success = true;
         foreach ($values as $key => $value) {
             if (!$this->set($key, $value, $ttl)) {
@@ -161,7 +161,7 @@ class RedisDriver extends AbstractDriver
     }
 
     /**
-     * Tăng giá trị của key.
+     * Increase the value of the key.
      */
     public function increment(string $key, int $value = 1): int|false
     {
@@ -169,7 +169,7 @@ class RedisDriver extends AbstractDriver
     }
 
     /**
-     * Giảm giá trị của key.
+     * Decrease the value of the key.
      */
     public function decrement(string $key, int $value = 1): int|false
     {
@@ -177,7 +177,7 @@ class RedisDriver extends AbstractDriver
     }
 
     /**
-     * Lưu giá trị vĩnh viễn (không có TTL).
+     * Save value permanently (no TTL).
      */
     public function forever(string $key, mixed $value): bool
     {
@@ -185,7 +185,7 @@ class RedisDriver extends AbstractDriver
     }
 
     /**
-     * Xóa key theo pattern.
+     * Delete key according to pattern.
      */
     public function flush(string $pattern = '*'): bool
     {

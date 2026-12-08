@@ -203,11 +203,11 @@ class FileDriverTest extends TestCase
 
     public function test_concurrent_writes_do_not_corrupt_data(): void
     {
-        // Ghi liên tục nhiều lần để verify atomic write
+        // Record continuously multiple times to verify atomic write
         for ($i = 0; $i < 50; $i++) {
             $this->cache->set('race', "value_{$i}");
             $result = $this->cache->get('race');
-            // Giá trị phải là 1 trong các giá trị hợp lệ, không bị corrupt
+            // The value must be one of the valid values, not corrupt
             $this->assertMatchesRegularExpression('/^value_\d+$/', $result);
         }
     }

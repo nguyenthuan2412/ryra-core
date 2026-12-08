@@ -35,7 +35,7 @@ class FileDriver extends AbstractDriver
         }
 
         try {
-            // Shared lock cho read - chống race condition
+            // Shared lock for read - prevents race conditions
             if (!\flock($handle, LOCK_SH)) {
                 return $default;
             }
@@ -78,14 +78,14 @@ class FileDriver extends AbstractDriver
         $expire = $ttl > 0 ? \time() + $ttl : 0;
         $data = $expire . "\n" . $this->marshaller->marshall($value);
 
-        // Ghi vào temp file trước, sau đó rename (atomic operation)
+        // Write to temp file first, then rename (atomic operation)
         $tmp = $file . '.' . \uniqid('', true) . '.tmp';
 
         if (\file_put_contents($tmp, $data, LOCK_EX) === false) {
             return false;
         }
 
-        // Rename là atomic trên cùng filesystem - chống race condition
+        // Rename is atomic on the same filesystem - prevents race conditions
         if (!\rename($tmp, $file)) {
             @\unlink($tmp);
             return false;
@@ -167,7 +167,7 @@ class FileDriver extends AbstractDriver
     }
 
     /**
-     * Xóa thư mục cache (recursive).
+     * Delete the cache folder (recursive).
      */
     protected function removeDirectory(string $dir, bool $removeRoot = true): bool
     {

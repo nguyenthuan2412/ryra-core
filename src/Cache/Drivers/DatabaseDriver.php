@@ -86,7 +86,7 @@ class DatabaseDriver extends AbstractDriver
             ->first();
 
         if (!empty($item)) {
-            // lifetime = 0 nghĩa là forever, không cần check expiry
+            // lifetime = 0 means forever, no need to check expiry
             if ($item['lifetime'] === 0 || \time() < $item['lifetime'] + $item['time']) {
                 return $this->marshaller->unmarshall($item['item']);
             }
@@ -201,7 +201,7 @@ class DatabaseDriver extends AbstractDriver
             return false;
         }
 
-        // Check TTL: expired thì xóa và trả false
+        // Check TTL: expired then delete and return false
         if ($item['lifetime'] !== 0 && \time() >= $item['lifetime'] + $item['time']) {
             $this->delete($key);
             return false;
