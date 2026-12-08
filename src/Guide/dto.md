@@ -1,16 +1,16 @@
-# Tạo DTO (Data Transfer Object)
+# Create DTO (Data Transfer Object)
 
-## Tổng quan
+## Overview
 
-DTO trong Ryra có hai mục đích:
-1. **Truyền dữ liệu**: mang dữ liệu có cấu trúc giữa các tầng (Controller → Service, ...)
-2. **Validate**: tự kiểm tra dữ liệu request bằng PHP 8 attributes
+DTO in Ryra has two purposes:
+1. **Data Transfer**: carries structured data between layers (Controller → Service, ...)
+2. **Validate**: self-check request data using PHP 8 attributes
 
-Có hai class cha:
-- [`BaseDTO`](../BaseDTO/BaseDTO.php): DTO đơn giản, không validate, dùng để truyền dữ liệu nội bộ
-- [`ValidatedDTO`](../ValidatedDTO/ValidatedDTO.php): DTO có rule validate khai báo bằng attribute, dùng cho dữ liệu request
+There are two parent classes:
+- [`BaseDTO`](../BaseDTO/BaseDTO.php): Simple DTO, not validated, used for internal data transfer
+- [`ValidatedDTO`](../ValidatedDTO/ValidatedDTO.php): DTO has a validation rule declared by attribute, used for request data
 
-Tạo nhanh DTO bằng lệnh:
+Quickly create DTO with the command:
 
 ```bash
 php ryra gen:dto StoreCustomer --module=customer
@@ -18,7 +18,7 @@ php ryra gen:dto StoreCustomer --module=customer
 
 ---
 
-## 1. Cấu trúc cơ bản
+## 1. Basic structure
 
 ```php
 <?php
@@ -42,116 +42,116 @@ class StoreCustomerDTO extends ValidatedDTO
 }
 ```
 
-### Ghi nhớ:
-- Kế thừa [`ValidatedDTO`](../ValidatedDTO/ValidatedDTO.php)
-- Property để **public** và không khai báo kiểu, việc kiểm tra kiểu do các rule đảm nhận
-- Mỗi property có thể gắn **nhiều rule** cùng lúc
-- Khi khai báo DTO làm tham số của method trong controller, framework tự validate. Khi tự tạo, validate chạy nếu truyền `$validate = true` hoặc gọi [`fromArray($data, true)`](../ValidatedDTO/ValidatedDTO.php#L187)
-- Lấy giá trị bằng `$dto->property`
+### Remember:
+- Inherit [`ValidatedDTO`](../ValidatedDTO/ValidatedDTO.php)
+- Property is **public** and does not declare type, type checking is done by rules
+- Each property can attach **many rules** at the same time
+- When declaring a DTO as a method parameter in the controller, the framework automatically validates it. When created manually, validate runs if passing `$validate = true` or calling [`fromArray($data, true)`](../ValidatedDTO/ValidatedDTO.php#L187)
+- Get the value equal to `$dto->property`
 
 ---
 
-## 2. Danh sách rule
+## 2. List of rules
 
-### 2.1 Bắt buộc / tuỳ chọn
-| Rule | Tham số | Mô tả |
+### 2.1 Required / optional
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsRequired`](../ValidatedDTO/Rules/IsRequired.php) | `?string $message` | Bắt buộc có giá trị và không rỗng |
-| [`IsOptional`](../ValidatedDTO/Rules/IsOptional.php) | *(none)* | Không bắt buộc (bỏ qua validate nếu null) |
-| [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php) | `string\|Closure $field, array $values, ?string $message` | Chỉ bắt buộc khi field khác có giá trị khớp |
-| [`IsNotEmpty`](../ValidatedDTO/Rules/IsNotEmpty.php) | `?string $message` | Không được rỗng |
+| [`IsRequired`](../ValidatedDTO/Rules/IsRequired.php) | `?string $message` | Must have a value and not be empty |
+| [`IsOptional`](../ValidatedDTO/Rules/IsOptional.php) | *(none)* | Optional (skip validate if null) |
+| [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php) | `string\|Closure $field, array $values, ?string $message` | Required only when another field has a value that matches |
+| [`IsNotEmpty`](../ValidatedDTO/Rules/IsNotEmpty.php) | `?string $message` | Cannot be empty |
 
-### 2.2 Kiểu dữ liệu
-| Rule | Tham số | Mô tả |
+### 2.2 Data types
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsString`](../ValidatedDTO/Rules/IsString.php) | `?string $message` | Phải là chuỗi |
-| [`IsInteger`](../ValidatedDTO/Rules/IsInteger.php) | `?string $message, bool $transform = false` | Phải là số nguyên (tự ép kiểu nếu `transform: true`) |
-| [`IsFloat`](../ValidatedDTO/Rules/IsFloat.php) | `?string $message, bool $transform = false` | Phải là số thực (tự ép kiểu nếu `transform: true`) |
-| [`IsBoolean`](../ValidatedDTO/Rules/IsBoolean.php) | `?string $message, bool $transform = false` | Phải là boolean (1/0) |
-| [`IsNumeric`](../ValidatedDTO/Rules/IsNumeric.php) | `?string $message` | Phải là số |
-| [`IsList`](../ValidatedDTO/Rules/IsList.php) | `?string $ruleOrSchema = null, ?string $message` | Phải là mảng tuần tự; có thể lồng DTO hoặc rule cho từng phần tử |
-| [`IsMap`](../ValidatedDTO/Rules/IsMap.php) | `?string $dtoClass = null, ?string $message` | Phải là mảng key-value; có thể lồng DTO |
+| [`IsString`](../ValidatedDTO/Rules/IsString.php) | `?string $message` | Must be the string |
+| [`IsInteger`](../ValidatedDTO/Rules/IsInteger.php) | `?string $message, bool $transform = false` | Must be an integer (cast if `transform: true`) |
+| [`IsFloat`](../ValidatedDTO/Rules/IsFloat.php) | `?string $message, bool $transform = false` | Must be a real number (self-cast if `transform: true`) |
+| [`IsBoolean`](../ValidatedDTO/Rules/IsBoolean.php) | `?string $message, bool $transform = false` | Must be boolean (1/0) |
+| [`IsNumeric`](../ValidatedDTO/Rules/IsNumeric.php) | `?string $message` | Must be a number |
+| [`IsList`](../ValidatedDTO/Rules/IsList.php) | `?string $ruleOrSchema = null, ?string $message` | Must be a sequential array; You can nest a DTO or rule for each | element
+| [`IsMap`](../ValidatedDTO/Rules/IsMap.php) | `?string $dtoClass = null, ?string $message` | Must be a key-value array; can nest DTO |
 
-### 2.3 Định dạng
-| Rule | Tham số | Mô tả |
+### 2.3 Format
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsEmail`](../ValidatedDTO/Rules/IsEmail.php) | `bool $precise = false, ?string $message` | Email hợp lệ |
-| [`IsDate`](../ValidatedDTO/Rules/IsDate.php) | `string $format = 'Y-m-d', ?string $message, bool $transform = false` | Ngày hợp lệ; tự chuyển thành đối tượng Date nếu `transform: true` |
-| [`IsDateString`](../ValidatedDTO/Rules/IsDateString.php) | `?string $message` | Chuỗi ngày theo chuẩn ISO 8601 |
-| [`IsRegex`](../ValidatedDTO/Rules/IsRegex.php) | `string $pattern, ?string $message` | Khớp với biểu thức regex |
-| [`IsNotRegex`](../ValidatedDTO/Rules/IsNotRegex.php) | `string $pattern, ?string $message` | KHÔNG được khớp với biểu thức regex |
-| [`IsUrl`](../ValidatedDTO/Rules/IsUrl.php) | `?string $message` | URL hợp lệ |
-| [`IsUUID`](../ValidatedDTO/Rules/IsUUID.php) | `?int $version = null, ?string $message` | UUID hợp lệ (dùng `IsUUID::V4`, ... để chỉ định phiên bản) |
-| [`IsPhone`](../ValidatedDTO/Rules/IsPhone.php) | `?string $region = null, ?string $message` | Số điện thoại hợp lệ theo vùng (ví dụ `'vn'`) |
-| [`IsJson`](../ValidatedDTO/Rules/IsJson.php) | `?string $message, bool $transform = false` | Chuỗi JSON hợp lệ |
-| [`IsIP`](../ValidatedDTO/Rules/IsIP.php) | `?string $message` | Địa chỉ IP hợp lệ (v4 hoặc v6) |
-| [`IsIPv4`](../ValidatedDTO/Rules/IsIPv4.php) | `?string $message` | Địa chỉ IPv4 hợp lệ |
-| [`IsIPv6`](../ValidatedDTO/Rules/IsIPv6.php) | `?string $message` | Địa chỉ IPv6 hợp lệ |
-| [`IsMacAddress`](../ValidatedDTO/Rules/IsMacAddress.php) | `?string $message` | Địa chỉ MAC hợp lệ |
-| [`IsLatitude`](../ValidatedDTO/Rules/IsLatitude.php) | `?string $message` | Vĩ độ (-90 đến 90) |
-| [`IsLongitude`](../ValidatedDTO/Rules/IsLongitude.php) | `?string $message` | Kinh độ (-180 đến 180) |
-| [`IsLatLong`](../ValidatedDTO/Rules/IsLatLong.php) | `?string $message` | Chuỗi dạng "vĩ độ,kinh độ" |
-| [`IsHexadecimal`](../ValidatedDTO/Rules/IsHexadecimal.php) | `?string $message` | Chuỗi hexa |
-| [`IsBase64`](../ValidatedDTO/Rules/IsBase64.php) | `?string $message` | Chuỗi Base64 |
-| [`IsCSSColor`](../ValidatedDTO/Rules/IsCSSColor.php) | `?string $message` | Màu CSS (hex/rgb/hsl/tên màu) |
+| [`IsEmail`](../ValidatedDTO/Rules/IsEmail.php) | `bool $precise = false, ?string $message` | Valid email |
+| [`IsDate`](../ValidatedDTO/Rules/IsDate.php) | `string $format = 'Y-m-d', ?string $message, bool $transform = false` | Valid date; automatically converted to a Date object if `transform: true` |
+| [`IsDateString`](../ValidatedDTO/Rules/IsDateString.php) | `?string $message` | Date string according to ISO 8601 |
+| [`IsRegex`](../ValidatedDTO/Rules/IsRegex.php) | `string $pattern, ?string $message` | Matches the regex expression |
+| [`IsNotRegex`](../ValidatedDTO/Rules/IsNotRegex.php) | `string $pattern, ?string $message` | Must NOT match the regex expression |
+| [`IsUrl`](../ValidatedDTO/Rules/IsUrl.php) | `?string $message` | Valid URL |
+| [`IsUUID`](../ValidatedDTO/Rules/IsUUID.php) | `?int $version = null, ?string $message` | Valid UUID (use `IsUUID::V4`, ... to specify version) |
+| [`IsPhone`](../ValidatedDTO/Rules/IsPhone.php) | `?string $region = null, ?string $message` | Valid phone number by region (e.g. `'vn'`) |
+| [`IsJson`](../ValidatedDTO/Rules/IsJson.php) | `?string $message, bool $transform = false` | Valid JSON string |
+| [`IsIP`](../ValidatedDTO/Rules/IsIP.php) | `?string $message` | Valid IP address (v4 or v6) |
+| [`IsIPv4`](../ValidatedDTO/Rules/IsIPv4.php) | `?string $message` | Valid IPv4 address |
+| [`IsIPv6`](../ValidatedDTO/Rules/IsIPv6.php) | `?string $message` | Valid IPv6 address |
+| [`IsMacAddress`](../ValidatedDTO/Rules/IsMacAddress.php) | `?string $message` | Valid MAC address |
+| [`IsLatitude`](../ValidatedDTO/Rules/IsLatitude.php) | `?string $message` | Latitude (-90 to 90) |
+| [`IsLongitude`](../ValidatedDTO/Rules/IsLongitude.php) | `?string $message` | Longitude (-180 to 180) |
+| [`IsLatLong`](../ValidatedDTO/Rules/IsLatLong.php) | `?string $message` | String of the form "latitude, longitude" |
+| [`IsHexadecimal`](../ValidatedDTO/Rules/IsHexadecimal.php) | `?string $message` | Hex string |
+| [`IsBase64`](../ValidatedDTO/Rules/IsBase64.php) | `?string $message` | Base64 String |
+| [`IsCSSColor`](../ValidatedDTO/Rules/IsCSSColor.php) | `?string $message` | CSS colors (hex/rgb/hsl/colorname) |
 
-### 2.4 Nội dung chuỗi
-| Rule | Tham số | Mô tả |
+### 2.4 String content
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsAlpha`](../ValidatedDTO/Rules/IsAlpha.php) | `?string $message` | Chỉ chứa chữ cái |
-| [`IsAlphaDash`](../ValidatedDTO/Rules/IsAlphaDash.php) | `?string $message` | Chữ cái, số, gạch ngang, gạch dưới |
-| [`IsAlphaNum`](../ValidatedDTO/Rules/IsAlphaNum.php) | `?string $message` | Chỉ chứa chữ cái và số |
-| [`IsAlphaSpaces`](../ValidatedDTO/Rules/IsAlphaSpaces.php) | `?string $message` | Chữ cái và khoảng trắng |
-| [`IsLowercase`](../ValidatedDTO/Rules/IsLowercase.php) | `bool $transform = false, ?string $message` | Phải là chữ thường (tự chuyển nếu `transform: true`) |
-| [`IsUppercase`](../ValidatedDTO/Rules/IsUppercase.php) | `bool $transform = false, ?string $message` | Phải là chữ hoa (tự chuyển nếu `transform: true`) |
-| [`IsStartsWith`](../ValidatedDTO/Rules/IsStartsWith.php) | `string\|array $prefix, bool $caseSensitive = true, ?string $message` | Phải bắt đầu bằng (một trong) các tiền tố cho trước |
+| [`IsAlpha`](../ValidatedDTO/Rules/IsAlpha.php) | `?string $message` | Contains only the letters |
+| [`IsAlphaDash`](../ValidatedDTO/Rules/IsAlphaDash.php) | `?string $message` | Letters, numbers, dashes, underlines |
+| [`IsAlphaNum`](../ValidatedDTO/Rules/IsAlphaNum.php) | `?string $message` | Contains only letters and numbers |
+| [`IsAlphaSpaces`](../ValidatedDTO/Rules/IsAlphaSpaces.php) | `?string $message` | Letters and spaces |
+| [`IsLowercase`](../ValidatedDTO/Rules/IsLowercase.php) | `bool $transform = false, ?string $message` | Must be lower case (automatically convert if `transform: true`) |
+| [`IsUppercase`](../ValidatedDTO/Rules/IsUppercase.php) | `bool $transform = false, ?string $message` | Must be upper case (automatically convert if `transform: true`) |
+| [`IsStartsWith`](../ValidatedDTO/Rules/IsStartsWith.php) | `string\|array $prefix, bool $caseSensitive = true, ?string $message` | Must begin with (one of) the given prefixes |
 
-### 2.5 So sánh / kích thước
-| Rule | Tham số | Mô tả |
+### 2.5 Comparison / size
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`Min`](../ValidatedDTO/Rules/Min.php) | `float $min, ?string $message` | Giá trị / độ dài / số phần tử tối thiểu |
-| [`Max`](../ValidatedDTO/Rules/Max.php) | `float $max, ?string $message` | Giá trị / độ dài / số phần tử tối đa |
-| [`Equals`](../ValidatedDTO/Rules/Equals.php) | `string $field, bool $strict = false, ?string $message` | Phải bằng giá trị của field khác |
-| [`IsGreaterThan`](../ValidatedDTO/Rules/IsGreaterThan.php) | `string $field, ?string $message` | Phải lớn hơn field khác |
-| [`IsGreaterThanOrEqual`](../ValidatedDTO/Rules/IsGreaterThanOrEqual.php) | `string $field, ?string $message` | Phải lớn hơn hoặc bằng field khác |
-| [`IsPositive`](../ValidatedDTO/Rules/IsPositive.php) | `?string $message` | Phải là số dương |
+| [`Min`](../ValidatedDTO/Rules/Min.php) | `float $min, ?string $message` | Minimum value / length / number of elements |
+| [`Max`](../ValidatedDTO/Rules/Max.php) | `float $max, ?string $message` | Maximum value / length / number of elements |
+| [`Equals`](../ValidatedDTO/Rules/Equals.php) | `string $field, bool $strict = false, ?string $message` | Must be equal to the value of another field |
+| [`IsGreaterThan`](../ValidatedDTO/Rules/IsGreaterThan.php) | `string $field, ?string $message` | Must be greater than another field |
+| [`IsGreaterThanOrEqual`](../ValidatedDTO/Rules/IsGreaterThanOrEqual.php) | `string $field, ?string $message` | Must be greater than or equal to another field |
+| [`IsPositive`](../ValidatedDTO/Rules/IsPositive.php) | `?string $message` | Must be a positive number |
 
 ### 2.6 Enum
-| Rule | Tham số | Mô tả |
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsEnum`](../ValidatedDTO/Rules/IsEnum.php) | `string $enum, array $only = [], array $except = [], bool $transform = false` | Phải là giá trị hợp lệ của backed enum; tự chuyển thành enum nếu `transform: true` |
+| [`IsEnum`](../ValidatedDTO/Rules/IsEnum.php) | `string $enum, array $only = [], array $except = [], bool $transform = false` | Must be a valid value of backed enum; automatically converted to enum if `transform: true` |
 
 ### 2.7 Database
-| Rule | Tham số | Mô tả |
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsUnique`](../ValidatedDTO/Rules/IsUnique.php) | `string $tableOrModel, ?string $field = null, ?string $where = null, ?string $connection = null, ?string $message` | Giá trị chưa tồn tại trong bảng (duy nhất) |
-| [`Exists`](../ValidatedDTO/Rules/Exists.php) | `string $tableOrModel, string $field = 'id', ?string $where = null, ?string $connection = null, ?string $message` | Giá trị phải tồn tại trong bảng |
+| [`IsUnique`](../ValidatedDTO/Rules/IsUnique.php) | `string $tableOrModel, ?string $field = null, ?string $where = null, ?string $connection = null, ?string $message` | Value does not exist in the table (unique) |
+| [`Exists`](../ValidatedDTO/Rules/Exists.php) | `string $tableOrModel, string $field = 'id', ?string $where = null, ?string $connection = null, ?string $message` | The value must exist in table |
 
 ### 2.8 File
-| Rule | Tham số | Mô tả |
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsFile`](../ValidatedDTO/Rules/IsFile.php) | `?string $message` | Phải là file upload |
-| [`IsImage`](../ValidatedDTO/Rules/IsImage.php) | `?string $message` | Phải là ảnh (jpeg/png/bmp/gif/svg/webp) |
-| [`IsSize`](../ValidatedDTO/Rules/IsSize.php) | `string\|float $size, ?string $message` | Giới hạn dung lượng file / độ dài chuỗi / số phần tử mảng |
-| [`IsMimeType`](../ValidatedDTO/Rules/IsMimeType.php) | `array $allowMimeTypes, ?string $message` | MIME type phải nằm trong danh sách cho phép |
-| [`IsExtension`](../ValidatedDTO/Rules/IsExtension.php) | `array $allowedExtensions, ?string $message` | Đuôi file phải nằm trong danh sách cho phép |
-| [`IsUploadedFile`](../ValidatedDTO/Rules/IsUploadedFile.php) | `?int $maxSize, ?int $minSize, array $allowedTypes, ?string $message` | File upload hợp lệ theo các ràng buộc (kích thước, loại) |
+| [`IsFile`](../ValidatedDTO/Rules/IsFile.php) | `?string $message` | Must be file upload |
+| [`IsImage`](../ValidatedDTO/Rules/IsImage.php) | `?string $message` | Must be an image (jpeg/png/bmp/gif/svg/webp) |
+| [`IsSize`](../ValidatedDTO/Rules/IsSize.php) | `string\|float $size, ?string $message` | Limit file size / string length / number of array elements |
+| [`IsMimeType`](../ValidatedDTO/Rules/IsMimeType.php) | `array $allowMimeTypes, ?string $message` | MIME type must be in the allowed list |
+| [`IsExtension`](../ValidatedDTO/Rules/IsExtension.php) | `array $allowedExtensions, ?string $message` | The file extension must be in the allowed list |
+| [`IsUploadedFile`](../ValidatedDTO/Rules/IsUploadedFile.php) | `?int $maxSize, ?int $minSize, array $allowedTypes, ?string $message` | The uploaded file is valid according to the constraints (size, type) |
 
-### 2.9 Đặc biệt
-| Rule | Tham số | Mô tả |
+### 2.9 Special
+| Rule | Parameters | Description |
 |------|--------|-------------|
-| [`IsAccepted`](../ValidatedDTO/Rules/IsAccepted.php) | `?string $message` | Phải là yes/on/1/true (dùng cho đồng ý điều khoản) |
-| [`IsPassword`](../ValidatedDTO/Rules/IsPassword.php) | `array $rules` | Độ mạnh mật khẩu (min, max, letters, numbers, mixedCase, symbols, uncompromised) |
-| [`IsCustom`](../ValidatedDTO/Rules/IsCustom.php) | `string $method, string $message` | Validate tuỳ biến bằng static method trong DTO |
-| [`IsDistinct`](../ValidatedDTO/Rules/IsDistinct.php) | `bool $strict = false, bool $ignoreCase = false, ?string $message` | Các phần tử trong mảng không được trùng nhau |
-| [`Bail`](../ValidatedDTO/Rules/Bail.php) | *(none)* | Dừng validate field này ngay khi gặp lỗi đầu tiên |
-| [`Transform`](../ValidatedDTO/Rules/Transform.php) | `string $method` | Biến đổi giá trị bằng static method trong DTO |
+| [`IsAccepted`](../ValidatedDTO/Rules/IsAccepted.php) | `?string $message` | Must be yes/on/1/true (used to agree to terms) |
+| [`IsPassword`](../ValidatedDTO/Rules/IsPassword.php) | `array $rules` | Password strength (min, max, letters, numbers, mixedCase, symbols, uncompromised) |
+| [`IsCustom`](../ValidatedDTO/Rules/IsCustom.php) | `string $method, string $message` | Validate customizations using static methods in DTO |
+| [`IsDistinct`](../ValidatedDTO/Rules/IsDistinct.php) | `bool $strict = false, bool $ignoreCase = false, ?string $message` | Elements in the array cannot overlap |
+| [`Bail`](../ValidatedDTO/Rules/Bail.php) | *(none)* | Stop validating this field as soon as you encounter the first error |
+| [`Transform`](../ValidatedDTO/Rules/Transform.php) | `string $method` | Transform values ​​using static methods in DTO |
 
 ---
 
-## 3. Ví dụ
+## 3. For example
 
-### 3.1 Bắt buộc + kiểu dữ liệu
+### 3.1 Required + data type
 
 ```php
 class LoginDTO extends ValidatedDTO
@@ -166,7 +166,7 @@ class LoginDTO extends ValidatedDTO
 }
 ```
 
-### 3.2 Tuỳ chọn + Enum + Ngày
+### 3.2 Option + Enum + Date
 
 ```php
 class CreateCustomerDTO extends ValidatedDTO
@@ -180,7 +180,7 @@ class CreateCustomerDTO extends ValidatedDTO
 }
 ```
 
-### 3.3 Kiểm tra trùng trong database
+### 3.3 Check for duplicates in the database
 
 ```php
 class StoreCustomerDTO extends ValidatedDTO
@@ -192,7 +192,7 @@ class StoreCustomerDTO extends ValidatedDTO
 }
 ```
 
-### 3.4 Kiểm tra tồn tại
+### 3.4 Existence check
 
 ```php
 class AssignCountryDTO extends ValidatedDTO
@@ -215,7 +215,7 @@ class LoginDTO extends ValidatedDTO
 }
 ```
 
-### 3.6 Validate tuỳ biến
+### 3.6 Validate customization
 
 ```php
 class RegisterCustomerDTO extends ValidatedDTO
@@ -231,7 +231,7 @@ class RegisterCustomerDTO extends ValidatedDTO
 }
 ```
 
-### 3.7 Độ mạnh mật khẩu
+### 3.7 Password strength
 
 ```php
 class CompleteRegisterDTO extends ValidatedDTO
@@ -251,7 +251,7 @@ class CompleteRegisterDTO extends ValidatedDTO
 }
 ```
 
-### 3.8 Unique với điều kiện where tuỳ biến (khi cập nhật)
+### 3.8 Unique with custom where conditions (on update)
 
 ```php
 class UpdateCustomerDTO extends ValidatedDTO
@@ -276,7 +276,7 @@ class UpdateCustomerDTO extends ValidatedDTO
 }
 ```
 
-### 3.9 DTO lồng nhau (IsList + class DTO)
+### 3.9 Nested DTOs (IsList + class DTO)
 
 ```php
 class CountryDTO extends ValidatedDTO
@@ -295,7 +295,7 @@ class SyncCountry extends ValidatedDTO
 }
 ```
 
-### 3.10 DTO lồng nhau (IsMap + class DTO)
+### 3.10 Nested DTOs (IsMap + class DTO)
 
 ```php
 class OrderDTO extends ValidatedDTO
@@ -313,13 +313,13 @@ class AddressDTO extends ValidatedDTO
 }
 ```
 
-### 3.11 IsList + rule cho từng phần tử
+### 3.11 IsList + rule for each element
 
 ```php
 class TagDTO extends ValidatedDTO
 {
     #[IsRequired]
-    #[IsList(IsString::class)]  // mỗi phần tử phải là chuỗi
+    #[IsList(IsString::class)]  // each element must be a string
     public $tags;
 }
 ```
@@ -340,7 +340,7 @@ class ExampleDTO extends ValidatedDTO
 }
 ```
 
-### 3.13 Bail (dừng ở lỗi đầu tiên)
+### 3.13 Bail (stop at first error)
 
 ```php
 class RegisterDTO extends ValidatedDTO
@@ -350,23 +350,23 @@ class RegisterDTO extends ValidatedDTO
 }
 ```
 
-### 3.14 Tự chuyển kiểu (Integer/Float/Date/Enum)
+### 3.14 Automatic type conversion (Integer/Float/Date/Enum)
 
 ```php
 class ProductDTO extends ValidatedDTO
 {
-    #[IsRequired] #[IsInteger(transform: true)] public $quantity;  // tự ép về int
-    #[IsRequired] #[IsFloat(transform: true)]   public $price;     // tự ép về float
+    #[IsRequired] #[IsInteger(transform: true)] public $quantity;  // force yourself to int
+    #[IsRequired] #[IsFloat(transform: true)]   public $price;     // force yourself to float
 }
 
 class EventDTO extends ValidatedDTO
 {
-    #[IsRequired] #[IsDate(format: 'Y-m-d', transform: true)] public $event_date;  // tự chuyển thành đối tượng Date
+    #[IsRequired] #[IsDate(format: 'Y-m-d', transform: true)] public $event_date;  // automatically converted to a Date object
 }
 
 class CustomerDTO extends ValidatedDTO
 {
-    #[IsRequired] #[IsEnum(CustomerType::class, transform: true)] public $type;  // tự chuyển thành enum
+    #[IsRequired] #[IsEnum(CustomerType::class, transform: true)] public $type;  // automatically converted to enum
 }
 ```
 
@@ -433,9 +433,9 @@ class TermsDTO extends ValidatedDTO
 
 ---
 
-## 4. Dùng trong Controller
+## 4. Used in Controllers
 
-Cách thường dùng nhất là khai báo DTO làm tham số của method. Framework tự validate và tự trả lỗi nếu dữ liệu sai:
+The most commonly used way is to declare the DTO as a parameter of the method. The framework automatically validates and automatically returns errors if the data is wrong:
 
 ```php
 #[Post(uri: '/')]
@@ -445,7 +445,7 @@ public function store(StoreCustomerDTO $dto): JsonResponse
 }
 ```
 
-Nếu muốn tự xử lý lỗi validate, tạo DTO thủ công:
+If you want to handle validation errors yourself, create a DTO manually:
 
 ```php
 class CustomerController extends Controller
@@ -454,7 +454,7 @@ class CustomerController extends Controller
     {
         try {
             $dto = new StoreCustomerDTO($request->all(), validate: true);
-            // hoặc: $dto = StoreCustomerDTO::fromArray($request->all(), validate: true);
+            // or: $dto = StoreCustomerDTO::fromArray($request->all(), validate: true);
 
             $data = $dto->toArray();
             $subset = $dto->only(['name', 'email']);
@@ -473,9 +473,9 @@ class CustomerController extends Controller
 
 ---
 
-## 5. BaseDTO (không validate)
+## 5. BaseDTO (no validation)
 
-Để truyền dữ liệu nội bộ mà không cần validate, dùng [`BaseDTO`](../BaseDTO/BaseDTO.php):
+To transfer data internally without validation, use [`BaseDTO`](../BaseDTO/BaseDTO.php):
 
 ```php
 class InvoiceDTO extends BaseDTO
@@ -487,20 +487,20 @@ class InvoiceDTO extends BaseDTO
 }
 ```
 
-Các method: [`toArray()`](../BaseDTO/BaseDTO.php#L55), [`toJson()`](../BaseDTO/BaseDTO.php#L65), [`only()`](../BaseDTO/BaseDTO.php#L25), [`except()`](../BaseDTO/BaseDTO.php#L30), [`fromArray()`](../BaseDTO/BaseDTO.php#L35), [`fromJson()`](../BaseDTO/BaseDTO.php#L40), [`all()`](../BaseDTO/BaseDTO.php#L50), [`toModel()`](../BaseDTO/BaseDTO.php#L70). Implement `IteratorAggregate`, `Arrayable`, `JsonSerializable`.
+Methods: [`toArray()`](../BaseDTO/BaseDTO.php#L55), [`toJson()`](../BaseDTO/BaseDTO.php#L65), [`only()`](../BaseDTO/BaseDTO.php#L25), [`except()`](../BaseDTO/BaseDTO.php#L30), [`fromArray()`](../BaseDTO/BaseDTO.php#L35), [`fromJson()`](../BaseDTO/BaseDTO.php#L40), [`all()`](../BaseDTO/BaseDTO.php#L50), [`toModel()`](../BaseDTO/BaseDTO.php#L70). Implement `IteratorAggregate`, `Arrayable`, `JsonSerializable`.
 
 ---
 
-## 6. Tra cứu nhanh
+## 6. Quick lookup
 
-| Nhóm | Rule |
+| Group | Rule |
 |----------|-------|
-| **Bắt buộc / tuỳ chọn** | [`IsRequired`](../ValidatedDTO/Rules/IsRequired.php), [`IsOptional`](../ValidatedDTO/Rules/IsOptional.php), [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php), [`IsNotEmpty`](../ValidatedDTO/Rules/IsNotEmpty.php) |
-| **Kiểu dữ liệu** | [`IsString`](../ValidatedDTO/Rules/IsString.php), [`IsInteger`](../ValidatedDTO/Rules/IsInteger.php), [`IsFloat`](../ValidatedDTO/Rules/IsFloat.php), [`IsBoolean`](../ValidatedDTO/Rules/IsBoolean.php), [`IsNumeric`](../ValidatedDTO/Rules/IsNumeric.php), [`IsList`](../ValidatedDTO/Rules/IsList.php), [`IsMap`](../ValidatedDTO/Rules/IsMap.php) |
-| **Định dạng** | [`IsEmail`](../ValidatedDTO/Rules/IsEmail.php), [`IsDate`](../ValidatedDTO/Rules/IsDate.php), [`IsDateString`](../ValidatedDTO/Rules/IsDateString.php), [`IsRegex`](../ValidatedDTO/Rules/IsRegex.php), [`IsNotRegex`](../ValidatedDTO/Rules/IsNotRegex.php), [`IsUrl`](../ValidatedDTO/Rules/IsUrl.php), [`IsUUID`](../ValidatedDTO/Rules/IsUUID.php), [`IsPhone`](../ValidatedDTO/Rules/IsPhone.php), [`IsJson`](../ValidatedDTO/Rules/IsJson.php), [`IsIP`](../ValidatedDTO/Rules/IsIP.php), [`IsIPv4`](../ValidatedDTO/Rules/IsIPv4.php), [`IsIPv6`](../ValidatedDTO/Rules/IsIPv6.php), [`IsMacAddress`](../ValidatedDTO/Rules/IsMacAddress.php), [`IsLatitude`](../ValidatedDTO/Rules/IsLatitude.php), [`IsLongitude`](../ValidatedDTO/Rules/IsLongitude.php), [`IsLatLong`](../ValidatedDTO/Rules/IsLatLong.php), [`IsHexadecimal`](../ValidatedDTO/Rules/IsHexadecimal.php), [`IsBase64`](../ValidatedDTO/Rules/IsBase64.php), [`IsCSSColor`](../ValidatedDTO/Rules/IsCSSColor.php) |
-| **Chuỗi** | [`IsAlpha`](../ValidatedDTO/Rules/IsAlpha.php), [`IsAlphaDash`](../ValidatedDTO/Rules/IsAlphaDash.php), [`IsAlphaNum`](../ValidatedDTO/Rules/IsAlphaNum.php), [`IsAlphaSpaces`](../ValidatedDTO/Rules/IsAlphaSpaces.php), [`IsLowercase`](../ValidatedDTO/Rules/IsLowercase.php), [`IsUppercase`](../ValidatedDTO/Rules/IsUppercase.php), [`IsStartsWith`](../ValidatedDTO/Rules/IsStartsWith.php) |
-| **So sánh** | [`Min`](../ValidatedDTO/Rules/Min.php), [`Max`](../ValidatedDTO/Rules/Max.php), [`Equals`](../ValidatedDTO/Rules/Equals.php), [`IsGreaterThan`](../ValidatedDTO/Rules/IsGreaterThan.php), [`IsGreaterThanOrEqual`](../ValidatedDTO/Rules/IsGreaterThanOrEqual.php), [`IsPositive`](../ValidatedDTO/Rules/IsPositive.php) |
+| **Required / optional** | [`IsRequired`](../ValidatedDTO/Rules/IsRequired.php), [`IsOptional`](../ValidatedDTO/Rules/IsOptional.php), [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php), [`IsNotEmpty`](../ValidatedDTO/Rules/IsNotEmpty.php) |
+| **Data type** | [`IsString`](../ValidatedDTO/Rules/IsString.php), [`IsInteger`](../ValidatedDTO/Rules/IsInteger.php), [`IsFloat`](../ValidatedDTO/Rules/IsFloat.php), [`IsBoolean`](../ValidatedDTO/Rules/IsBoolean.php), [`IsNumeric`](../ValidatedDTO/Rules/IsNumeric.php), [`IsList`](../ValidatedDTO/Rules/IsList.php), [`IsMap`](../ValidatedDTO/Rules/IsMap.php) |
+| **Format** | [`IsEmail`](../ValidatedDTO/Rules/IsEmail.php), [`IsDate`](../ValidatedDTO/Rules/IsDate.php), [`IsDateString`](../ValidatedDTO/Rules/IsDateString.php), [`IsRegex`](../ValidatedDTO/Rules/IsRegex.php), [`IsNotRegex`](../ValidatedDTO/Rules/IsNotRegex.php), [`IsUrl`](../ValidatedDTO/Rules/IsUrl.php), [`IsUUID`](../ValidatedDTO/Rules/IsUUID.php), [`IsPhone`](../ValidatedDTO/Rules/IsPhone.php), [`IsJson`](../ValidatedDTO/Rules/IsJson.php), [`IsIP`](../ValidatedDTO/Rules/IsIP.php), [`IsIPv4`](../ValidatedDTO/Rules/IsIPv4.php), [`IsIPv6`](../ValidatedDTO/Rules/IsIPv6.php), [`IsMacAddress`](../ValidatedDTO/Rules/IsMacAddress.php), [`IsLatitude`](../ValidatedDTO/Rules/IsLatitude.php), [`IsLongitude`](../ValidatedDTO/Rules/IsLongitude.php), [`IsLatLong`](../ValidatedDTO/Rules/IsLatLong.php), [`IsHexadecimal`](../ValidatedDTO/Rules/IsHexadecimal.php), [`IsBase64`](../ValidatedDTO/Rules/IsBase64.php), [`IsCSSColor`](../ValidatedDTO/Rules/IsCSSColor.php) |
+| **String** | [`IsAlpha`](../ValidatedDTO/Rules/IsAlpha.php), [`IsAlphaDash`](../ValidatedDTO/Rules/IsAlphaDash.php), [`IsAlphaNum`](../ValidatedDTO/Rules/IsAlphaNum.php), [`IsAlphaSpaces`](../ValidatedDTO/Rules/IsAlphaSpaces.php), [`IsLowercase`](../ValidatedDTO/Rules/IsLowercase.php), [`IsUppercase`](../ValidatedDTO/Rules/IsUppercase.php), [`IsStartsWith`](../ValidatedDTO/Rules/IsStartsWith.php) |
+| **Compare** | [`Min`](../ValidatedDTO/Rules/Min.php), [`Max`](../ValidatedDTO/Rules/Max.php), [`Equals`](../ValidatedDTO/Rules/Equals.php), [`IsGreaterThan`](../ValidatedDTO/Rules/IsGreaterThan.php), [`IsGreaterThanOrEqual`](../ValidatedDTO/Rules/IsGreaterThanOrEqual.php), [`IsPositive`](../ValidatedDTO/Rules/IsPositive.php) |
 | **Enum** | [`IsEnum`](../ValidatedDTO/Rules/IsEnum.php) |
 | **Database** | [`IsUnique`](../ValidatedDTO/Rules/IsUnique.php), [`Exists`](../ValidatedDTO/Rules/Exists.php) |
 | **File** | [`IsFile`](../ValidatedDTO/Rules/IsFile.php), [`IsImage`](../ValidatedDTO/Rules/IsImage.php), [`IsSize`](../ValidatedDTO/Rules/IsSize.php), [`IsMimeType`](../ValidatedDTO/Rules/IsMimeType.php), [`IsExtension`](../ValidatedDTO/Rules/IsExtension.php), [`IsUploadedFile`](../ValidatedDTO/Rules/IsUploadedFile.php) |
-| **Đặc biệt** | [`IsAccepted`](../ValidatedDTO/Rules/IsAccepted.php), [`IsPassword`](../ValidatedDTO/Rules/IsPassword.php), [`IsCustom`](../ValidatedDTO/Rules/IsCustom.php), [`IsDistinct`](../ValidatedDTO/Rules/IsDistinct.php), [`Bail`](../ValidatedDTO/Rules/Bail.php), [`Transform`](../ValidatedDTO/Rules/Transform.php) |
+| **Special** | [`IsAccepted`](../ValidatedDTO/Rules/IsAccepted.php), [`IsPassword`](../ValidatedDTO/Rules/IsPassword.php), [`IsCustom`](../ValidatedDTO/Rules/IsCustom.php), [`IsDistinct`](../ValidatedDTO/Rules/IsDistinct.php), [`Bail`](../ValidatedDTO/Rules/Bail.php), [`Transform`](../ValidatedDTO/Rules/Transform.php) |

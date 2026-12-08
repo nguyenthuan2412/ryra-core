@@ -1,21 +1,21 @@
-# Đa ngôn ngữ (Translation)
+# Multilingual (Translation)
 
-## 1. Cấu hình
+## 1. Configuration
 
 File [config/translation.php](../../config/translation.php):
 
 ```php
-'locale' => env('APP_LOCALE', 'vi'),          // ngôn ngữ mặc định
-'fallback' => env('APP_FALLBACK_LOCALE', 'en'), // dùng khi không tìm thấy bản dịch
-'available_locales' => ['vi', 'en'],          // các ngôn ngữ cho phép
-'paths' => [base_path('lang')],               // thư mục chứa file dịch
+'locale' => env('APP_LOCALE', 'vi'),          // default language
+'fallback' => env('APP_FALLBACK_LOCALE', 'en'), // Used when no translation is found
+'available_locales' => ['vi', 'en'],          // languages allow
+'paths' => [base_path('lang')],               // folder containing translation files
 ```
 
-Muốn hỗ trợ thêm ngôn ngữ, thêm mã ngôn ngữ vào `available_locales`.
+If you want to support more languages, add the language code to `available_locales`.
 
-## 2. File dịch
+## 2. Translation file
 
-Cấu trúc: `lang/{locale}/{nhóm}.php`. Mỗi file trả về một mảng.
+Structure: `lang/{locale}/{group}.php`. Each file returns an array.
 
 ```
 lang/
@@ -30,67 +30,67 @@ lang/
 ```php
 // lang/vi/messages.php
 return [
-    'welcome' => 'Xin chào, :name!',
+    'welcome' => 'Hello, :name!',
     'cart' => [
-        'empty' => 'Giỏ hàng trống',
+        'empty' => 'Cart is empty',
     ],
-    'items' => '{0} Không có sản phẩm|{1} Một sản phẩm|[2,*] :count sản phẩm',
+    'items' => '{0} No products|{1} One product|[2,*] :count products',
 ];
 ```
 
-## 3. Dịch
+## 3. Translate
 
 ```php
-t('messages.welcome', ['name' => 'An']);   // "Xin chào, An!"
-t('messages.cart.empty');                   // dấu chấm để đi sâu vào mảng
-t('messages.welcome', ['name' => 'An'], 'en'); // ép dùng ngôn ngữ khác
-t('messages.not_exist');                    // không tìm thấy: trả về chính key "messages.not_exist"
+t('messages.welcome', ['name' => 'An']);   // "Hello, An!"
+t('messages.cart.empty');                   // dot to go deeper into the array
+t('messages.welcome', ['name' => 'An'], 'en'); // forced to use another language
+t('messages.not_exist');                    // not found: return key "messages.not_exist"
 ```
 
-Phần đầu của key (trước dấu chấm đầu tiên) là **tên file**, phần còn lại là đường dẫn trong mảng.
+The first part of the key (before the first dot) is the **filename**, the rest is the path in the array.
 
-### Thay tham số
+### Replace parameters
 
-Hỗ trợ cả `:name` và `{name}`:
+Supports both `:name` and `{name}`:
 
-| Trong file dịch | Kết quả với `['name' => 'an']` |
+| In the translation file | Results with `['name' => 'an']` |
 |-----------------|--------------------------------|
 | `:name` | `an` |
-| `:Name` | `An` (viết hoa chữ đầu) |
-| `:NAME` | `AN` (viết hoa toàn bộ) |
+| `:Name` | `An` (first letter capitalized) |
+| `:NAME` | `AN` (all caps) |
 | `{name}` | `an` |
 
-### Số nhiều
+### Plural
 
-Khi truyền `count` và bản dịch có ký tự `|`, framework tự chọn dạng phù hợp:
+When transmitting `count` and the translation has the character `|`, the framework automatically chooses the appropriate form:
 
 ```php
-t('messages.items', ['count' => 0]);   // "Không có sản phẩm"
-t('messages.items', ['count' => 1]);   // "Một sản phẩm"
-t('messages.items', ['count' => 5]);   // "5 sản phẩm"
-t('messages.items', ['count' => $cart->items]); // truyền mảng/Countable thì tự đếm
+t('messages.items', ['count' => 0]);   // "There are no products"
+t('messages.items', ['count' => 1]);   // "One product"
+t('messages.items', ['count' => 5]);   // "5 products"
+t('messages.items', ['count' => $cart->items]); // Passing array/Countable automatically counts
 ```
 
-### Trong Twig
+### In Twig
 
 ```twig
 {{ t('messages.welcome', {name: user.name}) }}
 {{ 'messages.cart.empty'|t }}
 ```
 
-## 4. Đổi ngôn ngữ cho request hiện tại
+## 4. Change the language for the current request
 
 ```php
 use Ryra\Core\App;
 
-App::setLocale('en');     // ném lỗi nếu 'en' không có trong available_locales
+App::setLocale('en');     // throws error if 'en' is not in available_locales
 App::getLocale();         // 'en'
 
 translator()->getAvailableLocales();
 translator()->isValidLocale('ja');   // false
 ```
 
-Ngôn ngữ được lưu **riêng cho từng request (coroutine)**, nên đổi ngôn ngữ ở request này không ảnh hưởng request khác. Cách thường dùng là viết một middleware đọc header `Accept-Language` rồi gọi `App::setLocale()`:
+The language is saved **separately for each request (coroutine)**, so changing the language in one request does not affect other requests. The usual way is to write a middleware that reads the `Accept-Language` header and then calls `App::setLocale()`:
 
 ```php
 public function handle(Request $request, Closure $next): Response

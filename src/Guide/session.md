@@ -1,49 +1,49 @@
 # Session
 
-Session lưu dữ liệu riêng của từng người dùng giữa các request, ví dụ thông tin đăng nhập trên web, giỏ hàng hay thông báo flash. API dùng token (JWT) thường không cần session.
+Sessions store individual user data between requests, such as web login information, shopping carts, or flash notifications. APIs that use tokens (JWT) usually do not require sessions.
 
-## 1. Bật session
+## 1. Turn on sessions
 
-Session **không** được bật mặc định. Bạn cần thêm middleware `StartSession` cho các route muốn dùng session:
+Sessions are **not** enabled by default. You need to add middleware `StartSession` for routes that want to use sessions:
 
 ```php
 use Ryra\Core\Session\Middleware\StartSession;
 
-// Cho cả module: modules/web/web.module.php
+// For all modules: modules/web/web.module.php
 'middlewares' => [
     StartSession::class,
 ],
 
-// Hoặc cho một controller
+// Or for a controller
 #[Group(prefix: 'account', middlewares: [StartSession::class])]
 class AccountController { /* ... */ }
 ```
 
-Middleware này đọc session từ cookie khi request tới, rồi tự lưu lại khi request kết thúc.
+This middleware reads the session from the cookie when the request comes in, then saves it automatically when the request ends.
 
-Nếu cần đưa lỗi validate vào view Twig dưới biến `errors`, thêm middleware `Ryra\Core\Twig\Middleware\ShareErrorsFromSession` **sau** `StartSession`.
+If you need to inject validation errors into the Twig view under the variable `errors`, add middleware `Ryra\Core\Twig\Middleware\ShareErrorsFromSession` **after** `StartSession`.
 
-## 2. Cấu hình
+## 2. Configuration
 
 File [config/session.php](../../config/session.php):
 
 ```dotenv
 SESSION_DRIVER=file          # file | database | null
-SESSION_LIFETIME=120         # số phút
+SESSION_LIFETIME=120         # number of minutes
 SESSION_COOKIE=ryra_session
-SESSION_SECURE_COOKIE=true   # bật khi chạy HTTPS
+SESSION_SECURE_COOKIE=true   # enabled when running HTTPS
 SESSION_SAME_SITE=lax
 ```
 
-| Driver | Lưu ở đâu |
+| Driver | Where to save |
 |--------|-----------|
 | `file` | `storage/vietiso/sessions/` |
-| `database` | Bảng `sessions` (đổi bằng `SESSION_TABLE`) |
-| `null` | Không lưu (dùng khi test) |
+| `database` | Table `sessions` (changed to `SESSION_TABLE`) |
+| `null` | Do not save (used when testing) |
 
-Khi chạy nhiều server phía sau load balancer, hãy dùng `database`.
+When running multiple servers behind a load balancer, use `database`.
 
-Driver `database` **không** tự tạo bảng. Bạn cần tạo trước:
+Driver `database` **does not** create the table itself. You need to create first:
 
 ```sql
 CREATE TABLE sessions (
@@ -57,25 +57,25 @@ CREATE TABLE sessions (
 );
 ```
 
-## 3. Sử dụng
+## 3. Use
 
 ```php
 use Ryra\Core\Session\Facade\Session;
 
 Session::put('cart', ['book-1' => 2]);
-Session::get('cart', []);              // kèm giá trị mặc định
+Session::get('cart', []);              // with default value
 Session::has('cart');
-Session::pull('cart');                 // lấy ra rồi xoá
+Session::pull('cart');                 // take it out and delete it
 Session::forget('cart');
-Session::push('viewed', $bookId);      // thêm vào mảng
+Session::push('viewed', $bookId);      // add to array
 Session::increment('visits');
-Session::flush();                      // xoá toàn bộ
+Session::flush();                      // delete all
 
-Session::regenerateToken();            // đổi CSRF token, nên gọi sau khi đăng nhập
+Session::regenerateToken();            // exchange CSRF token, should be called after logging in
 Session::id();
 ```
 
-Hoặc lấy từ request:
+Or get it from request:
 
 ```php
 public function index(Request $request): Response
@@ -86,18 +86,18 @@ public function index(Request $request): Response
 }
 ```
 
-## 4. Flash: dữ liệu chỉ dùng cho request kế tiếp
+## 4. Flash: data is only used for the next request
 
 ```php
-// Thường dùng khi redirect
+// Often used when redirecting
 return Response::redirect()->back()
-    ->with('success', 'Đã lưu thành công');
+    ->with('success', 'Saved successfully');
 
-// Trong request kế tiếp
+// In the next request
 Session::get('success');
 ```
 
-Lấy lại dữ liệu người dùng đã nhập sau khi validate lỗi:
+Retrieve entered user data after error validation:
 
 ```php
 return Response::redirect()->back()->withErrors($errors)->withInput();
@@ -107,9 +107,9 @@ $request->session()->getOldInput('email');
 $request->session()->getErrors();
 ```
 
-Trong Twig, dùng hàm `old('email')` để điền lại giá trị vào form.
+In Twig, use the `old('email')` function to fill in the form again.
 
-## 5. Ghi nhớ
+## 5. Remember
 
-- Phải có `StartSession` thì `Session::...` và `Response::redirect()->back()` mới hoạt động.
-- Mỗi request có một đối tượng session riêng, nên dữ liệu không bị lẫn giữa các người dùng.
+- `StartSession` must be present for `Session::...` and `Response::redirect()->back()` to work.
+- Each request has its own session object, so data is not mixed between users.

@@ -1,6 +1,6 @@
-# Tạo Model
+# Create Model
 
-## Cấu trúc cơ bản
+## Basic structure
 ```php
 <?php
 
@@ -29,21 +29,21 @@ class Customer extends Model
 }
 ```
 
-## Quan hệ (Relationships)
+## Relationships
 ```php
-// BelongsTo (thuộc về)
+// BelongsTo (belongs to)
 public function user(): BelongsTo
 {
     return $this->belongsTo(User::class, 'user_id');
 }
 
-// HasMany (có nhiều)
+// HasMany (has many)
 public function bookings(): HasMany
 {
     return $this->hasMany(Booking::class, 'customer_id');
 }
 
-// HasOne (có một)
+// HasOne (has one)
 public function profile(): HasOne
 {
     return $this->hasOne(Profile::class, 'customer_id');
@@ -55,14 +55,14 @@ public function profile(): HasOne
 use Ryra\Core\Database\Model\Attributes\Mutator;
 use Ryra\Core\Database\Model\Attributes\Accessor;
 
-// Mutator (biến đổi giá trị trước khi lưu)
+// Mutator (transform value before saving)
 #[Mutator]
 protected function hashPassword(string $value): string
 {
     return Hash::make($value);
 }
 
-// Accessor (biến đổi giá trị sau khi đọc ra)
+// Accessor (transforms value after reading it out)
 #[Accessor]
 protected function fullName(): string
 {
@@ -70,7 +70,7 @@ protected function fullName(): string
 }
 ```
 
-## Xoá mềm (Soft Deletes)
+## Soft Delete
 ```php
 use Ryra\Core\Database\Model\Traits\SoftDeletes;
 
@@ -81,8 +81,8 @@ class Customer extends Model
 }
 ```
 
-## Ghi nhớ
-- Kế thừa `Ryra\Core\Database\Model\Model`
-- ID dạng Snowflake không tự tăng, nên đặt `$incrementing = false`
-- Hỗ trợ các attribute `#[Mutator]`, `#[Event]`, `#[Accessor]`
-- Xoá mềm bằng trait `SoftDeletes`
+## Remember
+- Inherit `Ryra\Core\Database\Model\Model`
+- Snowflake ID does not increase automatically, so set `$incrementing = false`
+- Supports attributes `#[Mutator]`, `#[Event]`, `#[Accessor]`
+- Soft delete with trait `SoftDeletes`

@@ -1,15 +1,15 @@
-# Lưu trữ file (Filesystem)
+# File storage (Filesystem)
 
-Filesystem dùng [Flysystem](https://flysystem.thephpleague.com/) bên dưới. Nhờ vậy cùng một đoạn code có thể lưu file trên máy chủ (local) hoặc trên S3 / MinIO.
+Filesystem uses [Flysystem](https://flysystem.thephpleague.com/) below. Thanks to that, the same code can save files on the server (local) or on S3 / MinIO.
 
-## 1. Cấu hình
+## 1. Configuration
 
-File [config/filesystems.php](../../config/filesystems.php). Mỗi **disk** là một nơi lưu trữ:
+File [config/filesystems.php](../../config/filesystems.php). Each **disk** is a storage location:
 
-| Disk | Driver | Lưu ở đâu |
+| Disk | Driver | Where to save |
 |------|--------|-----------|
-| `local` (mặc định) | `local` | `storage/public/`, truy cập qua URL `APP_URL/public/...` |
-| `s3` | `s3` | Bucket S3 / MinIO theo các biến `AWS_*` |
+| `local` (default) | `local` | `storage/public/`, accessible via URL `APP_URL/public/...` |
+| `s3` | `s3` | Bucket S3 / MinIO according to variables `AWS_*` |
 
 ```dotenv
 AWS_ACCESS_KEY_ID=
@@ -17,44 +17,44 @@ AWS_SECRET_ACCESS_KEY=
 AWS_DEFAULT_REGION=ap-southeast-1
 AWS_BUCKET=my-bucket
 AWS_URL=https://my-bucket.s3.amazonaws.com
-AWS_ENDPOINT=                      # điền khi dùng MinIO, ví dụ http://minio:9000
-AWS_USE_PATH_STYLE_ENDPOINT=false  # true khi dùng MinIO
+AWS_ENDPOINT=                      # Fill in when using MinIO, for example http://minio:9000
+AWS_USE_PATH_STYLE_ENDPOINT=false  # true when using MinIO
 ```
 
-Muốn thêm disk, thêm một mục vào mảng `disks` với `driver` là `local` hoặc `s3`.
+To add a disk, add an entry to the array `disks` with `driver` as `local` or `s3`.
 
-## 2. Đọc / ghi file
+## 2. Read/write files
 
 ```php
 use Ryra\Core\Filesystem\Facade\Filesystem;
 
-// Disk mặc định
-Filesystem::write('reports/2026.txt', 'nội dung');
+// Default disk
+Filesystem::write('reports/2026.txt', 'content');
 Filesystem::read('reports/2026.txt');
 Filesystem::fileExists('reports/2026.txt');
 Filesystem::delete('reports/2026.txt');
 
-// Disk cụ thể
+// Specific disk
 $s3 = Filesystem::disk('s3');
 $s3->write('avatars/1.jpg', $binary);
 ```
 
-Danh sách hàm:
+Function list:
 
-| Hàm | Mô tả |
+| Function | Description |
 |-----|-------|
-| `write($path, $contents)` | Ghi nội dung (tạo mới hoặc ghi đè) |
-| `writeStream($path, $resource)` | Ghi từ stream, dùng cho file lớn |
-| `read($path)` | Đọc toàn bộ nội dung |
-| `readStream($path)` | Đọc dạng stream |
-| `fileExists($path)` / `directoryExists($path)` / `has($path)` | Kiểm tra tồn tại |
-| `delete($path)` / `deleteDirectory($path)` | Xoá |
-| `createDirectory($path)` | Tạo thư mục |
-| `move($from, $to)` / `copy($from, $to)` | Di chuyển / sao chép |
-| `fileSize($path)` / `mimeType($path)` / `lastModified($path)` | Thông tin file |
-| `publicUrl($path)` | URL công khai của file |
-| `temporaryUrl($path, $expiresAt)` | URL tạm thời có hạn (chỉ S3) |
-| `path($path)` | Đường dẫn tuyệt đối trên đĩa (chỉ disk `local`) |
+| `write($path, $contents)` | Write content (create new or overwrite) |
+| `writeStream($path, $resource)` | Record from stream, used for large files |
+| `read($path)` | Read full content |
+| `readStream($path)` | Read as stream |
+| `fileExists($path)` / `directoryExists($path)` / `has($path)` | Check existence |
+| `delete($path)` / `deleteDirectory($path)` | Delete |
+| `createDirectory($path)` | Create folder |
+| `move($from, $to)` / `copy($from, $to)` | Move/copy |
+| `fileSize($path)` / `mimeType($path)` / `lastModified($path)` | File information |
+| `publicUrl($path)` | The file's public URL |
+| `temporaryUrl($path, $expiresAt)` | Limited temporary URL (S3 only) |
+| `path($path)` | Absolute path on disk (disk `local` only) |
 
 ```php
 $url = Filesystem::publicUrl('avatars/1.jpg');
@@ -63,7 +63,7 @@ $url = Filesystem::publicUrl('avatars/1.jpg');
 $url = Filesystem::disk('s3')->temporaryUrl('invoices/1.pdf', now()->addMinutes(15));
 ```
 
-## 3. Lưu file người dùng upload
+## 3. Save user uploaded files
 
 ```php
 use Ryra\Core\Http\Request;
@@ -73,11 +73,11 @@ public function upload(Request $request): JsonResponse
 {
     $file = $request->file('avatar');   // ?UploadedFile
 
-    // Cách 1: chuyển vào storage/public/avatars, tên file ngẫu nhiên
+    // Method 1: move to storage/public/avatars, random file name
     $path = $file->move('avatars');                  // '/avatars/66f1c2a3b4d5e.jpg'
-    $path = $file->move('avatars', 'user-1.jpg');    // tự đặt tên file
+    $path = $file->move('avatars', 'user-1.jpg');    // name the file yourself
 
-    // Cách 2: đẩy lên S3
+    // Method 2: push to S3
     Filesystem::disk('s3')->writeStream(
         'avatars/' . uniqid() . '.' . $file->getClientOriginalExtension(),
         fopen($file->getPathname(), 'r'),
@@ -87,9 +87,9 @@ public function upload(Request $request): JsonResponse
 }
 ```
 
-Nên kiểm tra file trong DTO bằng các rule `IsFile`, `IsImage`, `IsMimeType`, `IsExtension`, `IsSize` (xem [dto.md](dto.md)), thay vì tự kiểm tra trong controller.
+You should check the file in the DTO with the rules `IsFile`, `IsImage`, `IsMimeType`, `IsExtension`, `IsSize` (see [dto.md](dto.md)), instead of checking it yourself in the controller.
 
-## 4. Ghi nhớ
+## 4. Remember
 
-- Đường dẫn trong các hàm đều tính **từ thư mục gốc của disk**, không phải từ thư mục gốc dự án.
-- File trong `storage/public/` được Swoole phục vụ trực tiếp ở URL `/public/...`. Đừng lưu file nhạy cảm vào đây.
+- Paths in functions are calculated **from the root directory of the disk**, not from the project root directory.
+- Files in `storage/public/` are served directly by Swoole at the URL `/public/...`. Do not save sensitive files here.

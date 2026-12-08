@@ -1,39 +1,39 @@
 # Cache & Redis
 
-## 1. Cấu hình Cache
+## 1. Cache configuration
 
-File [config/cache.php](../../config/cache.php). Chọn driver bằng biến `CACHE_STORE`:
+File [config/cache.php](../../config/cache.php). Select driver using variable `CACHE_STORE`:
 
-| Driver | Lưu ở đâu | Ghi chú |
+| Driver | Where to save | Notes |
 |--------|-----------|---------|
-| `database` (mặc định) | Bảng `cache` trong DB | Bảng **tự được tạo** ở lần dùng đầu tiên (MySQL / PostgreSQL / SQLite) |
-| `file` | `storage/cache/data/` | Phù hợp khi chạy một server |
-| `redis` | Redis, connection `cache` trong `config/database.php` | Nhanh nhất, dùng được khi chạy nhiều server |
+| `database` (default) | Table `cache` in DB | The table is **self-created** on first use (MySQL / PostgreSQL / SQLite) |
+| `file` | `storage/cache/data/` | Suitable when running a server |
+| `redis` | Redis, connection `cache` in `config/database.php` | Fastest, can be used when running multiple servers |
 
 ```dotenv
 CACHE_STORE=redis
 CACHE_PREFIX=myapp-
 ```
 
-Mọi key đều được gắn thêm tiền tố `CACHE_PREFIX` để tránh trùng giữa các ứng dụng.
+All keys are prefixed with `CACHE_PREFIX` to avoid duplication between applications.
 
-## 2. Sử dụng
+## 2. Use
 
 ```php
 use Ryra\Core\Cache\Facade\Cache;
 
-Cache::set('stats', $data);                 // lưu vĩnh viễn
-Cache::set('stats', $data, 3600);           // lưu 3600 giây
-Cache::set('stats', $data, new \DateInterval('PT10M')); // lưu 10 phút
+Cache::set('stats', $data);                 // Save forever
+Cache::set('stats', $data, 3600);           // save 3600 seconds
+Cache::set('stats', $data, new \DateInterval('PT10M')); // save 10 minutes
 
-Cache::get('stats');                        // null nếu không có
-Cache::get('stats', []);                    // giá trị mặc định
+Cache::get('stats');                        // null if not present
+Cache::get('stats', []);                    // default value
 Cache::has('stats');
 Cache::delete('stats');
-Cache::clear();                             // xoá toàn bộ cache
+Cache::clear();                             // clear all caches
 ```
 
-### `remember`: có thì lấy, chưa có thì tính rồi lưu
+### `remember`: If you have it, take it. If you don't have it, calculate it and save it
 
 ```php
 $books = Cache::remember('books.top', 600, function () {
@@ -41,7 +41,7 @@ $books = Cache::remember('books.top', 600, function () {
 });
 ```
 
-### Nhiều key cùng lúc
+### Multiple keys at the same time
 
 ```php
 Cache::setMultiple(['a' => 1, 'b' => 2], 60);
@@ -49,54 +49,54 @@ Cache::getMultiple(['a', 'b'], null);       // ['a' => 1, 'b' => 2]
 Cache::deleteMultiple(['a', 'b']);
 ```
 
-### Dùng driver khác driver mặc định
+### Use a different driver than the default driver
 
 ```php
 Cache::driver('file')->set('key', 'value', 60);
 ```
 
-Giá trị được serialize trước khi lưu, nên có thể lưu mảng và object. Với object, class phải serialize được: không chứa closure hay resource.
+Values are serialized before saving, so arrays and objects can be saved. With objects, the class must be serializable: not contain closures or resources.
 
 ---
 
 ## 3. Redis
 
-Cấu hình trong [config/database.php](../../config/database.php), mục `redis`. Có sẵn 4 connection: `default`, `cache`, `session`, `queue`. Mỗi connection dùng một DB index riêng.
+Configuration in [config/database.php](../../config/database.php), section `redis`. There are 4 connections available: `default`, `cache`, `session`, `queue`. Each connection uses a separate DB index.
 
 ```dotenv
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=
-REDIS_CLIENT=phpredis      # hoặc predis
+REDIS_CLIENT=phpredis      # or predis
 ```
 
-Cần cài extension `redis` (khi dùng `phpredis`) hoặc chạy `composer require predis/predis` (khi dùng `predis`).
+Need to install extension `redis` (when using `phpredis`) or run `composer require predis/predis` (when using `predis`).
 
 ```php
 use Ryra\Core\Redis\Facade\Redis;
 
 Redis::set('key', 'value');
-Redis::setex('otp:0912345678', 300, '123456');   // hết hạn sau 300 giây
+Redis::setex('otp:0912345678', 300, '123456');   // expires after 300 seconds
 Redis::get('key');
 Redis::incr('counter');
 Redis::del('key');
 
-// Dùng connection khác connection mặc định
+// Use a connection other than the default connection
 Redis::connection('cache')->get('key');
 ```
 
-Facade `Redis` hỗ trợ hầu hết lệnh của Redis (string, hash, list, set, sorted set, ...). Tên hàm trùng với tên lệnh.
+Facade `Redis` supports most Redis commands (string, hash, list, set, sorted set, ...). The function name is the same as the command name.
 
 ### Connection pool
 
-Connection Redis được lấy từ **pool**. Mỗi request (coroutine) mượn một connection và **tự trả lại** khi request kết thúc, bạn không cần tự đóng. Kích thước pool chỉnh bằng `REDIS_POOL_MIN` và `REDIS_POOL_MAX`.
+Connection Redis is taken from **pool**. Each request (coroutine) borrows a connection and **returns it** when the request ends, you don't need to close it yourself. The pool size is set to `REDIS_POOL_MIN` and `REDIS_POOL_MAX`.
 
 ### Pub/Sub
 
-Lệnh `subscribe` chặn connection, nên phải dùng connection riêng:
+The command `subscribe` blocks the connection, so a separate connection must be used:
 
 ```php
 Redis::subscriber()->subscribe(['channel'], function (string $channel, string $message) {
-    // xử lý message
+    // message processing
 });
 ```

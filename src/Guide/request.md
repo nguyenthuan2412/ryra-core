@@ -1,26 +1,26 @@
-# Request: cách dùng trong Controller
+# Request: how to use in Controller
 
-## Tổng quan
+## Overview
 
-[`Request`](../Http/Request.php) là class chính để lấy dữ liệu từ HTTP request trong Ryra. Nó bọc request gốc của Swoole và cung cấp các hàm tiện lợi để đọc:
+[`Request`](../Http/Request.php) is the main class to retrieve data from HTTP requests in Ryra. It wraps Swoole's original request and provides convenient functions to read:
 
-- **Tham số query** (`?key=value`)
-- **Dữ liệu body** (JSON, form-data, x-www-form-urlencoded)
+- **Query parameters** (`?key=value`)
+- **Body data** (JSON, form-data, x-www-form-urlencoded)
 - **Headers**
 - **Cookies**
 - **File upload**
-- **Biến server**
+- **Server variable**
 - **Session**
 
-Chỉ cần khai báo tham số kiểu `Request` trong method của controller, framework sẽ tự inject.
+Just declare a parameter of type `Request` in the controller method, the framework will automatically inject it.
 
 ---
 
-## 1. Inject Request vào Controller
+## 1. Inject Request into Controller
 
-### 1.1. Cách cơ bản
+### 1.1. Basic way
 
-Khai báo [`Request`](../Http/Request.php) làm tham số của method, framework tự truyền vào:
+Declare [`Request`](../Http/Request.php) as a parameter of the method, the framework passes it in itself:
 
 ```php
 use Ryra\Core\Http\Request;
@@ -36,7 +36,7 @@ class BookController
     #[Get(uri: '/', summary: 'List books')]
     public function index(Request $request): JsonResponse
     {
-        // $request đã sẵn sàng để dùng
+        // $request is ready to use
         $keyword = $request->input('keyword', '');
         $page    = $request->integer('page', 1);
 
@@ -45,9 +45,9 @@ class BookController
 }
 ```
 
-### 1.2. Kết hợp với tham số route
+### 1.2. Combined with route parameter
 
-Request có thể dùng chung với tham số route:
+Request can be used with route parameters:
 
 ```php
 #[Put(uri: '{id:\d+}', summary: 'Update book')]
@@ -58,16 +58,16 @@ public function update(int $id, Request $request): JsonResponse
 }
 ```
 
-### 1.3. Kết hợp với DTO (validate)
+### 1.3. Combined with DTO (validate)
 
-Khi dùng DTO, bạn vẫn có thể inject thêm Request nếu cần đọc dữ liệu không nằm trong DTO:
+When using DTO, you can still inject additional Requests if you need to read data that is not in the DTO:
 
 ```php
 #[Post(uri: '/', summary: 'Create book')]
 public function store(CreateBookDTO $dto, Request $request): JsonResponse
 {
-    // $dto chứa dữ liệu đã validate
-    // $request dùng để lấy thêm dữ liệu phụ
+    // $dto contains validated data
+    // $request is used to retrieve additional data
     $ip = $request->ip();
     // ...
 }
@@ -75,26 +75,26 @@ public function store(CreateBookDTO $dto, Request $request): JsonResponse
 
 ---
 
-## 2. Đọc dữ liệu đầu vào
+## 2. Read input data
 
-### 2.1. `input()`: lấy giá trị bất kỳ (query + body)
+### 2.1. `input()`: take any value (query + body)
 
-Tìm trong body trước, không có thì tìm trong query string:
+Search in body first, if not then search in query string:
 
 ```php
-$name    = $request->input('name');          // 'John' hoặc null
-$name    = $request->input('name', 'Guest'); // 'John' hoặc 'Guest' (mặc định)
-$nested  = $request->input('user.address.city'); // Dùng dấu chấm để lấy dữ liệu lồng nhau
+$name    = $request->input('name');          // 'John' or null
+$name    = $request->input('name', 'Guest'); // 'John' or 'Guest' (default)
+$nested  = $request->input('user.address.city'); // Use dots to get nested data
 ```
 
-### 2.2. `query()`: chỉ đọc từ query string
+### 2.2. `query()`: only read from query string
 
 ```php
 $page = $request->query('page');     // ?page=2 → '2'
 $sort = $request->query('sort', 'asc');
 ```
 
-### 2.3. `all()`: toàn bộ dữ liệu (query + body + file)
+### 2.3. `all()`: entire data (query + body + file)
 
 ```php
 $data = $request->all();
@@ -105,51 +105,51 @@ $data = $request->all();
 // ]
 ```
 
-### 2.4. `has()`: kiểm tra key có tồn tại
+### 2.4. `has()`: check if key exists
 
 ```php
 if ($request->has('email')) {
-    // có email trong request (body, query hoặc file)
+    // have email in request (body, query or file)
 }
 
 if ($request->has(['name', 'email'])) {
-    // có đủ tất cả các key
+    // have all the keys
 }
 ```
 
-### 2.5. `__get()`: đọc như thuộc tính
+### 2.5. `__get()`: read as attribute
 
 ```php
-$name = $request->name; // Tương đương $request->input('name')
+$name = $request->name; // Equivalent to $request->input('name')
 $email = $request->email;
 ```
 
 ---
 
-## 3. Các hàm ép kiểu
+## 3. Type casting functions
 
-### 3.1. `string()`: trả về [`Stringable`](../Support/Str.php)
+### 3.1. `string()`: returns [`Stringable`](../Support/Str.php)
 
 ```php
 $name = $request->string('name', '');
-// $name là đối tượng Stringable, có thể gọi nối tiếp các method
+// $name is a Stringable object, which can call methods in succession
 $slug = $request->string('title')->slug()->lower();
 ```
 
-### 3.2. `integer()`: ép về int
+### 3.2. `integer()`: forced to int
 
 ```php
 $age  = $request->integer('age', 0);     // int
 $page = $request->integer('page', 1);
 ```
 
-### 3.3. `float()`: ép về float
+### 3.3. `float()`: forced to float
 
 ```php
 $price = $request->float('price', 0.0);
 ```
 
-### 3.4. `boolean()`: ép về bool
+### 3.4. `boolean()`: forced to bool
 
 ```php
 $active = $request->boolean('is_active', false);
@@ -157,32 +157,32 @@ $active = $request->boolean('is_active', false);
 // "0", "false", "off", "no", "" → false
 ```
 
-### 3.5. `date()`: đọc ngày tháng
+### 3.5. `date()`: read date
 
 ```php
 use DateTimeInterface;
 
 $startDate = $request->date('start_date');
-// Trả về DateTimeInterface hoặc null
+// Returns DateTimeInterface or null
 
 $customFormat = $request->date('start_date', 'Y-m-d');
-// Đọc theo định dạng cụ thể
+// Read according to specific format
 ```
 
-### 3.6. `enum()`: lấy Backed Enum từ input
+### 3.6. `enum()`: get Backed Enum from input
 
 ```php
 use App\Enums\Status;
 
 $status = $request->enum('status', Status::class);
-// ?Status: trả về enum hoặc null
+// ?Status: returns enum or null
 ```
 
 ---
 
-## 4. Đọc header
+## 4. Read headers
 
-### 4.1. `header()`: lấy giá trị header
+### 4.1. `header()`: get header value
 
 ```php
 $token     = $request->header('Authorization');
@@ -190,7 +190,7 @@ $userAgent = $request->header('User-Agent', 'Unknown');
 $lang      = $request->header('Accept-Language');
 ```
 
-### 4.2. `hasHeader()`: kiểm tra header có tồn tại
+### 4.2. `hasHeader()`: check header exists
 
 ```php
 if ($request->hasHeader('X-Request-Id')) {
@@ -198,41 +198,41 @@ if ($request->hasHeader('X-Request-Id')) {
 }
 ```
 
-### 4.3. `bearerToken()`: lấy Bearer token
+### 4.3. `bearerToken()`: get Bearer token
 
 ```php
 $token = $request->bearerToken();
 // Authorization: Bearer abc123 → 'abc123'
-// Trả về null nếu không có
+// Returns null if not present
 ```
 
-### 4.4. `userAgent()`: lấy nhanh User-Agent
+### 4.4. `userAgent()`: quickly retrieve User-Agent
 
 ```php
-$ua = $request->userAgent(); // Tương đương $request->header('User-Agent')
+$ua = $request->userAgent(); // Equivalent to $request->header('User-Agent')
 ```
 
-### 4.5. `isJson()` / `wantsJson()`: kiểm tra Content-Type / Accept
+### 4.5. `isJson()` / `wantsJson()`: check Content-Type / Accept
 
 ```php
 if ($request->isJson()) {
-    // Content-Type là application/json
+    // Content-Type is application/json
 }
 
 if ($request->wantsJson()) {
-    // Header Accept ưu tiên JSON
+    // Header Accept prioritizes JSON
 }
 ```
 
-### 4.6. `accepts()`: kiểm tra header Accept
+### 4.6. `accepts()`: check Accept header
 
 ```php
 if ($request->accepts('application/json')) {
-    // Client chấp nhận JSON
+    // Client accepts JSON
 }
 
 if ($request->accepts(['application/json', 'text/html'])) {
-    // Client chấp nhận một trong các định dạng
+    // The client accepts one of the formats
 }
 ```
 
@@ -249,7 +249,7 @@ $hasCookie = $request->hasCookie('remember_token');
 
 ## 6. File upload
 
-### 6.1. `file()`: lấy file upload
+### 6.1. `file()`: get uploaded file
 
 ```php
 use Ryra\Core\Http\File\UploadedFile;
@@ -265,11 +265,11 @@ if ($avatar) {
 }
 ```
 
-### 6.2. Kiểm tra có file hay không
+### 6.2. Check if there is a file or not
 
 ```php
 if ($request->has('avatar')) {
-    // Request có file 'avatar'
+    // Request has file 'avatar'
 }
 ```
 
@@ -283,7 +283,7 @@ if ($request->has('avatar')) {
 $method = $request->method(); // 'GET', 'POST', ...
 
 if ($request->isMethod('post')) {
-    // Là request POST
+    // It's a POST request
 }
 
 if ($request->isMethodSafe()) {
@@ -295,18 +295,18 @@ if ($request->isMethodCacheable()) {
 }
 ```
 
-### 7.2. Các hàm về URL
+### 7.2. URL functions
 
 ```php
 $uri     = $request->uri();          // /api/books?page=1 → '/api/books'
 $url     = $request->url();          // https://example.com/api/books
 $fullUrl = $request->fullUrl();      // https://example.com/api/books?page=1
 
-// Tạo URL mới kèm tham số query
+// Create a new URL with query parameters
 $newUrl  = $request->fullUrlWithQuery(['page' => 2]);
 // https://example.com/api/books?page=2
 
-// Kiểm tra URL theo mẫu
+// Check the URL according to the pattern
 if ($request->is('api/books/*')) { ... }
 if ($request->fullUrlIs('*page=*')) { ... }
 ```
@@ -314,7 +314,7 @@ if ($request->fullUrlIs('*page=*')) { ... }
 ### 7.3. Schema (HTTP/HTTPS)
 
 ```php
-$schema = $request->schema(); // 'https' hoặc 'http'
+$schema = $request->schema(); // 'https' or 'http'
 $secure = $request->isSecure();
 ```
 
@@ -327,11 +327,11 @@ $port = $request->port();    // 443, 80, ...
 
 ---
 
-## 8. IP của client
+## 8. Client's IP
 
 ```php
 $ip  = $request->ip();         // '192.168.1.1'
-$ips = $request->ips();        // ['192.168.1.1', ...]: chuỗi IP khi đi qua proxy
+$ips = $request->ips();        // ['192.168.1.1', ...]: IP string when passing through proxy
 $ip  = $request->getClientIp();
 ```
 
@@ -349,25 +349,25 @@ if ($request->hasSession()) {
 
 ---
 
-## 10. Thương lượng nội dung (Content Negotiation)
+## 10. Content Negotiation
 
-### 10.1. Ngôn ngữ
+### 10.1. Language
 
 ```php
 $languages = $request->getLanguages();
-// ['vi', 'en', ...] theo thứ tự ưu tiên trong Accept-Language
+// ['vi', 'en', ...] in order of priority in Accept-Language
 
 $preferred = $request->getPreferredLanguage(['vi', 'en', 'ja']);
-// 'vi': ngôn ngữ khớp nhất trong danh sách hỗ trợ
+// 'vi': best language match in the support list
 ```
 
-### 10.2. Kiểu nội dung
+### 10.2. Content type
 
 ```php
 $types = $request->getAcceptableContentTypes();
 // ['application/json', 'text/html', ...]
 
-$format = $request->getRequestFormat(); // 'html' (mặc định)
+$format = $request->getRequestFormat(); // 'html' (default)
 ```
 
 ---
@@ -389,37 +389,37 @@ if ($request->pjax()) {
 ## 12. ETags & Cache
 
 ```php
-$etags = $request->getETags(); // Lấy từ header If-None-Match
+$etags = $request->getETags(); // Taken from the If-None-Match header
 
 if ($request->isNoCache()) {
-    // Cache-Control: no-cache hoặc Pragma: no-cache
+    // Cache-Control: no-cache or Pragma: no-cache
 }
 ```
 
 ---
 
-## 13. Truy cập request gốc của Swoole
+## 13. Access Swoole's original request
 
-Khi cần dùng trực tiếp đối tượng request của Swoole:
+When you need to use Swoole's request object directly:
 
 ```php
 $swooleRequest = $request->getSwooleRequest();
-$fd = $request->fd; // File descriptor (kết nối TCP)
+$fd = $request->fd; // File descriptor (TCP connection)
 ```
 
 ---
 
-## 14. Route hiện tại
+## 14. Current route
 
 ```php
 $route = $request->route(); // ?Route
-// Hoặc
+// Or
 $route = $request->getRoute();
 ```
 
 ---
 
-## 15. Ví dụ đầy đủ
+## 15. Full example
 
 ```php
 <?php
@@ -453,13 +453,13 @@ class BookController
     #[Get(uri: '/', summary: 'List books')]
     public function index(Request $request): JsonResponse
     {
-        // Đọc tham số query kèm ép kiểu
+        // Read query parameters with casting
         $keyword = $request->string('keyword', '');
         $page    = $request->integer('page', 1);
         $perPage = min(50, $request->integer('per_page', 10));
         $status  = $request->enum('status', BookStatus::class);
 
-        // Kiểm tra client có muốn nhận JSON không
+        // Check if the client wants to receive JSON
         if ($request->wantsJson()) {
             $books = $this->bookService->paginate($keyword, $page, $perPage, $status);
             return Response::json([
@@ -468,14 +468,14 @@ class BookController
             ]);
         }
 
-        // Không phải JSON thì trả lỗi định dạng
+        // If it's not JSON, it returns a format error
         return Response::json(['message' => 'Unsupported format'], 406);
     }
 
     #[Post(uri: '/', summary: 'Create new book')]
     public function store(UpsertBookDTO $dto, Request $request): JsonResponse
     {
-        // DTO đã được tự validate, request dùng để lấy thêm thông tin
+        // DTO has been automatically validated, request is used to get more information
         $createdBy = $request->input('created_by', auth()->id());
 
         $book = $this->bookService->create($dto, $createdBy);
@@ -519,7 +519,7 @@ class BookController
     #[Post(uri: '{book:\d+}/cover', summary: 'Upload cover image')]
     public function uploadCover(Book $book, Request $request): JsonResponse
     {
-        // Xử lý file upload
+        // Handling file uploads
         $file = $request->file('cover');
 
         if (!$file) {
@@ -528,7 +528,7 @@ class BookController
             ], 400);
         }
 
-        // Kiểm tra loại file
+        // Check file type
         $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
         if (!in_array($file->getMimeType(), $allowedMimes)) {
             return Response::json([
@@ -536,8 +536,8 @@ class BookController
             ], 422);
         }
 
-        // Upload và lưu
-        $path = $file->move('books/covers'); // lưu vào storage/public/books/covers, trả về đường dẫn tương đối
+        // Upload and save
+        $path = $file->move('books/covers'); // save to storage/public/books/covers, returns relative path
         $book->cover_url = $path;
         $book->save();
 
@@ -550,14 +550,14 @@ class BookController
     #[Get(uri: 'stats', summary: 'Book statistics')]
     public function stats(Request $request): JsonResponse
     {
-        // Dùng nhiều hàm của Request trong cùng một action
+        // Use multiple Request functions in the same action
         $filters = [
             'from'  => $request->date('from'),
             'to'    => $request->date('to'),
             'genre' => $request->input('genre'),
         ];
 
-        // Lấy thống kê
+        // Get statistics
         $stats = $this->bookService->getStats($filters);
 
         return Response::json([
@@ -572,33 +572,33 @@ class BookController
 
 ---
 
-## 16. Bảng so sánh nhanh
+## 16. Quick comparison table
 
-| Hàm | Nguồn dữ liệu | Kiểu trả về | Ghi chú |
+| Function | Data source | Return type | Notes |
 |--------|-------------|-------------|-------|
-| `input(key, default)` | Body → Query | `mixed` | Tìm trong body trước, không có thì tìm trong query |
-| `query(key)` | Query string | `mixed` | Chỉ `?key=value` |
-| `all()` | Body + Query + Files | `array` | Gộp tất cả |
-| `string(key, default)` | Body → Query | `Stringable` | Đối tượng chuỗi, gọi nối tiếp được |
-| `integer(key, default)` | Body → Query | `int` | Ép về int |
-| `float(key, default)` | Body → Query | `float` | Ép về float |
-| `boolean(key, default)` | Body → Query | `bool` | Ép về bool |
-| `date(key, format?)` | Body → Query | `?DateTimeInterface` | Đọc ngày tháng |
+| `input(key, default)` | Body → Query | `mixed` | Search in body first, if not then search in query |
+| `query(key)` | Query string | `mixed` | Only `?key=value` |
+| `all()` | Body + Query + Files | `array` | Add all |
+| `string(key, default)` | Body → Query | `Stringable` | String object, callable serially |
+| `integer(key, default)` | Body → Query | `int` | Compress to int |
+| `float(key, default)` | Body → Query | `float` | Force to float |
+| `boolean(key, default)` | Body → Query | `bool` | Force to bool |
+| `date(key, format?)` | Body → Query | `?DateTimeInterface` | Read the date |
 | `enum(key, class)` | Body → Query | `?BackedEnum` | Backed Enum |
 | `header(key, default)` | Headers | `mixed` | HTTP headers |
-| `bearerToken()` | Authorization header | `?string` | Phần token sau "Bearer " |
-| `cookie(key, default)` | Cookies | `mixed` | Cookie của request |
+| `bearerToken()` | Authorization header | `?string` | The token part after "Bearer " |
+| `cookie(key, default)` | Cookies | `mixed` | Request cookies |
 | `file(key)` | File upload | `?UploadedFile` | File upload |
-| `has(key)` | Body + Query + Files | `bool` | Kiểm tra tồn tại |
+| `has(key)` | Body + Query + Files | `bool` | Check existence |
 | `method()` | Server | `string` | HTTP method |
 | `uri()` | Server | `string` | URI path |
-| `url()` | Server | `string` | URL đầy đủ (không kèm query) |
-| `fullUrl()` | Server | `string` | URL đầy đủ (kèm query) |
-| `ip()` | Server/Proxy | `string` | IP của client |
-| `schema()` | Server/Proxy | `string` | `https` hoặc `http` |
-| `isSecure()` | Server/Proxy | `bool` | Có dùng SSL/TLS không? |
-| `ajax()` | Headers | `bool` | Có phải XMLHttpRequest không? |
-| `wantsJson()` | Accept header | `bool` | Client muốn nhận JSON? |
-| `isJson()` | Content-Type | `bool` | Body của request là JSON? |
+| `url()` | Server | `string` | Full URL (without query) |
+| `fullUrl()` | Server | `string` | Full URL (with query) |
+| `ip()` | Server/Proxy | `string` | Client IP |
+| `schema()` | Server/Proxy | `string` | `https` or `http` |
+| `isSecure()` | Server/Proxy | `bool` | Do you use SSL/TLS? |
+| `ajax()` | Headers | `bool` | Is it XMLHttpRequest? |
+| `wantsJson()` | Accept header | `bool` | Client wants to receive JSON? |
+| `isJson()` | Content-Type | `bool` | The body of the request is JSON? |
 | `session()` | Session | `?Session` | Session instance |
-| `route()` | Route | `?Route` | Route hiện tại |
+| `route()` | Route | `?Route` | Current Route |

@@ -1,22 +1,22 @@
-# Tạo Controller
+# Create Controller
 
-## Tổng quan
+## Overview
 
-Controller nhận HTTP request và trả về response. Trong Ryra, controller dùng **PHP 8 attributes** để khai báo route, middleware và thông tin mô tả. Nhờ vậy route được khai báo ngay cạnh code xử lý, không cần file route riêng.
+Controller receives HTTP request and returns response. In Ryra, the controller uses **PHP 8 attributes** to declare routes, middleware, and descriptive information. Thanks to that, the route is declared right next to the processing code, no need for a separate route file.
 
-Tạo nhanh controller bằng lệnh:
+Quickly create a controller with the command:
 
 ```bash
 php ryra gen:controller User --module=user
 ```
 
-Lệnh tạo file `modules/user/src/Controllers/UserController.php` (prefix mặc định `api/users`) và tự đăng ký vào `user.module.php`.
+Command to create file `modules/user/src/Controllers/UserController.php` (default prefix `api/users`) and register itself to `user.module.php`.
 
 ---
 
-## 1. `#[Group]`: nhóm route cho cả class
+## 1. `#[Group]`: route group for the entire class
 
-Đặt trên class controller. Khai báo prefix chung và middleware dùng chung cho mọi route trong controller.
+Place on controller class. Declare a common prefix and common middleware for all routes in the controller.
 
 ```php
 use Ryra\Core\Route\Attributes\Group;
@@ -35,22 +35,22 @@ class SomeController
 }
 ```
 
-### Tham số
+### Parameter
 
-| Tham số | Kiểu | Mặc định | Mô tả |
+| Parameters | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `prefix` | `string` | `''` | Tiền tố URL gắn vào trước mọi route trong controller. Dấu `/` ở đầu và cuối được tự cắt bỏ. |
-| `name` | `?string` | `null` | Tên nhóm route (tuỳ chọn), dùng để đặt tên route và sinh URL. |
-| `description` | `?string` | `null` | Mô tả nhóm route, dùng khi sinh tài liệu API. |
-| `deprecated` | `bool` | `false` | Đánh dấu mọi route trong nhóm là đã lỗi thời (deprecated) trong tài liệu API. |
-| `middlewares` | `array` | `[]` | Danh sách middleware áp dụng cho **mọi** route trong controller. |
-| `excludedMiddlewares` | `array` | `[]` | Danh sách middleware **bỏ qua** cho các route trong nhóm (hữu ích khi muốn bỏ một middleware toàn cục). |
+| `prefix` | `string` | `''` | The URL prefix is ​​appended to every route in the controller. `/` markers at the beginning and end were excised automatically. |
+| `name` | `?string` | `null` | Route group name (optional), used to name routes and generate URLs. |
+| `description` | `?string` | `null` | Describes the route group, used when generating API documents. |
+| `deprecated` | `bool` | `false` | Mark every route in the group as deprecated in the API documentation. |
+| `middlewares` | `array` | `[]` | The middleware list applies to **every** route in the controller. |
+| `excludedMiddlewares` | `array` | `[]` | **Ignore** middleware list for routes in the group (useful when wanting to omit a global middleware). |
 
 ---
 
-## 2. Attribute theo HTTP method: khai báo route trên từng method
+## 2. Attribute according to HTTP method: declare route on each method
 
-Các attribute `Get`, `Post`, `Put`, `Delete`, `Patch`, `Head` cùng kế thừa một class cha và có chung bộ tham số.
+The attributes `Get`, `Post`, `Put`, `Delete`, `Patch`, `Head` inherit the same parent class and have the same set of parameters.
 
 ### `#[Get]`
 
@@ -140,23 +140,23 @@ use Ryra\Core\Route\Attributes\Head;
 public function head(int $id): JsonResponse
 ```
 
-### Tham số chung (Get, Post, Put, Delete, Patch, Head)
+### General parameters (Get, Post, Put, Delete, Patch, Head)
 
-| Tham số | Kiểu | Mặc định | Mô tả |
+| Parameters | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `uri` | `string` | *(bắt buộc)* | Đường dẫn tính từ prefix của group. Hỗ trợ tham số dạng `{param}` và `{param:regex}`. Dùng `'/'` hoặc `''` cho chính đường dẫn prefix. |
-| `name` | `?string` | `null` | Tên route, dùng để sinh URL từ tên route. |
-| `summary` | `?string` | `null` | Tóm tắt ngắn về endpoint, hiển thị trong tài liệu API (Swagger/OpenAPI). |
-| `description` | `?string` | `null` | Mô tả chi tiết endpoint, hiển thị trong tài liệu API. |
-| `deprecated` | `bool` | `false` | Đánh dấu endpoint đã lỗi thời trong tài liệu API. |
-| `middlewares` | `array` | `[]` | Middleware áp dụng **chỉ** cho route này. Được gộp với middleware của group. |
-| `excludedMiddlewares` | `array` | `[]` | Middleware bỏ qua cho route này (ghi đè middleware của group hoặc toàn cục). |
+| `uri` | `string` | *(required)* | Path calculated from group prefix. Supports parameters of the form `{param}` and `{param:regex}`. Use `'/'` or `''` for the prefix path itself. |
+| `name` | `?string` | `null` | Route name, used to generate URL from route name. |
+| `summary` | `?string` | `null` | Short summary of the endpoint, shown in the API documentation (Swagger/OpenAPI). |
+| `description` | `?string` | `null` | A detailed description of the endpoint, shown in the API documentation. |
+| `deprecated` | `bool` | `false` | Mark the endpoint as obsolete in the API documentation. |
+| `middlewares` | `array` | `[]` | Middleware applies **only** to this route. Included with the group's middleware. |
+| `excludedMiddlewares` | `array` | `[]` | Middleware ignored for this route (overriding group or global middleware). |
 
 ---
 
-## 3. `#[Route]`: một route nhận nhiều HTTP method
+## 3. `#[Route]`: a route that receives multiple HTTP methods
 
-Khi một endpoint cần nhận **nhiều HTTP method**, dùng `#[Route]` thay cho các attribute riêng lẻ.
+When an endpoint needs to receive **multiple HTTP methods**, use `#[Route]` instead of individual attributes.
 
 ```php
 use Ryra\Core\Route\Attributes\Route;
@@ -174,22 +174,22 @@ use Ryra\Core\Route\Attributes\Route;
 public function options(int $id): JsonResponse
 ```
 
-### Tham số
+### Parameter
 
-| Tham số | Kiểu | Mặc định | Mô tả |
+| Parameters | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `methods` | `string\|array` | *(bắt buộc)* | Một hoặc nhiều HTTP method mà route nhận. Có thể là chuỗi `'GET'` hoặc mảng `['GET', 'POST']`. |
-| `uri` | `string` | *(bắt buộc)* | Đường dẫn tính từ prefix của group, cú pháp giống các attribute khác. |
-| `name` | `?string` | `null` | Tên route. |
-| `summary` | `?string` | `null` | Tóm tắt ngắn cho tài liệu API. |
-| `description` | `?string` | `null` | Mô tả chi tiết cho tài liệu API. |
-| `deprecated` | `bool` | `false` | Đánh dấu endpoint đã lỗi thời. |
-| `middlewares` | `array` | `[]` | Middleware cho route này. |
-| `excludedMiddlewares` | `array` | `[]` | Middleware bỏ qua cho route này. |
+| `methods` | `string\|array` | *(required)* | One or more HTTP methods that the route receives. Can be string `'GET'` or array `['GET', 'POST']`. |
+| `uri` | `string` | *(required)* | The path is calculated from the group prefix, the syntax is the same as other attributes. |
+| `name` | `?string` | `null` | Route name. |
+| `summary` | `?string` | `null` | Short summary for API documentation. |
+| `description` | `?string` | `null` | Detailed description for API documentation. |
+| `deprecated` | `bool` | `false` | Mark endpoint as obsolete. |
+| `middlewares` | `array` | `[]` | Middleware for this route. |
+| `excludedMiddlewares` | `array` | `[]` | Middleware ignores this route. |
 
 ---
 
-## 4. Ví dụ đầy đủ
+## 4. Full example
 
 ```php
 <?php
@@ -268,14 +268,14 @@ class ResourceController
 
 ---
 
-## 5. Ghi nhớ
+## 5. Remember
 
-- Khai báo route bằng **PHP 8 attributes**: `#[Get]`, `#[Post]`, `#[Put]`, `#[Delete]`, `#[Patch]`, `#[Head]`, `#[Route]`
-- Nhóm route bằng `#[Group(prefix: '...', middlewares: [...])]`
-- URI hỗ trợ tham số `{param}` và `{param:regex}` (ví dụ `{id:\d+}`)
+- Declare the route using **PHP 8 attributes**: `#[Get]`, `#[Post]`, `#[Put]`, `#[Delete]`, `#[Patch]`, `#[Head]`, `#[Route]`
+- Group the route using `#[Group(prefix: '...', middlewares: [...])]`
+- URI supports parameters `{param}` and `{param:regex}` (e.g. `{id:\d+}`)
 - Inject service qua constructor
-- Trả JSON bằng `Response::json()`, trả HTML bằng `Response::view()`
-- DTO khai báo trong tham số method được tự validate từ body/query của request
-- Tự nạp model từ tham số route (ví dụ `Customer $customer` với route `{customer}`)
-- Middleware được gộp theo thứ tự: group → method, sau đó lọc bỏ theo `excludedMiddlewares`
-- Các thông tin `summary`, `description`, `deprecated` được tự đọc để sinh tài liệu Swagger/OpenAPI
+- Return JSON with `Response::json()`, return HTML with `Response::view()`
+- DTO declared in the method parameter is automatically validated from the body/query of the request
+- Automatically load model from route parameters (eg `Customer $customer` with route `{customer}`)
+- Middleware is grouped in the following order: group → method, then filtered by `excludedMiddlewares`
+- The information `summary`, `description`, `deprecated` is automatically read to generate Swagger/OpenAPI documents

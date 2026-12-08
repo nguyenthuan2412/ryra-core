@@ -1,24 +1,24 @@
-# Phân trang (Pagination)
+# Pagination
 
-Có hai kiểu phân trang:
+There are two types of paging:
 
-| Kiểu | Hàm | Khi nào dùng |
+| Type | Function | When to use |
 |------|-----|--------------|
-| Theo số trang | `paginate()` | Danh sách cần biết tổng số trang, có nút 1, 2, 3, ... |
-| Theo con trỏ | `cursorPaginate()` | Danh sách rất lớn, cuộn vô hạn, feed. Nhanh hơn vì không cần `COUNT(*)` và không dùng `OFFSET` |
+| By page number | `paginate()` | The list needs to know the total number of pages, with buttons 1, 2, 3, ... |
+| Follow pointer | `cursorPaginate()` | Huge list, infinite scroll, feed. Faster because it doesn't need `COUNT(*)` and doesn't use `OFFSET` |
 
-## 1. Phân trang theo số trang
+## 1. Pagination by page number
 
 ```php
 $books = Book::query()
     ->where('status', 'published')
     ->orderBy('created_at', 'desc')
-    ->paginate(20);          // 20 bản ghi mỗi trang, số trang lấy từ ?page=
+    ->paginate(20);          // 20 records per page, page number from ?page=
 
 return Response::json($books);
 ```
 
-Kết quả JSON:
+JSON result:
 
 ```json
 {
@@ -37,9 +37,9 @@ Kết quả JSON:
 }
 ```
 
-### Nên validate số trang qua DTO
+### You should validate page numbers via DTO
 
-`paginate()` đọc thẳng `?page=` mà **không kiểm tra**. Giá trị như `?page=abc` hay `?page=0` sẽ gây lỗi 500. Vì vậy hãy validate trước rồi truyền số trang vào tường minh:
+`paginate()` reads `?page=` directly without checking**. Values like `?page=abc` or `?page=0` will cause error 500. So please validate first and then pass the page number explicitly:
 
 ```php
 class ListBookDTO extends ValidatedDTO
@@ -59,30 +59,30 @@ public function index(ListBookDTO $dto): JsonResponse
 }
 ```
 
-### Làm việc với đối tượng `Paginator`
+### Work with object `Paginator`
 
 ```php
-$books->getData();         // Collection các bản ghi của trang hiện tại
-$books->getTotal();        // tổng số bản ghi
-$books->getTotalPage();    // tổng số trang
+$books->getData();         // Collection of records for the current page
+$books->getTotal();        // total number of records
+$books->getTotalPage();    // total number of pages
 $books->getCurrentPage();
 $books->getPerPage();
-$books->getFrom();         // vị trí bắt đầu (offset)
+$books->getFrom();         // starting position (offset)
 $books->getTo();
-$books->toArray();         // mảng như JSON ở trên
+$books->toArray();         // array like JSON above
 
-foreach ($books as $book) { /* duyệt trực tiếp */ }
+foreach ($books as $book) { /*Browse directly*/ }
 
-// Gọi hàm của Collection để biến đổi data, các thông tin phân trang vẫn giữ nguyên
+// Call Collection's function to transform data, paging information remains the same
 $books->map(fn ($b) => ['id' => $b->id, 'title' => $b->title]);
 ```
 
-## 2. Phân trang theo con trỏ
+## 2. Pagination by pointer
 
 ```php
 $posts = Post::query()
     ->orderBy('id', 'desc')
-    ->cursorPaginate(20);    // con trỏ đọc từ ?cursor=
+    ->cursorPaginate(20);    // cursor read from ?cursor=
 
 return Response::json($posts);
 ```
@@ -99,14 +99,14 @@ return Response::json($posts);
 }
 ```
 
-Client chỉ cần gọi tiếp `next_page_url` cho tới khi nó bằng `null`.
+The client just needs to continue calling `next_page_url` until it equals `null`.
 
-- Query **phải có `orderBy`** theo một cột có giá trị duy nhất và có index (thường là `id`).
-- Không nhảy được tới "trang 5". Chỉ đi được tới trang kế tiếp hoặc trang trước.
+- Query **must have `orderBy`** according to a column with a unique value and index (usually `id`).
+- Can't jump to "page 5". Can only go to the next or previous page.
 
-## 3. Dùng với Query Builder
+## 3. Use with Query Builder
 
-`paginate()` và `cursorPaginate()` cũng dùng được trên query builder không gắn model:
+`paginate()` and `cursorPaginate()` can also be used on the query builder without a model attached:
 
 ```php
 use Ryra\Core\Database\Facades\DB;

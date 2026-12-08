@@ -1,24 +1,24 @@
-# Tạo Module
+# Create Modules
 
-Cách nhanh nhất để tạo module mới là dùng lệnh có sẵn:
+The fastest way to create a new module is to use the existing command:
 
 ```bash
 php ryra gen:module {ten_module}
 ```
 
-Ví dụ tạo module `user`:
+Example of creating module `user`:
 
 ```bash
 php ryra gen:module user
 ```
 
-Lệnh này tự tạo cấu trúc thư mục, file khai báo module (manifest) và service provider.
+This command automatically creates the directory structure, module declaration file (manifest) and service provider.
 
-Bạn cũng có thể tạo module thủ công theo các bước dưới đây.
+You can also create modules manually following the steps below.
 
 ---
 
-## Bước 1: Tạo cấu trúc thư mục
+## Step 1: Create a folder structure
 ```
 modules/{ten_module}/
 ├── {ten_module}.module.php
@@ -34,8 +34,8 @@ modules/{ten_module}/
 └── views/
 ```
 
-## Bước 2: Tạo file khai báo module
-Tạo file `modules/{ten_module}/{ten_module}.module.php`:
+## Step 2: Create module declaration file
+Create file `modules/{ten_module}/{ten_module}.module.php`:
 
 ```php
 <?php
@@ -43,28 +43,28 @@ Tạo file `modules/{ten_module}/{ten_module}.module.php`:
 return [
     'name' => 'Module Name',
     'controllers' => [
-        // Đăng ký các class controller tại đây
+        // Register controller classes here
     ],
     'providers' => [
-        // Đăng ký các service provider tại đây
+        // Register for service providers here
     ],
 ];
 ```
 
-## Bước 3: Các khoá trong file khai báo module
+## Step 3: Keys in the module declaration file
 
-| Khoá | Bắt buộc | Mô tả |
+| Key | Required | Description |
 |------|----------|-------|
-| `name` | Có | Tên hiển thị của module |
-| `description` | | Mô tả module |
-| `prefix` | | Tiền tố URL cho mọi route trong module, gắn trước prefix của `#[Group]` |
-| `controllers` | | Danh sách controller HTTP. Route được đọc từ attribute trong các class này |
-| `providers` | | Danh sách service provider, chạy theo đúng thứ tự khai báo |
-| `middlewares` | | Middleware áp dụng cho mọi route của module (xem [middleware.md](middleware.md)) |
-| `commands` | | Lệnh console của module (class Symfony Command có `#[AsCommand]`) |
+| `name` | Yes | Module display name |
+| `description` | | Module description |
+| `prefix` | | URL prefix for all routes in the module, preceded by the prefix of `#[Group]` |
+| `controllers` | | List of HTTP controllers. Route is read from attribute in these classes |
+| `providers` | | List of service providers, running in the correct order of declaration |
+| `middlewares` | | Middleware applies to all module routes (see [middleware.md](middleware.md)) |
+| `commands` | | Module console command (Symfony Command class has `#[AsCommand]`) |
 | `websocket_controllers` | | Controller WebSocket |
 
-Ví dụ đầy đủ:
+Full example:
 
 ```php
 <?php
@@ -76,7 +76,7 @@ use Ryra\Core\Session\Middleware\StartSession;
 
 return [
     'name' => 'Book',
-    'description' => 'Quản lý sách',
+    'description' => 'Book management',
     'prefix' => '',
 
     'controllers' => [
@@ -97,8 +97,8 @@ return [
 ];
 ```
 
-## Ghi nhớ
-- Module được nạp tự động. Chỉ cần thư mục nằm trong `modules/` và có file `{ten_module}.module.php`
-- Namespace của module là `Ryra\Modules\{TenModule}`, ánh xạ tới `modules/{ten_module}/src/`
-- View Twig trong `views/` được gọi bằng `Response::view('file.twig')` từ controller của chính module đó, hoặc `@{ten_module}/file.twig` từ nơi khác
-- Các lệnh `gen:controller` và `gen:provider` tự thêm class vào file khai báo module
+## Remember
+- Modules are loaded automatically. Just need the folder to be in `modules/` and have the file `{ten_module}.module.php`
+- The namespace of the module is `Ryra\Modules\{TenModule}`, mapped to `modules/{ten_module}/src/`
+- View Twig in `views/` is called by `Response::view('file.twig')` from the module's own controller, or `@{ten_module}/file.twig` from elsewhere
+- The commands `gen:controller` and `gen:provider` automatically add the class to the module declaration file.

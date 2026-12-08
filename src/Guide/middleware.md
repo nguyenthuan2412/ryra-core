@@ -1,27 +1,27 @@
-# Tạo Middleware
+# Create Middleware
 
-## Sinh middleware bằng lệnh
+## Generate middleware by command
 
-Bạn có thể tạo nhanh một class middleware bằng lệnh có sẵn:
+You can quickly create a middleware class with the available command:
 
 ```bash
 php ryra gen:middleware --module=user EnsureTokenIsValid
 ```
 
-Lệnh này tạo file `modules/user/src/Middlewares/EnsureTokenIsValidMiddleware.php` (class `EnsureTokenIsValidMiddleware`) với cấu trúc cơ bản, bạn chỉ cần viết logic.
+This command creates file `modules/user/src/Middlewares/EnsureTokenIsValidMiddleware.php` (class `EnsureTokenIsValidMiddleware`) with basic structure, you only need to write logic.
 
-Các tuỳ chọn của lệnh:
+Command options:
 
-| Tuỳ chọn | Mô tả |
+| Options | Description |
 |----------|-------|
-| `--module` | Module chứa middleware (bắt buộc) |
-| `-f` / `--force` | Ghi đè nếu file đã tồn tại |
+| `--module` | Module contains middleware (required) |
+| `-f` / `--force` | Overwrite if file already exists |
 
-Lệnh luôn thêm hậu tố `Middleware` vào tên class. Nếu bạn đã gõ sẵn hậu tố thì lệnh không thêm lần nữa, nên `EnsureTokenIsValid` và `EnsureTokenIsValidMiddleware` đều tạo ra cùng một file.
+The command always adds the suffix `Middleware` to the class name. If you have already typed the suffix, the command will not be added again, so `EnsureTokenIsValid` and `EnsureTokenIsValidMiddleware` both create the same file.
 
-> Middleware tạo bằng lệnh **không** được tự đăng ký vào đâu cả. Bạn tự gắn nó theo một trong bốn cách ở mục "Cách sử dụng".
+> Middleware created with the command **does not** register itself anywhere. You attach it yourself in one of four ways in the "How to use" section.
 
-## Cấu trúc cơ bản
+## Basic structure
 
 ```php
 <?php
@@ -36,27 +36,27 @@ class EnsureTokenIsValidMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        // Xử lý trước khi vào controller
-        // ví dụ: kiểm tra quyền, chỉnh sửa request, ...
+        // Processing before entering the controller
+        // e.g. check permissions, edit request,...
 
-        // Chuyển sang middleware tiếp theo / controller
+        // Move on to the next middleware / controller
         $response = $next($request);
 
-        // Xử lý sau khi controller chạy xong
-        // ví dụ: sửa response, thêm header, ...
+        // Processed after the controller has finished running
+        // For example: edit response, add header, ...
 
         return $response;
     }
 }
 ```
 
-## Cách sử dụng
+## How to use
 
-Middleware có thể đăng ký ở **bốn cấp độ**, tuỳ phạm vi bạn muốn áp dụng:
+Middleware can be registered at **four levels**, depending on the scope you want to apply:
 
-### 1. Toàn cục — file `ryra`
+### 1. Global — file `ryra`
 
-Đăng ký trong file chạy chính [`ryra`](../../ryra) qua `withMiddleware()` để áp dụng cho **mọi request** của ứng dụng:
+Register in the main executable file [`ryra`](../../ryra) via `withMiddleware()` to apply to **all requests** of the application:
 
 ```php
 // ryra
@@ -71,9 +71,9 @@ Middleware có thể đăng ký ở **bốn cấp độ**, tuỳ phạm vi bạn
 })
 ```
 
-### 2. Toàn module — file `.module.php`
+### 2. Full module — file `.module.php`
 
-Thêm khoá `middlewares` vào file `.module.php` của module để áp dụng cho **mọi route** trong module đó:
+Add the key `middlewares` to the module's `.module.php` file to apply to **all routes** in that module:
 
 ```php
 // modules/user/user.module.php
@@ -94,11 +94,11 @@ return [
 ];
 ```
 
-Module manager đọc khoá này và đăng ký từng middleware cho module qua [`MiddlewareServiceProvider`](../Middleware/MiddlewareServiceProvider.php#L22).
+The module manager reads this key and registers each middleware for the module via [`MiddlewareServiceProvider`](../Middleware/MiddlewareServiceProvider.php#L22).
 
-### 3. Nhóm route — attribute `#[Group]`
+### 3. Route group — attribute `#[Group]`
 
-Gắn middleware cho cả nhóm route bằng attribute [`#[Group]`](../Route/Attributes/Group.php#L12) đặt trên class controller:
+Attach middleware to the entire route group using the attribute [`#[Group]`](../Route/Attributes/Group.php#L12) placed on the controller class:
 
 ```php
 use Ryra\Core\Route\Attributes\Group;
@@ -110,9 +110,9 @@ class AdminController
 }
 ```
 
-### 4. Một route — attribute `#[Route]`
+### 4. A route — attribute `#[Route]`
 
-Gắn middleware cho riêng một route bằng attribute [`#[Route]`](../Route/Attributes/Route.php#L12) (hoặc `#[Get]`, `#[Post]`, ...) đặt trên method của controller:
+Attach middleware to a specific route using the attribute [`#[Route]`](../Route/Attributes/Route.php#L12) (or `#[Get]`, `#[Post]`, ...) placed on the controller method:
 
 ```php
 use Ryra\Core\Route\Attributes\Route;
@@ -124,9 +124,9 @@ public function login(Request $request): Response
 }
 ```
 
-### Loại trừ middleware
+### Exclude middleware
 
-Cả `#[Group]` và `#[Route]` đều có tham số `excludedMiddlewares` để bỏ bớt middleware ở cấp chi tiết hơn:
+Both `#[Group]` and `#[Route]` have the `excludedMiddlewares` parameter to remove middleware at a more granular level:
 
 ```php
 #[Group(prefix: 'api/admin', middlewares: [AuthMiddleware::class, LogRequest::class], excludedMiddlewares: [LogRequest::class])]
@@ -136,21 +136,21 @@ class PublicController
 }
 ```
 
-## Thứ tự thực thi
+## Order of execution
 
-Middleware chạy theo thứ tự sau (lớp ngoài cùng chạy trước):
+Middleware runs in the following order (outer layer runs first):
 
-1. **Toàn cục**: đăng ký trong `ryra` qua `withMiddleware()`
-2. **Module**: đăng ký trong `.module.php`, khoá `middlewares`
-3. **Nhóm**: đăng ký qua `#[Group(middlewares: [...])]`
-4. **Route**: đăng ký qua `#[Route(middlewares: [...])]`
+1. **Global**: register in `ryra` via `withMiddleware()`
+2. **Module**: registered in `.module.php`, key `middlewares`
+3. **Group**: register via `#[Group(middlewares: [...])]`
+4. **Route**: register via `#[Route(middlewares: [...])]`
 
-Mỗi cấp chuyển request cho cấp tiếp theo qua `$next($request)`, nên **middleware cấp route chạy gần controller nhất**.
+Each level passes requests to the next level via `$next($request)`, so **route level middleware runs closest to the controller**.
 
-## Ghi nhớ
+## Remember
 
-- Là class thường (không cần implement interface), có method `handle(Request $request, Closure $next)`. Xem ví dụ thật trong [core/Middleware/](../Middleware/)
-- `$next($request)` chuyển quyền xử lý cho middleware tiếp theo hoặc controller
-- Có thể sửa request trước khi chuyển đi và sửa response sau khi nhận về
-- Mỗi cấp có thể khai báo nhiều middleware
-- Dùng `excludedMiddlewares` để bỏ middleware được kế thừa ở cấp group hoặc route
+- It is a normal class (no need to implement interface), has method `handle(Request $request, Closure $next)`. See a real example in [core/Middleware/](../Middleware/)
+- `$next($request)` transfers processing rights to the next middleware or controller
+- You can edit the request before it is sent and edit the response after it is received
+- Each level can declare multiple middleware
+- Use `excludedMiddlewares` to remove inherited middleware at the group or route level

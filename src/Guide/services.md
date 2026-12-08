@@ -1,11 +1,11 @@
-# Sử dụng các Service có sẵn của Core
+# Use Core's available Services
 
 ## Dependency Injection
 ```php
-// Lấy từ container
+// Take from container
 $service = App::service(SomeClass::class);
 
-// Hoặc inject qua constructor (trong controller/service)
+// Or inject via constructor (in controller/service)
 public function __construct(
     private SomeServiceInterface $service
 ) {}
@@ -13,35 +13,35 @@ public function __construct(
 
 ## Snowflake ID
 ```php
-$id = Snowflake::id(); // Sinh ID duy nhất, dùng được cho hệ thống phân tán
+$id = Snowflake::id(); // Generate unique ID, usable for distributed systems
 ```
 
 ## Hashing
 ```php
-$hash = Hash::make($password);           // Băm mật khẩu
-$check = Hash::check($password, $hash);  // Kiểm tra mật khẩu
+$hash = Hash::make($password);           // Hash the password
+$check = Hash::check($password, $hash);  // Check password
 ```
 
 ## Event
 ```php
-// Phát event
+// Broadcast events
 Event::dispatch(new UserRegistered($user));
 
-// Lắng nghe event (đăng ký trong boot() của provider)
+// Listen to events (registered in provider's boot())
 Event::listen(UserRegistered::class, [SendWelcomeEmailListener::class, 'handle']);
 ```
 
-Chi tiết: [event.md](event.md)
+Details: [event.md](event.md)
 
 ## Cache (Redis)
 ```php
-Cache::set('key', $value, 3600);    // Lưu trong 1 giờ
-Cache::get('key');                   // Đọc
-Cache::delete('key');                // Xoá
-Cache::remember('key', 3600, fn() => db query); // Có cache thì đọc, chưa có thì chạy hàm rồi lưu
+Cache::set('key', $value, 3600);    // Save for 1 hour
+Cache::get('key');                   // Read
+Cache::delete('key');                // Delete
+Cache::remember('key', 3600, fn() => db query); // If there is a cache, read it, if not, run the function and save
 ```
 
-Chi tiết: [cache.md](cache.md)
+Details: [cache.md](cache.md)
 
 ## Redis
 ```php
@@ -50,7 +50,7 @@ $redis->set('key', 'value');
 $redis->get('key');
 ```
 
-Chi tiết: [cache.md](cache.md#3-redis)
+Details: [cache.md](cache.md#3-redis)
 
 ## Ghi log
 ```php
@@ -59,44 +59,44 @@ Log::error('Something failed', ['exception' => $e]);
 Log::warning('Deprecated method used');
 ```
 
-Chi tiết: [log.md](log.md)
+Details: [log.md](log.md)
 
-## Gửi mail
+## Send email
 ```php
 use Ryra\Core\Mail\Facade\Mail;
 
 Mail::to('user@example.com')
-    ->subject('Xin chào')
-    ->html('<p>Nội dung</p>')
+    ->subject('Hello')
+    ->html('<p>Content</p>')
     ->send();
 
-Mail::to('user@example.com')->subject('Xin chào')->view('@user/mails/welcome.twig', ['name' => 'An'])->send();
+Mail::to('user@example.com')->subject('Hello')->view('@user/mails/welcome.twig', ['name' => 'An'])->send();
 ```
 
-Chi tiết: [mail.md](mail.md)
+Details: [mail.md](mail.md)
 
-## Context: dữ liệu riêng của request hiện tại
+## Context: unique data of the current request
 
-`Context` lưu dữ liệu **riêng cho từng request (coroutine)**. Đây là chỗ an toàn để giữ thông tin của request, thay cho biến `static` hay thuộc tính của singleton.
+`Context` stores data **separately for each request (coroutine)**. This is a safe place to hold request information, instead of the `static` variable or singleton property.
 
 ```php
 use Ryra\Core\Context\Context;
 
-// Thường ghi trong middleware, ví dụ sau khi xác thực
+// Usually recorded in middleware, for example after authentication
 Context::put('tenant.id', $tenantId);
-Context::push('trace', 'auth-ok');       // thêm vào mảng
+Context::push('trace', 'auth-ok');       // add to array
 
-// Đọc ở bất kỳ đâu trong cùng request
+// Read anywhere in the same request
 Context::get('tenant.id');
-Context::get('tenant.plan', 'free');     // kèm giá trị mặc định
+Context::get('tenant.plan', 'free');     // with default value
 Context::has('tenant.id');
 ```
 
-- Dữ liệu tự bị xoá khi request kết thúc.
-- Coroutine con tạo bằng `Ryra\Core\Coroutine\Coroutine::create()` nhận một **bản sao** Context của coroutine cha (sửa ở con không ảnh hưởng cha). Tạo bằng `go()` hay `\Swoole\Coroutine::create()` thuần thì **không** có Context.
-- Core không tự ghi thông tin người dùng vào Context. Muốn lấy người dùng đang đăng nhập, dùng `auth()->user()` (xem [core/Auth/README.md](../Auth/README.md)).
+- Data is automatically deleted when the request ends.
+- The child coroutine created with `Ryra\Core\Coroutine\Coroutine::create()` receives a **copy** of the parent coroutine's Context (editing in the child does not affect the parent). Created with pure `go()` or `\Swoole\Coroutine::create()` **doesn't** have Context.
+- Core does not automatically write user information to Context. To get the currently logged in user, use `auth()->user()` (see [core/Auth/README.md](../Auth/README.md)).
 
-## Ghi nhớ
-- Mọi service của core đều dùng được qua facade
-- Trong controller/service nên ưu tiên inject qua constructor (xem [container.md](container.md))
-- Dữ liệu riêng của request lưu vào `Context`, không lưu vào biến `static` hay singleton
+## Remember
+- All core services are available via the facade
+- In controllers/services, priority should be given to injecting via constructor (see [container.md](container.md))
+- The request's private data is saved to `Context`, not to the variable `static` or singleton.

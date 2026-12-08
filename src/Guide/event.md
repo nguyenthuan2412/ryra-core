@@ -1,10 +1,10 @@
 # Event
 
-Event giúp tách các xử lý phụ ra khỏi luồng chính. Ví dụ: sau khi đăng ký tài khoản thì gửi email chào mừng và ghi log, nhưng service đăng ký không cần biết tới hai việc đó.
+Events help separate subprocesses from the main thread. For example, after registering an account, we send a welcome email and log, but the registration service does not need to know those two things.
 
-## 1. Tạo class event
+## 1. Create event class
 
-Event là một class bình thường, chứa dữ liệu cần truyền đi:
+Event is a normal class, containing data that needs to be transmitted:
 
 ```php
 <?php
@@ -15,7 +15,7 @@ use Ryra\Core\Event\Dispatchable;
 
 class UserRegistered
 {
-    use Dispatchable;   // tuỳ chọn, giúp gọi UserRegistered::dispatch(...)
+    use Dispatchable;   // optional, which calls UserRegistered::dispatch(...)
 
     public function __construct(
         public readonly int $userId,
@@ -24,9 +24,9 @@ class UserRegistered
 }
 ```
 
-## 2. Tạo listener
+## 2. Create listener
 
-Listener là class có một method xử lý. Method này nhận event làm tham số:
+Listener is a class that has a processing method. This method receives event as parameter:
 
 ```php
 <?php
@@ -39,35 +39,35 @@ class SendWelcomeEmail
 {
     public function handle(UserRegistered $event): void
     {
-        // gửi email tới $event->email
+        // send email to $event->email
     }
 }
 ```
 
-Listener được tạo bằng `App::make()`, nên constructor của listener cũng được inject service như bình thường.
+The listener is created with `App::make()`, so the listener's constructor is also injected with the service as usual.
 
-## 3. Đăng ký listener
+## 3. Register listeners
 
-Đăng ký trong `boot()` của service provider của module:
+Register in `boot()` of the module's service provider:
 
 ```php
 use Ryra\Core\Event\Facade\Event;
 
 public function boot(): void
 {
-    // Dạng [class, method]
+    // Format [class, method]
     Event::listen(UserRegistered::class, [SendWelcomeEmail::class, 'handle']);
 
-    // Hoặc closure
+    // Or closure
     Event::listen(UserRegistered::class, function (UserRegistered $event) {
         Log::info('User registered', ['id' => $event->userId]);
     });
 }
 ```
 
-> `listen()` chỉ nhận **closure** hoặc **mảng `[Class::class, 'method']`**. Truyền tên class trơn như `SendWelcomeEmail::class` sẽ gây lỗi `TypeError`.
+> `listen()` only accepts **closure** or **array `[Class::class, 'method']`**. Passing a plain class name like `SendWelcomeEmail::class` will cause the error `TypeError`.
 
-### Subscriber: gom nhiều listener vào một class
+### Subscriber: collect many listeners into one class
 
 ```php
 use Ryra\Core\Contracts\Event\EventSubscriber;
@@ -78,7 +78,7 @@ class UserEventSubscriber implements EventSubscriber
     {
         return [
             UserRegistered::class => 'onRegistered',
-            UserDeleted::class    => ['onDeleted', 'cleanup'],  // nhiều method
+            UserDeleted::class    => ['onDeleted', 'cleanup'],  // many methods
         ];
     }
 
@@ -87,34 +87,34 @@ class UserEventSubscriber implements EventSubscriber
     public function cleanup(UserDeleted $event): void { /* ... */ }
 }
 
-// Trong boot() của provider
+// In provider's boot()
 Event::subscriber(UserEventSubscriber::class);
 ```
 
-## 4. Phát event
+## 4. Broadcast events
 
 ```php
 use Ryra\Core\Event\Facade\Event;
 
 Event::dispatch(new UserRegistered($user->id, $user->email));
 
-// Nếu event dùng trait Dispatchable
+// If event uses trait Dispatchable
 UserRegistered::dispatch($user->id, $user->email);
 UserRegistered::dispatchIf($isNew, $user->id, $user->email);
 UserRegistered::dispatchUnless($isImport, $user->id, $user->email);
 ```
 
-### Event dạng chuỗi (không cần class)
+### String event (no class needed)
 
 ```php
 Event::listen('order.paid', function (int $orderId) { /* ... */ });
 
-Event::dispatch('order.paid', [$orderId]);   // payload truyền thành tham số của listener
+Event::dispatch('order.paid', [$orderId]);   // payload passed as listener parameter
 ```
 
-## 5. Ghi nhớ
+## 5. Remember
 
-- Listener chạy **đồng bộ**, theo thứ tự đăng ký, ngay trong request hiện tại. Với việc chạy lâu (gửi mail, gọi API), có thể chạy nền bằng `Ryra\Core\Coroutine\Coroutine::create(fn () => ...)`.
-- Listener trả về `false` sẽ **dừng** các listener phía sau.
-- `Event::clearListeners(UserRegistered::class)` xoá mọi listener của một event.
-- Nên đăng ký listener theo đúng tên event (tên class), không dùng ký tự `*`.
+- Listeners run **synchronously**, in order of registration, within the current request. For long runs (sending emails, calling APIs), it can run in the background using `Ryra\Core\Coroutine\Coroutine::create(fn () => ...)`.
+- The listener returning `false` will **stop** the following listeners.
+- `Event::clearListeners(UserRegistered::class)` deletes all listeners of an event.
+- You should register the listener according to the correct event name (class name), do not use the characters `*`.

@@ -1,6 +1,6 @@
-# Sinh URL
+# URL generation
 
-## 1. URL từ đường dẫn
+## 1. URL from path
 
 ```php
 url('/books');                          // http://localhost:9090/books
@@ -8,29 +8,29 @@ url('/books', ['page' => 2]);           // http://localhost:9090/books?page=2
 secure_url('/checkout');                // https://localhost:9090/checkout
 ```
 
-Gốc URL lấy từ `APP_URL`. Hàm trả về đối tượng `Url`. Khi dùng như chuỗi (nối chuỗi, đưa vào JSON, ...), nó tự chuyển thành chuỗi. Muốn lấy chuỗi tường minh thì gọi `->toString()` hoặc `(string)`.
+Original URL taken from `APP_URL`. The function returns the object `Url`. When used as a string (string concatenation, input into JSON, ...), it is automatically converted to a string. If you want to get an explicit string, call `->toString()` or `(string)`.
 
-## 2. URL từ tên route
+## 2. URL from route name
 
-Tên route = `name` của `#[Group]` + `name` của route:
+Route name = `name` of `#[Group]` + `name` of route:
 
 ```php
 #[Group(prefix: 'api/books', name: 'books.')]
 class BookController
 {
-    #[Get(uri: '{slug}', name: 'show')]       // tên đầy đủ: books.show
+    #[Get(uri: '{slug}', name: 'show')]       // Full name: books.show
     public function show(string $slug) { /* ... */ }
 }
 ```
 
 ```php
 route('books.show', ['slug' => 'de-men']);                  // http://localhost:9090/api/books/de-men
-route('books.show', ['slug' => 'de-men', 'ref' => 'home']); // ...?ref=home (tham số thừa thành query)
+route('books.show', ['slug' => 'de-men', 'ref' => 'home']); // ...?ref=home (extra parameter to query)
 route('books.show', ['slug' => 'de-men'], absolute: false); // /api/books/de-men
 route('not.exist');                                          // null
 ```
 
-> **Lưu ý:** với route cần sinh URL bằng `route()`, hãy khai báo tham số dạng `{id}`, không kèm regex như `{id:\d+}`. Kiểu dữ liệu thì kiểm tra bằng type hint `int $id` trong method.
+> **Note:** For routes that need to generate URLs with `route()`, declare parameters in the form `{id}`, without regex like `{id:\d+}`. The data type is checked using type hint `int $id` in the method.
 
 Trong Twig:
 
@@ -38,7 +38,7 @@ Trong Twig:
 <a href="{{ route('books.show', {slug: book.slug}) }}">{{ book.title }}</a>
 ```
 
-## 3. Đối tượng `Url`
+## 3. Object `Url`
 
 ```php
 use Ryra\Core\Url\Url;
@@ -52,32 +52,32 @@ $url->getQueryParam('page');   // '1'
 $url->fragment();      // 'top'
 $url->segments();      // ['books']
 
-// Các hàm with* trả về ĐỐI TƯỢNG MỚI, đối tượng gốc không đổi
+// with* functions return NEW OBJECT, the original object remains unchanged
 $next = $url->withQueryParam('page', 2)->withoutQueryParam('sort')->withFragment(null);
 
-Url::current();        // URL của request hiện tại
-Url::base();           // URL gốc của ứng dụng (APP_URL)
+Url::current();        // URL of the current request
+Url::base();           // App root URL (APP_URL)
 Url::to('/books', ['q' => 'php']);
 Url::isValidUrl('abc');        // false
 ```
 
-## 4. URL có chữ ký (signed URL)
+## 4. signed URL
 
-Dùng cho link không cần đăng nhập nhưng không được phép sửa, ví dụ link xác nhận email hay link tải file. Chữ ký được tạo bằng `APP_KEY`.
+Used for links that do not require logging in but are not allowed to be edited, for example email confirmation links or file download links. Signature created with `APP_KEY`.
 
 ```php
-// Link vĩnh viễn
+// Permanent link
 $link = signed_url('email.verify', ['user' => $user->id]);
 
-// Link hết hạn sau 30 phút
+// Link expires after 30 minutes
 $link = signed_url('email.verify', ['user' => $user->id], now()->addMinutes(30));
-$link = signed_url('email.verify', ['user' => $user->id], 1800);   // tính bằng giây
+$link = signed_url('email.verify', ['user' => $user->id], 1800);   // measured in seconds
 
-// Với URL bất kỳ
+// With any URL
 $link = url('/download/report.pdf')->temporarySignedUrl(600);
 ```
 
-Kiểm tra trong controller:
+Check in controller:
 
 ```php
 use Ryra\Core\Url\Url;
@@ -87,12 +87,12 @@ use Ryra\Core\Http\Exception\AccessDeniedHttpException;
 public function verify(int $user): JsonResponse
 {
     if (!Url::current()->hasValidSignature()) {
-        throw new AccessDeniedHttpException('Link không hợp lệ hoặc đã hết hạn');
+        throw new AccessDeniedHttpException('The link is invalid or has expired');
     }
     // ...
 }
 ```
 
-> Chữ ký được kiểm tra trên **toàn bộ URL**, gồm cả `http`/`https` và domain. Nếu app chạy sau reverse proxy (nginx, load balancer), hãy khai báo IP của proxy trong `trusted_proxies` ở [config/app.php](../../config/app.php). Nếu không, URL mà server nhìn thấy sẽ khác URL đã ký, và chữ ký sẽ bị báo sai.
+> The signature is checked on **the entire URL**, including `http`/`https` and the domain. If the app runs behind a reverse proxy (nginx, load balancer), declare the proxy IP in `trusted_proxies` in [config/app.php](../../config/app.php). Otherwise, the URL the server sees will be different from the signed URL, and the signature will be reported incorrectly.
 
-> Bắt buộc phải đặt `APP_KEY` trong `.env`, và không được đổi giá trị này sau khi đã gửi link cho người dùng. Đổi key thì mọi link cũ sẽ thành không hợp lệ.
+> It is mandatory to set `APP_KEY` in `.env`, and this value cannot be changed after sending the link to the user. If you change the key, all old links will become invalid.

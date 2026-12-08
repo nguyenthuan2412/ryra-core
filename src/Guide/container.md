@@ -1,26 +1,26 @@
 # Container & Service Provider
 
-Container quản lý việc tạo đối tượng (service) và truyền chúng vào nơi cần dùng (dependency injection). Service Provider là nơi bạn đăng ký service vào container.
+Containers manage the creation of objects (services) and passing them to where they are needed (dependency injection). Service Provider is where you register the service into the container.
 
 ---
 
-## 1. Quy tắc quan trọng nhất
+## 1. The most important rule
 
-> **Container chỉ tự inject những class đã được đăng ký.**
+> **Container only injects registered classes.**
 >
-> Nếu constructor của controller cần `BookService` mà bạn chưa đăng ký `BookService` trong một provider, tham số đó sẽ nhận `null` và PHP báo `TypeError`. Container **không** tự tạo class chưa đăng ký.
+> If the controller's constructor requires `BookService` and you have not registered `BookService` in a provider, that parameter will receive `null` and PHP reports `TypeError`. Containers **do not** create unregistered classes themselves.
 
-Vì vậy, mỗi service, repository hay interface bạn muốn inject đều phải được bind trong `register()` của một provider.
+Therefore, each service, repository or interface you want to inject must be bound in `register()` of a provider.
 
 ---
 
-## 2. Tạo Service Provider
+## 2. Create Service Provider
 
 ```bash
 php ryra gen:provider Book --module=book
 ```
 
-Provider được tự đăng ký vào mảng `providers` trong `book.module.php`.
+Provider is self-registered into array `providers` in `book.module.php`.
 
 ```php
 <?php
@@ -34,18 +34,18 @@ use Ryra\Modules\Book\Services\BookServiceInterface;
 
 class BookServiceProvider extends ServiceProvider
 {
-    // Chỉ dùng để đăng ký service vào container
+    // Only used to register services into containers
     public function register(): void
     {
         $this->app->singleton(BookRepository::class, BookRepository::class);
 
-        // Callback nhận container, dùng để tạo object có tham số
+        // Callback receives container, used to create object with parameters
         $this->app->singleton(BookServiceInterface::class, fn ($app) => new BookService(
             $app->get(BookRepository::class),
         ));
     }
 
-    // Chạy sau khi MỌI provider đã register xong, dùng service của provider khác ở đây
+    // Run after EVERY provider has finished registering, use another provider's service here
     public function boot(): void
     {
         //
@@ -53,42 +53,42 @@ class BookServiceProvider extends ServiceProvider
 }
 ```
 
-- `register()` của tất cả provider chạy trước, sau đó mới tới `boot()`.
-- Provider chạy theo đúng thứ tự khai báo trong `.module.php`.
+- `register()` of all providers runs first, then `boot()`.
+- Provider runs in the correct order declared in `.module.php`.
 
 ---
 
-## 3. Các kiểu đăng ký
+## 3. Types of registration
 
-| Hàm | Vòng đời | Khi nào dùng |
+| Function | Lifecycle | When to use |
 |-----|----------|--------------|
-| `singleton($id, $callback)` | Tạo **1 lần** cho cả vòng đời server | Service không giữ dữ liệu riêng của request (repository, client, service tính toán, ...) |
-| `scoped($id, $callback)` | Tạo 1 lần **cho mỗi request (coroutine)** | Service giữ trạng thái riêng của request (người dùng hiện tại, giỏ hàng, ...) |
-| `transient($id, $callback)` | Tạo **mới mỗi lần** lấy ra | Đối tượng dùng một lần, có trạng thái thay đổi |
+| `singleton($id, $callback)` | Create **once** for the entire server life cycle | The service does not hold the request's own data (repository, client, calculation service, ...) |
+| `scoped($id, $callback)` | Created once **per request (coroutine)** | Service holds the request's own state (current user, shopping cart, ...) |
+| `transient($id, $callback)` | Create **new each time** retrieve | Disposable object, whose state changes |
 
-Mỗi hàm có thêm bản `...If()` (`singletonIf`, `scopedIf`, `transientIf`) để chỉ đăng ký khi `$id` chưa tồn tại.
+Each function has an additional version `...If()` (`singletonIf`, `scopedIf`, `transientIf`) to only register when `$id` does not exist.
 
-`$callback` có thể là:
-- **tên class**: container gọi `new $class()` **không truyền tham số**
-- **closure** `fn ($app) => ...`: tự tạo object, `$app` là container
+`$callback` could be:
+- **class name**: container called `new $class()` **no parameters passed**
+- **closure** `fn ($app) => ...`: self-created object, `$app` is container
 
-> Vì server Swoole chạy liên tục, **singleton được dùng chung cho mọi request và mọi người dùng**. Tuyệt đối không lưu dữ liệu của request (user, input, ...) vào thuộc tính của singleton. Dùng `scoped` hoặc `Context` thay thế.
+> Because the Swoole server runs continuously, **singleton is shared by every request and every user**. Absolutely do not save request data (user, input, ...) into singleton properties. Use `scoped` or `Context` instead.
 
 ### Alias
 
 ```php
 $this->app->singleton('book.service', fn () => new BookService());
 $this->app->alias('book.service', BookServiceInterface::class);
-// Giờ cả 'book.service' và BookServiceInterface::class đều trỏ tới cùng service
+// Now both 'book.service' and BookServiceInterface::class point to the same service
 ```
 
 ---
 
-## 4. Lấy service ra dùng
+## 4. Get the service and use it
 
-### Inject qua constructor (khuyên dùng)
+### Inject via constructor (recommended)
 
-Dùng được trong controller, và trong class được tạo bằng `App::make()` hoặc container:
+Can be used in controllers, and in classes created with `App::make()` or containers:
 
 ```php
 class BookController
@@ -99,7 +99,7 @@ class BookController
 }
 ```
 
-### Inject vào thuộc tính bằng `#[Inject]`
+### Inject into the property using `#[Inject]`
 
 ```php
 use Ryra\Core\Container\Inject;
@@ -108,43 +108,43 @@ use Ryra\Core\Config\Repository;
 class ReportService
 {
     #[Inject]
-    protected BookServiceInterface $books;   // lấy theo kiểu của thuộc tính
+    protected BookServiceInterface $books;   // Get the type of the attribute
 
     #[Inject('config')]
-    protected Repository $config;            // lấy theo id chỉ định
+    protected Repository $config;            // Get the specified id
 }
 ```
 
-`#[Inject]` chỉ có tác dụng với object do container tạo ra: service lấy từ container, hoặc object tạo bằng `App::make()`.
+`#[Inject]` only works with objects created by containers: services taken from containers, or objects created with `App::make()`.
 
-### Lấy trực tiếp
+### Get it directly
 
 ```php
 use Ryra\Core\App;
 
 $books = App::service(BookServiceInterface::class);
-$books = app(BookServiceInterface::class);           // helper tương đương
-App::hasService(BookServiceInterface::class);        // kiểm tra đã đăng ký chưa
+$books = app(BookServiceInterface::class);           // equivalent helper
+App::hasService(BookServiceInterface::class);        // Check if registered
 ```
 
-### Tạo object có tự inject
+### Create an object with self-injection
 
 ```php
-// Tạo object mới, tự inject các tham số đã đăng ký trong container
+// Create a new object, manually inject the parameters registered in the container
 $report = App::make(ReportService::class);
 
-// Truyền thêm tham số theo tên
+// Pass additional parameters by name
 $report = App::make(ReportService::class, ['year' => 2026]);
 
-// Gọi một method, tự inject tham số
+// Call a method, inject parameters yourself
 App::call([ReportService::class, 'export']);
 ```
 
 ---
 
-## 5. Middleware và provider toàn cục
+## 5. Middleware and global provider
 
-Ngoài provider của module, bạn có thể đăng ký provider toàn cục trong file [`ryra`](../../ryra):
+In addition to the module provider, you can register a global provider in the file [`ryra`](../../ryra):
 
 ```php
 ->withProviders(static function (ServiceProviderManager $providers): void {
@@ -152,4 +152,4 @@ Ngoài provider của module, bạn có thể đăng ký provider toàn cục tr
 })
 ```
 
-Danh sách provider của core nằm ở [core/providers.php](../providers.php).
+The core provider list is located at [core/providers.php](../providers.php).
