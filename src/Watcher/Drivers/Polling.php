@@ -13,7 +13,7 @@ class Polling implements DriverInterface
     protected array $paths = [];
 
     /**
-     * Interval tính bằng millisecond
+     * Interval in milliseconds
      */
     protected int $interval = 1000;
 
@@ -43,7 +43,7 @@ class Polling implements DriverInterface
 
     public function setTimeInterval(int $interval): static
     {
-        $this->interval = max(200, $interval); // tránh quá thấp gây CPU spike
+        $this->interval = max(200, $interval); // Avoid too low and cause CPU spike
         return $this;
     }
 
@@ -111,8 +111,8 @@ class Polling implements DriverInterface
 
     protected function handleCheck(): void
     {
-        // Xoá stat cache 1 lần đầu mỗi tick (ngoài vòng lặp file) để filemtime
-        // luôn đọc mtime từ đĩa, không phụ thuộc số lượng file đang watch.
+        // Clear the stat cache once every tick (outside the file loop) to filemtime
+        // always reads mtime from disk, regardless of the number of files being watched.
         clearstatcache();
 
         $currentFiles = [];

@@ -9,7 +9,7 @@ use Ryra\Core\ValidatedDTO\Rule;
 #[Attribute(Attribute::TARGET_PROPERTY)]
 class IsDateString extends Rule
 {
-    // Regex ISO 8601: date, datetime, với timezone offset hoặc Z
+    // Regex ISO 8601: date, datetime, with timezone offset or Z
     private const PATTERN = '/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/';
 
     public function __construct(

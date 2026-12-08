@@ -106,7 +106,7 @@ class ValidatedDTO extends BaseDTO
 
                 $property->setRules($rules);
 
-                // compile nested DTOs khi gặp IsMap hoặc IsList với DTO schema
+                // compile nested DTOs when encountering IsMap or IsList with DTO schema
                 $isMapRule = $property->getRule(IsMap::class);
                 if ($isMapRule instanceof IsMap && !empty($isMapRule->dtoClass)) {
                     if (!isset(static::$schemas[$isMapRule->dtoClass])) {

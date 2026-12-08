@@ -1080,7 +1080,7 @@ class ValidatedDTOTest extends TestCase
             FixtureBailDTO::fromArray(['code' => null], validate: true);
             $this->fail('Expected ValidationException');
         } catch (ValidationException $e) {
-            // Với Bail: IsRequired fail → dừng, IsString và Min không chạy → chỉ 1 lỗi
+            // With Bail: IsRequired fail → stops, IsString and Min do not run → only 1 error
             $this->assertCount(1, $e->getErrors()['code']);
         }
     }
@@ -1088,7 +1088,7 @@ class ValidatedDTOTest extends TestCase
     public function test_without_bail_collects_all_errors(): void
     {
         try {
-            // FixtureMultiRuleDTO không có Bail → tất cả rules đều chạy
+            // FixtureMultiRuleDTO has no Bail → all rules run
             FixtureMultiRuleDTO::fromArray(['code' => null], validate: true);
             $this->fail('Expected ValidationException');
         } catch (ValidationException $e) {
@@ -1229,7 +1229,7 @@ class ValidatedDTOTest extends TestCase
 
     public function test_isDistinct_non_strict_treats_coercible_values_as_duplicate(): void
     {
-        // '1' và 1 collapse thành cùng key trong array_flip (PHP convert numeric string → int key)
+        // '1' and 1 collapse to the same key in array_flip (PHP convert numeric string → int key)
         try {
             FixtureDistinctDTO::fromArray(['tags' => ['1', 1]], validate: true);
             $this->fail('Expected ValidationException');
@@ -1240,7 +1240,7 @@ class ValidatedDTOTest extends TestCase
 
     public function test_isDistinct_strict_distinguishes_type_coercion(): void
     {
-        // strict mode: '1' !== 1 → không phải duplicate
+        // strict mode: '1' !== 1 → not duplicate
         $dto = FixtureDistinctStrictDTO::fromArray(['items' => ['1', 1]], validate: true);
 
         $this->assertCount(2, $dto->items);

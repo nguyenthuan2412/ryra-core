@@ -9,7 +9,7 @@ trait SizeTrait
     protected function getKilobytesSize(string|int $size): float
     {
         if (is_numeric($size)) {
-            return (float) $size / 1024; // Vì mặc định là byte → KB
+            return (float) $size / 1024; // Because the default is bytes → KB
         }
 
         if (!is_string($size)) {
