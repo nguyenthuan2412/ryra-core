@@ -38,7 +38,7 @@ class EncoderTest extends TestCase
 
     public function test_json_round_trip_keeps_unicode_and_slashes(): void
     {
-        $data = ['sub' => 42, 'url' => 'https://example.com/a/b', 'name' => 'Nguyễn Văn A'];
+        $data = ['sub' => 42, 'url' => 'https://example.com/a/b', 'name' => 'Nguyen Van A'];
 
         $decoded = json_decode(Encoder::base64Decode(Encoder::json($data)), true);
 

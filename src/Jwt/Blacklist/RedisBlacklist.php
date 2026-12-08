@@ -26,7 +26,7 @@ class RedisBlacklist implements BlacklistInterface
 
         $ttl = $exp - time();
         if ($ttl <= 0) {
-            return; // token đã hết hạn, không cần blacklist
+            return; // Token has expired, no need to blacklist
         }
 
         $this->redis->setex(self::PREFIX . $jti, $ttl, '1');

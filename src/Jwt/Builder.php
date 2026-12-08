@@ -20,84 +20,84 @@ class Builder implements Stringable
         return new static();
     }
 
-    /** Issuer: ai phát hành token */
+    /** Issuer: who issues the token */
     public function issuedBy(string $iss): static
     {
         $this->payload['iss'] = $iss;
         return $this;
     }
 
-    /** Subject: đối tượng token đại diện (vd: user_id) */
+    /** Subject: representative token object (eg: user_id) */
     public function relatedTo(string|int $sub): static
     {
         $this->payload['sub'] = $sub;
         return $this;
     }
 
-    /** Audience: ai được nhận token */
+    /** Audience: who receives tokens */
     public function permittedFor(string|array $aud): static
     {
         $this->payload['aud'] = $aud;
         return $this;
     }
 
-    /** Issued At: mặc định là now nếu không set */
+    /** Issued At: default is now if not set */
     public function issuedAt(int|\DateTimeInterface $iat): static
     {
         $this->payload['iat'] = $iat instanceof \DateTimeInterface ? $iat->getTimestamp() : $iat;
         return $this;
     }
 
-    /** Not Before: token chưa hợp lệ trước thời điểm này */
+    /** Not Before: token is not valid before this time */
     public function canOnlyBeUsedAfter(int|\DateTimeInterface $nbf): static
     {
         $this->payload['nbf'] = $nbf instanceof \DateTimeInterface ? $nbf->getTimestamp() : $nbf;
         return $this;
     }
 
-    /** Expiration: thời điểm hết hạn (unix timestamp hoặc DateTimeInterface) */
+    /** Expiration: expiration time (unix timestamp or DateTimeInterface) */
     public function expiresAt(int|\DateTimeInterface $exp): static
     {
         $this->payload['exp'] = $exp instanceof \DateTimeInterface ? $exp->getTimestamp() : $exp;
         return $this;
     }
 
-    /** Expiration: hết hạn sau N giây kể từ bây giờ */
+    /** Expiration: expires N seconds from now */
     public function expiresIn(int $seconds): static
     {
         $this->payload['exp'] = \time() + $seconds;
         return $this;
     }
 
-    /** JWT ID: định danh duy nhất của token */
+    /** JWT ID: unique identifier of the token */
     public function identifiedBy(string $jti): static
     {
         $this->payload['jti'] = $jti;
         return $this;
     }
 
-    /** Issued At: set về thời điểm hiện tại */
+    /** Issued At: set to the current time */
     public function issuedNow(): static
     {
         $this->payload['iat'] = \time();
         return $this;
     }
 
-    /** Key ID: định danh key dùng để ký (header kid) */
+    /** Key ID: identifies the key used for signing (header kid) */
     public function withKeyId(string $kid): static
     {
         $this->headers['kid'] = $kid;
         return $this;
     }
 
-    /** Thêm custom header claim (vd: kid, x5t...) */
+    /** Add custom header claim (eg kid, x5t...) */
     public function withHeader(string $name, mixed $value): static
     {
         $this->headers[$name] = $value;
         return $this;
     }
 
-    /** Thêm nhiều custom header claims cùng lúc */
+    /** Add multiple custom header claims at the same time */
     public function withHeaders(array $headers): static
     {
         $this->headers = \array_merge($this->headers, $headers);
