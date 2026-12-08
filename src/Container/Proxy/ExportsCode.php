@@ -3,13 +3,13 @@
 namespace Ryra\Core\Container\Proxy;
 
 /**
- * Helper chung cho các generator: chuyển type / default value từ Reflection sang mã PHP.
- * Chỉ dùng lúc sinh proxy, không chạy ở runtime.
+ * General helper for generators: convert type / default value from Reflection to PHP code.
+ * Only used when generating proxy, not running at runtime.
  */
 trait ExportsCode
 {
     /**
-     * Mã PHP của giá trị default, hoặc null nếu không biểu diễn được an toàn.
+     * The PHP code of the default value, or null if not representable, is safe.
      */
     protected function defaultValueCode(\ReflectionParameter $param, \ReflectionClass $class): ?string
     {
@@ -17,8 +17,8 @@ trait ExportsCode
             return null;
         }
 
-        // Hằng số của class: giữ tham chiếu để proxy luôn lấy giá trị mới nhất.
-        // Hằng số global: ghi thẳng giá trị (tên trả về có thể đã gắn namespace dù thực tế là global fallback).
+        // Class constant: holds a reference so the proxy always gets the latest value.
+        // Global constant: write the value directly (the return name may have a namespace attached even though it is actually a global fallback).
         if ($param->isDefaultValueConstant() && \str_contains($name = $param->getDefaultValueConstantName(), '::')) {
             if (\str_starts_with($name, 'self::') || \str_starts_with($name, 'static::')) {
                 $name = $class->getName() . \substr($name, \strpos($name, '::'));
@@ -53,13 +53,13 @@ trait ExportsCode
             return '[' . \implode(', ', $items) . ']';
         }
 
-        // Object tạo bằng `new` trong default value: không sinh được an toàn.
+        // Object created with `new` in default value: cannot be safely generated.
         return null;
     }
 
     /**
-     * Mã PHP của danh sách attribute (vd: "#[\A('x'), \B(name: 1)] "), để class sinh ra giữ nguyên
-     * metadata của class gốc. null nếu có tham số không export được (object tạo bằng `new`).
+     * The PHP code of the attribute list (eg: "#[\A('x'), \B(name: 1)] "), so that the generated class remains the same
+     * metadata of the original class. null if there are parameters that cannot be exported (objects created with `new`).
      *
      * @param \ReflectionAttribute[] $attributes
      */
@@ -86,8 +86,8 @@ trait ExportsCode
     }
 
     /**
-     * Mã PHP của một type khai báo. self/parent được đổi sang tên class tuyệt đối
-     * (vì trong class con sinh ra, self sẽ trỏ sang proxy).
+     * The PHP code of a declared type. self/parent is changed to an absolute class name
+     * (because in the generated child class, self will point to the proxy).
      */
     protected function typeCode(?\ReflectionType $type, \ReflectionClass $scope): string
     {

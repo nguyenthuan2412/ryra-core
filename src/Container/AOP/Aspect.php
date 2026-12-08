@@ -5,15 +5,15 @@ namespace Ryra\Core\Container\AOP;
 use Attribute;
 
 /**
- * Khai báo một aspect và các điểm cắt (pointcut) của nó.
+ * Declare an aspect and its cut points.
  *
  *   #[Aspect(classes: [UserService::class . '::find*'], attributes: [Cacheable::class], priority: 10)]
  *   class CacheAspect implements AroundInterface { ... }
  *
- * classes: pattern dạng "Class", "Class::method", hỗ trợ wildcard "*" ở cả hai phần
- *          (vd: "App\Service\*", "App\Service\UserService::get*"). Không phân biệt hoa thường.
- * attributes: method nào gắn một trong các attribute này thì bị cắt.
- * priority: lớn hơn chạy trước (bọc ngoài).
+ * classes: pattern "Class", "Class::method", supports wildcard "*" in both parts
+ *          (e.g. "App\Service\*", "App\Service\UserService::get*"). Does not distinguish between flowers.
+ * attributes: any method that attaches one of these attributes will be cut.
+ * priority: greater than runs first (outer).
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 class Aspect

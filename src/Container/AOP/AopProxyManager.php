@@ -5,15 +5,15 @@ namespace Ryra\Core\Container\AOP;
 use Ryra\Core\Container\Proxy\ProxyFileLocator;
 
 /**
- * Trả về class AOP (class con sinh sẵn) cho một class, hoặc null nếu không có aspect nào cắt nó.
+ * Returns the AOP (inbuilt child class) class for a class, or null if there are no aspects that intersect it.
  *
- * Reflection chỉ chạy lần đầu gặp class trong mỗi worker; sau đó chỉ là tra mảng.
- * Có thư mục proxy thì ghi file (opcache cache được), không có thì eval (dùng cho test/CLI).
+ * Reflection only runs the first time a class is encountered in each worker; then just look up the array.
+ * If there is a proxy directory, then write the file (opcache cache can be used), if there is not, then eval (for testing/CLI).
  */
 class AopProxyManager
 {
     /**
-     * @var array<string, string|false> class => FQCN class AOP, hoặc false nếu không cần.
+     * @var array<string, string|false> class => FQCN class AOP, or false if not needed.
      */
     private array $cache = [];
 
@@ -36,7 +36,7 @@ class AopProxyManager
     }
 
     /**
-     * Class cần `new` thay cho $class, hoặc null nếu dùng class gốc.
+     * Class needs `new` instead of $class, or null if using original class.
      */
     public function proxyFor(string $class): ?string
     {
@@ -74,7 +74,7 @@ class AopProxyManager
             return null;
         }
 
-        // Cấu hình aspect là một phần của phiên bản: đổi pointcut là sinh lại class.
+        // Aspect configuration is part of the version: changing the pointcut is regenerating the class.
         $extra = AopProxyGenerator::VERSION . '|' . \serialize($plan);
         $locator = $this->locator ?? new ProxyFileLocator(\sys_get_temp_dir());
         $proxyClassName = $locator->getProxyClassName($reflection, 'A', $extra);

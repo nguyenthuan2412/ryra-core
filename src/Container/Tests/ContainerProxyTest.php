@@ -7,7 +7,7 @@ use Ryra\Core\Container\Inject;
 use Ryra\Core\Container\Proxy\ProxyManager;
 
 // ---------------------------------------------------------------------------
-// Stubs cho các trường hợp riêng của proxy
+// Stubs for proxy specific cases
 // ---------------------------------------------------------------------------
 
 enum ProxyTestMode: string
@@ -79,7 +79,7 @@ class ProxyTestVariadic
 }
 
 // ---------------------------------------------------------------------------
-// Chạy lại toàn bộ ContainerTest qua đường proxy + các test riêng
+// Rerun entire ContainerTest via proxy + separate tests
 // ---------------------------------------------------------------------------
 
 class ContainerProxyTest extends ContainerTest
@@ -116,7 +116,7 @@ class ContainerProxyTest extends ContainerTest
     }
 
     /**
-     * Tạo một class mới trong file tạm (mỗi test 1 class riêng, không bị proxy nạp từ test khác).
+     * Create a new class in the temporary file (each test has its own class, not loaded by a proxy from another test).
      *
      * @return array{string, string, string}
      */
@@ -144,7 +144,7 @@ class ContainerProxyTest extends ContainerTest
 
     public function test_proxy_keeps_nullable_type_behavior(): void
     {
-        // Giữ đúng hành vi cũ: type "?X" không khớp binding "X" nên dùng default.
+        // Keep the old behavior: type "?X" does not match binding "X" so use default.
         Container::getInstance()->singleton(SimpleService::class, SimpleService::class);
         $o = Container::make(ProxyTestDefaults::class);
         $this->assertNull($o->simple);
@@ -164,11 +164,11 @@ class ContainerProxyTest extends ContainerTest
 
         $o = Container::make(ProxyTestChild::class);
 
-        // Giữ đúng hành vi cũ: property private của class cha không được inject.
+        // Keep the old behavior: private properties of the parent class are not injected.
         $this->assertNull($o->parentPrivate());
         $this->assertSame(Container::getInstance()->get(SimpleService::class), $o->protectedProp());
         $this->assertInstanceOf(AnotherService::class, $o->privateById());
-        // Property đã có giá trị thì không bị ghi đè (giống đường Reflection).
+        // A property that already has a value cannot be overwritten (like the Reflection line).
         $this->assertSame('kept', $o->alreadySet->name);
     }
 
@@ -197,8 +197,8 @@ class ContainerProxyTest extends ContainerTest
 
     public function test_variadic_constructor_is_not_proxied(): void
     {
-        // Đường Reflection hiện tại cũng không hỗ trợ variadic (getDefaultValue() ném lỗi),
-        // proxy chỉ cần không sinh cho class này.
+        // The current Reflection line also does not support variadic (getDefaultValue() throws an error),
+        // Proxies just don't need to be generated for this class.
         $this->assertNull(Container::getProxyManager()->proxyFor(ProxyTestVariadic::class));
     }
 
@@ -223,14 +223,14 @@ class ContainerProxyTest extends ContainerTest
         $first = $manager->proxyFor($class);
         $this->assertNotNull($first);
 
-        // Giả lập sửa file: đổi mtime, xoá cache RAM (tương đương worker reload).
+        // Simulate file editing: change mtime, clear RAM cache (equivalent to worker reload).
         \touch($file, \time() + 10);
         \clearstatcache();
         $manager->flush();
         $second = $manager->proxyFor($class);
 
         $this->assertNotSame($first, $second);
-        $this->assertCount(1, \glob($this->proxyDir . '/P_*.php'), 'Proxy cũ phải bị xoá');
+        $this->assertCount(1, \glob($this->proxyDir . '/P_*.php'), 'The old proxy must be deleted');
 
         \unlink($file);
         \rmdir($dir);

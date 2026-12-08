@@ -248,7 +248,7 @@ class Container implements ContractContainer, ArrayAccess
     }
 
     /**
-     * Bật proxy sinh sẵn (bỏ Reflection khỏi make()/injectProperties()). null = tắt.
+     * Enable built-in proxy (remove Reflection from make()/injectProperties()). null = off.
      */
     public static function setProxyManager(?ProxyManager $proxyManager): void
     {
@@ -261,7 +261,7 @@ class Container implements ContractContainer, ArrayAccess
     }
 
     /**
-     * Quản lý class AOP (class con sinh sẵn có chèn aspect). null = tắt AOP.
+     * Manage AOP class (existing child class with aspect inserted). null = disable AOP.
      */
     public static function setAopProxyManager(?AopProxyManager $aopProxyManager): void
     {
@@ -274,7 +274,7 @@ class Container implements ContractContainer, ArrayAccess
     }
 
     /**
-     * Danh sách aspect. Tự bật AOP (eval, không ghi file) nếu chưa có AopProxyManager.
+     * List of aspects. Automatically enable AOP (eval, no file writing) if AopProxyManager is not available.
      */
     public static function aspects(): AspectCollector
     {
@@ -282,7 +282,7 @@ class Container implements ContractContainer, ArrayAccess
     }
 
     /**
-     * Class thực sự cần `new`: class AOP nếu có aspect cắt vào, ngược lại là chính nó.
+     * The class actually needs `new`: class AOP if there is an aspect cut into it, otherwise it is itself.
      */
     public static function resolveClass(string $class): string
     {
@@ -290,12 +290,12 @@ class Container implements ContractContainer, ArrayAccess
     }
 
     /**
-     * Sinh/nạp sẵn proxy (factory + AOP) của class, để lần make() đầu tiên không phải dùng
-     * Reflection hay đọc file. Nên gọi lúc worker khởi động.
+     * Generate/preload a proxy (factory + AOP) of the class, so that the first make() is not used
+     * Reflection or reading files. Should be called when the worker starts.
      */
     public static function warmUp(string $class): void
     {
-        // make()/injectProperties() luôn tra factory proxy theo class gốc, kể cả khi có class AOP.
+        // make()/injectProperties() always looks up the proxy factory according to the original class, even if there is an AOP class.
         static::$aopProxyManager?->proxyFor($class);
         static::$proxyManager?->proxyFor($class);
     }
@@ -383,7 +383,7 @@ class Container implements ContractContainer, ArrayAccess
 
     protected static function injectProperties(object $object): void
     {
-        // Object AOP: inject theo class gốc (class con không thấy property private của class cha).
+        // Object AOP: injected according to the parent class (the child class does not see the parent class's private properties).
         $class = $object instanceof AopProxy ? $object::AOP_TARGET : $object::class;
 
         if (static::$proxyManager && ($proxy = static::$proxyManager->proxyFor($class))) {

@@ -3,12 +3,12 @@
 namespace Ryra\Core\Container\Proxy;
 
 /**
- * Quyết định tên class / đường dẫn file proxy cho một class.
+ * Decide on the class name/proxy file path for a class.
  *
- * Tên file gồm 2 phần hash:
- *  - hash tên class: để tìm và xoá các proxy cũ của cùng class.
- *  - hash phiên bản: đổi khi file của class, class cha hoặc trait bị sửa (theo filemtime),
- *    hoặc khi ProxyGenerator::VERSION đổi. Nhờ vậy sửa code là tự sinh proxy mới.
+ * The file name consists of 2 hash parts:
+ *  - hash class name: to find and delete old proxies of the same class.
+ *  - version hash: changes when the file of the class, parent class or trait is modified (according to filemtime),
+ *    or when ProxyGenerator::VERSION changes. Thanks to that, editing the code will automatically generate a new proxy.
  */
 class ProxyFileLocator
 {
@@ -22,8 +22,8 @@ class ProxyFileLocator
     }
 
     /**
-     * @param string $prefix Phân biệt loại proxy (P = factory, A = AOP).
-     * @param string $extra  Dữ liệu thêm vào hash phiên bản (vd: cấu hình aspect).
+     * @param string $prefix Distinguish proxy type (P = factory, A = AOP).
+     * @param string $extra Data added to the version hash (e.g. aspect configuration).
      */
     public function getProxyClassName(\ReflectionClass $class, string $prefix = 'P', string $extra = ''): string
     {
@@ -36,7 +36,7 @@ class ProxyFileLocator
     }
 
     /**
-     * Pattern glob của mọi proxy (mọi phiên bản) thuộc class này.
+     * Pattern glob of all proxies (all versions) belonging to this class.
      */
     public function getProxyFilePattern(string $class, string $prefix = 'P'): string
     {
@@ -44,8 +44,8 @@ class ProxyFileLocator
     }
 
     /**
-     * Ghi file proxy: xoá các phiên bản cũ khớp $oldPattern, ghi ra file tạm rồi rename
-     * để nhiều worker cùng sinh một proxy cũng không đọc phải file ghi dở.
+     * Write proxy file: delete old versions matching $oldPattern, write to a temporary file and rename
+     * so that multiple workers can generate the same proxy without reading a badly recorded file.
      */
     public function write(string $file, string $code, string $oldPattern): bool
     {
@@ -56,8 +56,8 @@ class ProxyFileLocator
 
         foreach (\glob($oldPattern) ?: [] as $old) {
             if ($old !== $file) {
-                // Nhiều tiến trình khởi động cùng lúc (server + các worker) cùng dọn proxy cũ: file có thể vừa bị
-                // tiến trình khác xoá. Error handler của core ném lỗi cả khi có "@" -> phải bắt riêng.
+                // Multiple processes starting at the same time (server + workers) clean up the old proxy: the file may have been corrupted
+                // another process deletes. The core's error handler throws errors even when there is "@" -> must be caught separately.
                 try {
                     @\unlink($old);
                 } catch (\ErrorException) {
@@ -93,7 +93,7 @@ class ProxyFileLocator
     }
 
     /**
-     * File nguồn của class, các class cha và mọi trait (kể cả trait lồng nhau).
+     * The source file of the class, parent classes and all traits (including nested traits).
      *
      * @return string[]
      */

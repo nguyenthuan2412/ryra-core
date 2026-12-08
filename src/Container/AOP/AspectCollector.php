@@ -3,8 +3,8 @@
 namespace Ryra\Core\Container\AOP;
 
 /**
- * Lưu danh sách aspect và pointcut. Chỉ dùng lúc sinh proxy (matching được tính một lần
- * rồi ghi thẳng vào code proxy), runtime không chạy qua đây.
+ * Save aspect and pointcut list. Only used when generating proxy (matching is calculated once
+ * then write directly to the proxy code), the runtime does not run through here.
  */
 class AspectCollector
 {
@@ -14,12 +14,12 @@ class AspectCollector
     private array $aspects = [];
 
     /**
-     * Tăng mỗi khi danh sách aspect thay đổi, để AopProxyManager biết mà xoá cache.
+     * Increases every time the aspect list changes, so that AopProxyManager knows to clear the cache.
      */
     private int $revision = 0;
 
     /**
-     * Đăng ký aspect. Pointcut lấy từ #[Aspect] trên class và gộp với tham số truyền vào.
+     * Register aspect. Pointcut is taken from #[Aspect] on the class and combined with the passed parameter.
      *
      * @param class-string<AroundInterface> $aspect
      * @param string[] $classes
@@ -75,7 +75,7 @@ class AspectCollector
     }
 
     /**
-     * Có aspect nào có thể khớp class này không (lọc nhanh trước khi dùng Reflection).
+     * Is there any aspect that can match this class (quick filter before using Reflection).
      */
     public function mayMatchClass(string $class): bool
     {
@@ -94,9 +94,9 @@ class AspectCollector
     }
 
     /**
-     * Aspect áp dụng cho method, đã sắp theo thứ tự chạy (priority giảm dần, rồi thứ tự đăng ký).
+     * Aspect applies to methods, arranged in running order (priority descending, then registration order).
      *
-     * @param string[] $methodAttributes tên class các attribute gắn trên method.
+     * @param string[] $methodAttributes Class names of attributes attached to the method.
      * @return class-string<AroundInterface>[]
      */
     public function aspectsFor(string $class, string $method, array $methodAttributes = []): array

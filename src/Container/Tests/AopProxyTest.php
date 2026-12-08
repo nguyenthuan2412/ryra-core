@@ -332,7 +332,7 @@ class AopProxyTest extends TestCase
             $dispatcher = new AopTestExposedDispatcher();
             $result = [
                 $controller->show(...$dispatcher->params($controller, 'show', $request)),
-                // Lần 2 lấy từ cache.
+                // Second time taken from cache.
                 $dispatcher->params($controller, 'show', $request),
             ];
         });

@@ -5,8 +5,8 @@ namespace Ryra\Core\Container\AOP;
 interface AroundInterface
 {
     /**
-     * Gọi $joinPoint->process() để chạy aspect kế tiếp / method gốc.
-     * Không gọi thì method gốc sẽ không chạy (vd: trả kết quả từ cache).
+     * Call $joinPoint->process() to run the next aspect / parent method.
+     * If you don't call it, the original method will not run (eg, return results from cache).
      */
     public function process(ProceedingJoinPoint $joinPoint): mixed;
 }

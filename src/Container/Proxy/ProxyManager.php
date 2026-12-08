@@ -3,15 +3,15 @@
 namespace Ryra\Core\Container\Proxy;
 
 /**
- * Trả về tên class proxy (đã nạp) cho một class, sinh file nếu chưa có.
+ * Returns the (loaded) proxy class name for a class, generating a file if it does not exist.
  *
- * Kết quả được cache trong RAM theo worker: chỉ lần đầu gặp class mới dùng Reflection
- * và đọc file, các lần sau chỉ là tra mảng.
+ * The results are cached in RAM by the worker: only the first time a class is encountered will Reflection be used
+ * and read the file, next time just look up the array.
  */
 class ProxyManager
 {
     /**
-     * @var array<string, string|false> class => FQCN proxy, hoặc false nếu class không dùng proxy.
+     * @var array<string, string|false> class => FQCN proxy, or false if the class does not use a proxy.
      */
     private array $cache = [];
 
@@ -26,7 +26,7 @@ class ProxyManager
     }
 
     /**
-     * FQCN của proxy, hoặc null nếu class phải đi đường Reflection.
+     * FQCN of the proxy, or null if the class must take the Reflection route.
      */
     public function proxyFor(string $class): ?string
     {
@@ -38,7 +38,7 @@ class ProxyManager
     }
 
     /**
-     * Xoá cache trong RAM (file proxy vẫn giữ).
+     * Clear cache in RAM (proxy file remains).
      */
     public function flush(): void
     {
