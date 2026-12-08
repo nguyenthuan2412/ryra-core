@@ -33,20 +33,24 @@ function env(string $key, mixed $default = null): mixed
     return $result;
 }
 
-function dd(mixed ...$vars): never
-{
-    if (Coroutine::getCid() > -1) {
-        throw new DumperException(...$vars);
-    } else {
-        \dump(...$vars);
-        die;
+if (!\function_exists('dd')) {
+    function dd(mixed ...$vars): never
+    {
+        if (Coroutine::getCid() > -1) {
+            throw new DumperException(...$vars);
+        } else {
+            \dump(...$vars);
+            die;
+        }
     }
 }
 
-function dump(mixed ...$vars): void
-{
-    foreach ($vars as $k => $v) {
-        VarDumper::dump($v, (string) (\is_int($k) ? 1 + $k : $k));
+if (!\function_exists('dump')) {
+    function dump(mixed ...$vars): void
+    {
+        foreach ($vars as $k => $v) {
+            VarDumper::dump($v, (string) (\is_int($k) ? 1 + $k : $k));
+        }
     }
 }
 
