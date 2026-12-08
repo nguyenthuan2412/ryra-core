@@ -5,11 +5,11 @@ namespace Ryra\Core\Event\Facade;
 use Ryra\Core\Support\Facade;
 
 /**
- * @method static ?object dispatch(string|object $event, array $payload = []) Dispatch một event. Truyền tên class hoặc object event.
- * @method static array getListenersForEvent(string|object $event) Lấy danh sách listeners đăng ký cho event.
- * @method static \Ryra\Core\Contracts\Event\EventDispatcher listen(string $event, array|callable $callable) Đăng ký listener cho event (hỗ trợ wildcard '*').
- * @method static \Ryra\Core\Contracts\Event\EventDispatcher subscriber(string $subscriber) Đăng ký toàn bộ subscriber.
- * @method static void clearListeners(string $event) Xóa tất cả listeners của một event.
+ * @method static ?object dispatch(string|object $event, array $payload = []) Dispatch an event. Pass the class name or event object.
+ * @method static array getListenersForEvent(string|object $event) Gets the list of listeners registered for the event.
+ * @method static \Ryra\Core\Contracts\Event\EventDispatcher listen(string $event, array|callable $callable) Register listener for event (wildcard '*' supported).
+ * @method static \Ryra\Core\Contracts\Event\EventDispatcher subscriber(string $subscriber) Registers all subscribers.
+ * @method static void clearListeners(string $event) Clears all listeners of an event.
  *
  * @see \Ryra\Core\Event\EventManager
  */

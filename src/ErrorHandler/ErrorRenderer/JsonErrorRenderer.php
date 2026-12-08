@@ -36,11 +36,11 @@ class JsonErrorRenderer
     }
 
     /**
-     * Chuẩn hoá stack trace để luôn json_encode được.
+     * Normalize the stack trace to always json_encode.
      *
-     * `getTrace()` giữ cả `args` của mỗi frame — có thể chứa resource/Closure/
-     * object (VD socket khi gửi mail), khiến json_encode chết với lỗi
-     * "Type is not supported". Bỏ `args` đi, chỉ giữ file/line/function/class.
+     * `getTrace()` holds `args` for each frame — may contain resource/Closure/
+     * object (e.g. socket when sending mail), causing json_encode to die with an error
+     * "Type is not supported". Remove `args`, just keep file/line/function/class.
      */
     private static function formatTrace(Throwable $exception): array
     {

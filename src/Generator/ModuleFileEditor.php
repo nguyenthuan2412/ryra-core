@@ -18,9 +18,9 @@ use PhpParser\PrettyPrinter\Standard;
 class ModuleFileEditor
 {
     /**
-     * Thêm class vào section (controllers/providers) trong file .module.php,
-     * sau đó reformat toàn bộ file bằng pretty printer.
-     * Trả về true nếu file được cập nhật, false nếu đã tồn tại hoặc lỗi.
+     * Add class to section (controllers/providers) in .module.php file,
+     * Then reformat the entire file with pretty printer.
+     * Returns true if the file has been updated, false if it already exists or there is an error.
      */
     public function addEntry(string $moduleFile, string $section, string $fqcn): bool
     {
@@ -50,7 +50,7 @@ class ModuleFileEditor
         }
 
         $printer = new class extends Standard {
-            // Tất cả array literal không rỗng đều in multiline + trailing comma.
+            // All non-empty array literals print multiline + trailing comma.
             protected function pMaybeMultiline(array $nodes, bool $trailingComma = false): string
             {
                 if ($trailingComma && !empty($nodes)) {
@@ -68,10 +68,10 @@ class ModuleFileEditor
 
     private function postFormat(string $code): string
     {
-        // Blank line giữa block use và return
+        // Blank line between use and return block
         $code = preg_replace('/(use [^;]+;)\n(return )/', "$1\n\n$2", $code);
 
-        // Blank line giữa các item của outer return array (nhận ra bằng 4-space indent + string key)
+        // Blank line between items of the outer return array (recognized by 4-space indent + string key)
         $code = preg_replace('/,\n(    \')/', ",\n\n$1", $code);
 
         return $code;
@@ -112,7 +112,7 @@ class ModuleFileEditor
             }
         }
 
-        // Section chưa tồn tại → tạo mới ở cuối return array
+        // Section does not exist yet → create a new one at the end of return array
         $returnArray->items[] = new ArrayItem(
             new Array_([new ArrayItem($entry)], ['kind' => Array_::KIND_SHORT]),
             new String_($section)
