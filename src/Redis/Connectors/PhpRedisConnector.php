@@ -11,7 +11,7 @@ use Redis;
 class PhpRedisConnector implements ConnectorInterface
 {
     /**
-     * Tạo kết nối Redis sử dụng phpredis extension.
+     * Create a Redis connection using the phpredis extension.
      */
     public function connect(array $config): Connection
     {
@@ -30,7 +30,7 @@ class PhpRedisConnector implements ConnectorInterface
     }
 
     /**
-     * Thiết lập kết nối đến Redis server.
+     * Establish a connection to the Redis server.
      */
     protected function establishConnection(Redis $client, array $config): void
     {
@@ -57,7 +57,7 @@ class PhpRedisConnector implements ConnectorInterface
     }
 
     /**
-     * Xác thực với Redis server.
+     * Authenticate with the Redis server.
      */
     protected function authenticate(Redis $client, array $config): void
     {
@@ -79,7 +79,7 @@ class PhpRedisConnector implements ConnectorInterface
     }
 
     /**
-     * Chọn database.
+     * Select database.
      */
     protected function selectDatabase(Redis $client, array $config): void
     {
@@ -91,7 +91,7 @@ class PhpRedisConnector implements ConnectorInterface
     }
 
     /**
-     * Thiết lập các options.
+     * Set up options.
      */
     protected function setOptions(Redis $client, array $config): void
     {

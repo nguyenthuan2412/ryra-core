@@ -4,7 +4,7 @@ namespace Ryra\Core\Messenger\Transport;
 
 use Ryra\Core\Messenger\Envelope;
 
-/** Transport nhận message dạng đẩy (broker gửi tới worker, không phải hỏi định kỳ). */
+/** Transport receives push messages (broker sends to worker, not asked periodically). */
 interface ConsumableTransportInterface extends TransportInterface
 {
     /**
@@ -13,7 +13,7 @@ interface ConsumableTransportInterface extends TransportInterface
      */
     public function consume(array $queues, callable $handle, ?callable $onTick = null, ?callable $shouldStop = null, ?int $prefetch = null): void;
 
-    /** Trả message về queue để xử lý lại. */
+    /** Returns the message to the queue for reprocessing. */
     public function requeue(Envelope $envelope): void;
 
     public function close(): void;

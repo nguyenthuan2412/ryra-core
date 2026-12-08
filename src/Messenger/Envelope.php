@@ -34,7 +34,7 @@ class Envelope
         return $this->connection;
     }
 
-    /** Queue đích; null = queue mặc định của transport. */
+    /** Destination Queue; null = default transport queue. */
     public function getQueue(): ?string
     {
         return $this->queue;
@@ -53,7 +53,7 @@ class Envelope
     public function onConnection(string $connection): static
     {
         $this->connection = $connection;
-        // Đổi kết nối: queue mặc định theo kết nối mới, trừ khi đã chọn queue bằng onQueue().
+        // Change connection: default queue according to new connection, unless queue has been selected with onQueue().
         if (!$this->queueChosen) {
             $this->queue = config("messenger.connections.{$connection}.queue");
         }
@@ -108,9 +108,9 @@ class Envelope
                     try {
                         $transport->send($envelope);
                     } finally {
-                        // Mỗi lần gửi mở một kết nối riêng (AMQP: TCP + channel): đóng ngay. Không đóng thì kết nối
-                        // tồn lại (channel <-> connection tham chiếu vòng, GC hiếm khi dọn) và rò rỉ theo từng lần gửi
-                        // trong tiến trình chạy lâu (web Swoole, worker hẹn lại 5 giây).
+                        // Each send opens a separate connection (AMQP: TCP + channel): close immediately. If not closed then connect
+                        // persists (channel <-> connection circular reference, GC rarely cleans up) and leaks with each send
+                        // in a long running process (Swoole web, worker reschedules for 5 seconds).
                         if ($transport instanceof ConsumableTransportInterface) {
                             $transport->close();
                         }

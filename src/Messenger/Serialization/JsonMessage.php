@@ -3,11 +3,11 @@
 namespace Ryra\Core\Messenger\Serialization;
 
 /**
- * Đánh dấu message đi qua hàng đợi dưới dạng JSON thay vì PHP serialize, để service viết bằng ngôn ngữ khác (Node, Go...)
- * đọc / gửi được. Định dạng: {"class": "<FQCN>", "properties": {...}}; content_type của message AMQP = application/json.
+ * Mark messages going through the queue as JSON instead of PHP serialize, so the service is written in another language (Node, Go...)
+ * read/send. Format: {"class": "<FQCN>", "properties": {...}}; content_type of AMQP message = application/json.
  *
- * Chỉ class có đánh dấu này mới được dựng lại từ JSON (chặn việc đẩy class tuỳ ý vào hàng đợi). Thuộc tính phải là dữ liệu
- * thuần (chuỗi, số, bool, null, mảng) - dựng lại qua constructor theo tên tham số.
+ * Only classes with this mark will be reconstructed from JSON (preventing pushing arbitrary classes into the queue). Attributes must be data
+ * pure (string, number, bool, null, array) - rebuild via constructor by parameter name.
  */
 interface JsonMessage
 {

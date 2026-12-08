@@ -369,7 +369,7 @@ class RedisTest extends TestCase
         $this->conn->sadd('test:set', 'a', 'b', 'c');
         $member = $this->conn->srandmember('test:set');
         $this->assertContains($member, ['a', 'b', 'c']);
-        // srandmember không xóa member
+        // srandmember does not delete members
         $this->assertEquals(3, $this->conn->scard('test:set'));
     }
 
@@ -533,8 +533,8 @@ class RedisTest extends TestCase
             // Expected
         }
 
-        // MULTI/EXEC transaction trong Redis không rollback data đã queue,
-        // nhưng DISCARD sẽ hủy tất cả commands trong queue
+        // MULTI/EXEC transactions in Redis do not rollback queued data,
+        // but DISCARD will cancel all commands in the queue
         $this->assertEquals('untouched', $this->conn->get('test:safe'));
     }
 
@@ -557,7 +557,7 @@ class RedisTest extends TestCase
 
     public function test_can_publish(): void
     {
-        // Publish trả về số subscribers nhận được (0 nếu không có ai subscribe)
+        // Publish returns the number of subscribers received (0 if no one subscribed)
         $count = $this->conn->publish('test:channel', 'hello');
         $this->assertIsInt($count);
         $this->assertGreaterThanOrEqual(0, $count);

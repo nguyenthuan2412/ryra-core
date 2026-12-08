@@ -26,8 +26,8 @@ class RoutingServiceProvider extends ServiceProvider
             )
         );
 
-        // Singleton: bảng route chỉ build 1 lần cho mỗi worker. Dispatcher không được giữ
-        // state theo request (pipeline middleware được tạo mới trong handle()).
+        // Singleton: the route table is only built once for each worker. Dispatcher is not kept
+        // state according to the request (new pipeline middleware is created in handle()).
         $this->app->singleton(
             'route.dispatcher',
             fn() => new RouteDispatcher(

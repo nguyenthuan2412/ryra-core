@@ -11,8 +11,8 @@ use PDO;
 use PDOStatement;
 
 /**
- * Connection giả: bắt lại câu SQL cuối cùng và trả về tập dữ liệu định sẵn,
- * đủ để kiểm thử keyset pagination mà không cần DB thật.
+ * Fake Connection: captures the last SQL statement and returns a predetermined data set,
+ * enough to test pagination keyset without real DB.
  */
 class FakeConnection implements Connection
 {
@@ -141,7 +141,7 @@ class CursorPaginationTest extends TestCase
         $cursor = (new Cursor(['created_at' => '2026-05-05', 'id' => 42], false))->encode();
         $builder->cursorPaginate(10, 'cursor', $cursor, 'id');
 
-        // Chiều order bị đảo: desc->asc, asc->desc; comparison cũng đảo theo.
+        // The order direction is reversed: desc->asc, asc->desc; comparison also reverses.
         $this->assertStringContainsString('order by `created_at` asc, `id` desc', $conn->lastQuery);
         $this->assertStringContainsString(
             '(`created_at` > ? or (`created_at` = ? and (`id` < ?)))',
@@ -150,29 +150,29 @@ class CursorPaginationTest extends TestCase
     }
 
     // =========================================================================
-    // CursorPaginator: cắt trang & sinh cursor
+    // CursorPaginator: cut page & generate cursor
     // =========================================================================
 
     public function test_first_page_detects_more_and_slices(): void
     {
-        // perPage=10, connection trả 11 dòng => còn trang kế.
+        // perPage=10, connection returns 11 lines => there is the next page.
         $conn = new FakeConnection($this->rows(11));
         $paginator = (new Builder($conn))->from('posts')
             ->orderBy('id', 'asc')
             ->cursorPaginate(10, 'cursor', '', 'id');
 
         $this->assertInstanceOf(CursorPaginator::class, $paginator);
-        $this->assertCount(10, $paginator->getData());          // đã cắt bớt dòng thừa
-        $this->assertNull($paginator->previousCursor());        // trang đầu, không có trang trước
-        $this->assertNotNull($paginator->nextCursor());         // còn trang kế
+        $this->assertCount(10, $paginator->getData());          // redundant lines have been trimmed
+        $this->assertNull($paginator->previousCursor());        // first page, no previous page
+        $this->assertNotNull($paginator->nextCursor());         // and the next page
         $this->assertTrue($paginator->nextCursor()->pointsToNextItems());
-        // Cursor kế trỏ tới bản ghi cuối của trang (id = 10).
+        // The next cursor points to the last record of the page (id = 10).
         $this->assertSame(10, $paginator->nextCursor()->parameter('id'));
     }
 
     public function test_last_page_has_no_next_cursor(): void
     {
-        // Chỉ 5 dòng (< perPage+1) => hết dữ liệu.
+        // Only 5 lines (< perPage+1) => out of data.
         $conn = new FakeConnection($this->rows(5));
         $paginator = (new Builder($conn))->from('posts')
             ->orderBy('id', 'asc')

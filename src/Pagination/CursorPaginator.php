@@ -15,11 +15,11 @@ class CursorPaginator implements JsonSerializable, IteratorAggregate
     protected bool $hasMore = false;
 
     /**
-     * @param iterable $data Kết quả truy vấn (đã lấy dư 1 bản ghi để phát hiện trang kế).
-     * @param int $perPage Số bản ghi mỗi trang.
-     * @param string[] $parameters Danh sách alias của các cột order, dùng để dựng cursor cho từng bản ghi.
-     * @param Cursor|null $cursor Cursor hiện tại (null nếu là trang đầu).
-     * @param string|null $cursorName Tên query param chứa cursor trên URL.
+     * @param iterable $data Query results (1 extra record was taken to detect the next page).
+     * @param int $perPage Number of records per page.
+     * @param string[] $parameters List of aliases of order columns, used to build a cursor for each record.
+     * @param Cursor|null $cursor Current Cursor (null if it is the first page).
+     * @param string|null $cursorName The query param name contains the cursor on the URL.
      */
     public function __construct(
         iterable $data,
@@ -35,11 +35,11 @@ class CursorPaginator implements JsonSerializable, IteratorAggregate
     {
         $data = $data instanceof Collection ? $data : new Collection($data);
 
-        // Lấy dư 1 bản ghi so với perPage => còn dữ liệu để đi tiếp.
+        // Get 1 extra record compared to perPage => there is data left to continue.
         $this->hasMore = $data->count() > $this->perPage;
         $data = $data->slice(0, $this->perPage)->values();
 
-        // Khi cursor trỏ về trước, query đã đảo chiều order nên phải đảo lại kết quả.
+        // When the cursor points forward, the query has reversed the order, so the results must be reversed.
         if (!is_null($this->cursor) && $this->cursor->pointsToPreviousItems()) {
             $data = $data->reverse()->values();
         }

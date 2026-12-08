@@ -5,14 +5,14 @@ namespace Ryra\Core\Messenger\Transport\AMQP;
 use PhpAmqpLib\Wire\AMQPTable;
 
 /**
- * Đọc cấu hình kết nối AMQP (config/messenger.php -> connections.amqp).
+ * Read the AMQP connection configuration (config/messenger.php -> connections.amqp).
  *
- *  hosts     : danh sách máy chủ [{host, port, user, password, vhost}] (thử lần lượt khi kết nối)
- *  queue     : queue mặc định khi message không chỉ định
- *  prefetch  : số message worker nhận trước (= số message xử lý song song)
- *  exchanges : khai báo exchange {name: {type, durable, auto_delete, arguments}}
- *  queues    : khai báo queue {name: {durable, exclusive, auto_delete, arguments, exchange}};
- *              queue không khai báo dùng mặc định: durable, không exclusive, không auto_delete.
+ *  hosts : list of hosts [{host, port, user, password, vhost}] (try each connection)
+ *  queue : default queue when message is not specified
+ *  prefetch: number of messages the worker receives first (= number of messages processed in parallel)
+ *  exchanges : declare exchange {name: {type, durable, auto_delete, arguments}}
+ *  queues : declare queue {name: {durable, exclusive, auto_delete, arguments, exchange}};
+ *              undeclared queue uses default: durable, no exclusive, no auto_delete.
  */
 class AMQPConfig
 {
@@ -55,7 +55,7 @@ class AMQPConfig
         return max(1, (int) ($this->config['prefetch'] ?? 1));
     }
 
-    /** Thời gian chờ đọc / ghi socket và heartbeat (giây). */
+    /** Socket read/write and heartbeat latency (seconds). */
     public function timeouts(): array
     {
         return [

@@ -8,7 +8,7 @@ class TransformsRequest
 {
     public function handle(Request $request, \Closure $next): mixed
     {
-        // Kiểm tra trước để request không có input thì không phải tạo bag (bag được tạo lazy).
+        // Check first that if the request has no input, you don't have to create a bag (the bag is created lazily).
         if ($request->hasQueryInput()) {
             $query = $request->query;
             foreach ($query as $key => $value) {

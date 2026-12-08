@@ -5,7 +5,7 @@ namespace Ryra\Core\Messenger\Transport\AMQP;
 use PhpAmqpLib\Message\AMQPMessage;
 use Ryra\Core\Messenger\Stamp\NonSendableStampInterface;
 
-/** Message gốc nhận từ RabbitMQ: cần để ack / nack đúng message đó. */
+/** Original message received from RabbitMQ: need to properly ack / nack that message. */
 class AMQPReceivedStamp implements NonSendableStampInterface
 {
     public function __construct(private AMQPMessage $message, private string $queue)

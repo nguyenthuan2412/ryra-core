@@ -12,7 +12,7 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
 {
     protected bool $exists = false;
 
-    /** Bảng đã được đảm bảo tồn tại trong worker này chưa (chỉ CREATE TABLE 1 lần/worker). */
+    /** Is the table guaranteed to exist in this worker (only CREATE TABLE once/worker). */
     protected static array $ensured = [];
 
     public function __construct(
@@ -151,8 +151,8 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     }
 
     /**
-     * Tự tạo bảng session nếu chưa có (giống CREATE TABLE IF NOT EXISTS của Installer) để driver DB
-     * dùng được ngay cả khi chưa chạy builder:install. Chỉ chạy 1 lần / worker / bảng.
+     * Create your own session table if you don't have one (like Installer's CREATE TABLE IF NOT EXISTS) for the DB driver
+     * Can be used even without running builder:install. Runs only once/worker/table.
      */
     protected function ensureTable(): void
     {
@@ -176,7 +176,7 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
         self::$ensured[$key] = true;
     }
 
-    /** Tên bảng đã áp prefix của connection; chỉ cho ký tự an toàn (config tin cậy). */
+    /** Table name to which the connection prefix is ​​applied; only for safe characters (trusted config). */
     protected function tableName(): string
     {
         $table = ($this->connection->getPrefix() ?? '') . $this->table;

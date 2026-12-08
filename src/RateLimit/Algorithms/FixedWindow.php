@@ -9,13 +9,13 @@ use Ryra\Core\RateLimit\RateLimitResult;
 /**
  * Fixed Window algorithm.
  *
- * Chia thời gian thành các window cố định (VD: 0-59s, 60-119s...).
- * Counter reset về 0 khi sang window mới.
+ * Divide time into fixed windows (eg: 0-59s, 60-119s...).
+ * Counter resets to 0 when entering a new window.
  *
- * Ưu: Đơn giản, dùng ít memory nhất.
- * Nhược: Bị double-burst tại ranh giới window.
+ * Pros: Simple, uses least memory.
+ * Disadvantage: Double-burst at the window boundary.
  *
- * Dùng cho: Quota ngày/tháng, billing limit, internal service throttle.
+ * Used for: Daily/monthly quota, billing limit, internal service throttle.
  */
 class FixedWindow implements AlgorithmInterface
 {

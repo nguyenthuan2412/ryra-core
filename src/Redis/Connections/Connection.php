@@ -16,7 +16,7 @@ abstract class Connection
     }
 
     /**
-     * Lấy raw client.
+     * Get the raw client.
      */
     public function client(): object
     {
@@ -41,7 +41,7 @@ abstract class Connection
     }
 
     /**
-     * Thực thi Redis command.
+     * Execute Redis command.
      */
     public function command(string $method, array $parameters = []): mixed
     {
@@ -54,7 +54,7 @@ abstract class Connection
     abstract public function ping(): bool;
 
     /**
-     * Đóng kết nối.
+     * Close the connection.
      */
     abstract public function disconnect(): void;
 
@@ -484,23 +484,23 @@ abstract class Connection
     /**
      * Publish message to channel.
      *
-     * @return int Số lượng subscribers nhận được message
+     * @return int Number of subscribers receiving the message
      */
     abstract public function publish(string $channel, string $message): int;
 
     /**
      * Subscribe to channels.
      *
-     * Callback nhận: function(string $channel, string $message)
-     * Lưu ý: Method này sẽ block cho đến khi unsubscribe.
+     * Callback received: function(string $channel, string $message)
+     * Note: This method will block until unsubscribed.
      */
     abstract public function subscribe(array $channels, Closure $callback): void;
 
     /**
      * Subscribe to channels by pattern.
      *
-     * Callback nhận: function(string $channel, string $message, string $pattern)
-     * Lưu ý: Method này sẽ block cho đến khi unsubscribe.
+     * Callback received: function(string $channel, string $message, string $pattern)
+     * Note: This method will block until unsubscribed.
      */
     abstract public function psubscribe(array $patterns, Closure $callback): void;
 

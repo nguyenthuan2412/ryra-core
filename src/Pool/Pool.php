@@ -66,10 +66,10 @@ class Pool implements \Ryra\Core\Contracts\Pool\Pool
     }
 
     /**
-     * Vứt bỏ một connection đã lấy ra khỏi channel và trả lại slot cho pool.
+     * Throws a connection removed from the channel and returns the slot to the pool.
      *
-     * Luôn giảm currentConnections kể cả khi destroy() ném, vì connection đó
-     * chắc chắn không còn nằm trong channel nữa.
+     * Always reduce currentConnections even when destroy() throws, because connection
+     * Definitely not on the channel anymore.
      */
     protected function discard(object $connection): void
     {
@@ -116,7 +116,7 @@ class Pool implements \Ryra\Core\Contracts\Pool\Pool
     }
 
     /**
-     * Kiểm tra và làm mới connection nếu cần.
+     * Check and refresh the connection if necessary.
      */
     protected function heartbeat(): void
     {
@@ -137,9 +137,9 @@ class Pool implements \Ryra\Core\Contracts\Pool\Pool
                     Log::error((string) $th);
                 }
 
-                // ping() là I/O nên có yield, coroutine khác kịp release và lấp đầy
-                // channel. Đẩy không được thì phải bỏ hẳn, không thể để connection
-                // rơi ra ngoài mà vẫn được tính vào currentConnections.
+                // ping() is I/O so there is yield, other coroutines can release and fill up
+                // channel. channel. If you can't push it, you have to give it up completely. You can't let the connection go
+                // falls out but is still counted in currentConnections.
                 if (!$keep || !$this->channel->push($connection, 0.001)) {
                     $this->discard($connection);
                 }

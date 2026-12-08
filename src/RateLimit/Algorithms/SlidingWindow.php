@@ -9,13 +9,13 @@ use Ryra\Core\RateLimit\RateLimitResult;
 /**
  * Sliding Window Log algorithm.
  *
- * Lưu timestamp của từng request trong cửa sổ thời gian trượt.
- * Loại bỏ các timestamp cũ hơn (now - window) trước mỗi lần check.
+ * Save timestamp of each request in a sliding time window.
+ * Remove older timestamps (now - window) before each check.
  *
- * Ưu: Chính xác nhất, không bị double-burst.
- * Nhược: Tốn memory hơn Fixed Window (lưu từng timestamp).
+ * Pros: Most accurate, no double-burst.
+ * Disadvantage: Consumes more memory than Fixed Window (save each timestamp).
  *
- * Dùng cho: Login throttle, public API anti-abuse, bất kỳ nơi cần chặn burst.
+ * Used for: Login throttle, public API anti-abuse, anywhere burst blocking is needed.
  */
 class SlidingWindow implements AlgorithmInterface
 {

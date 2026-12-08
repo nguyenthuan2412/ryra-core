@@ -24,17 +24,17 @@ use Ryra\Core\Support\Responsable;
 class RouteDispatcher extends GroupCountBased
 {
     /**
-     * Chuỗi middleware + action đã dựng sẵn cho từng route (theo spl_object_id của Route).
-     * Dựng một lần mỗi worker thay vì mỗi request phải make() từng middleware, tạo SplStack
-     * và lồng lại closure. Chuỗi không giữ state của request nên dùng chung giữa các coroutine.
+     * Pre-built middleware + action chain for each route (according to Route's spl_object_id).
+     * Build each worker once instead of having to make() each middleware for each request, creating SplStack
+     * and nest the closure again. The string does not hold the request's state, so it is shared between coroutines.
      *
      * @var array<int, \Closure(Request): mixed>
      */
     protected array $routeChains = [];
 
     /**
-     * Instance middleware dùng chung trong worker (giống Express/Fastify/Hyperf):
-     * middleware HTTP phải stateless, không lưu dữ liệu của request vào property.
+     * Instance middleware shared in worker (like Express/Fastify/Hyperf):
+     * HTTP middleware must be stateless, not storing request data in properties.
      *
      * @var array<string, object>
      */
@@ -68,7 +68,7 @@ class RouteDispatcher extends GroupCountBased
                     : $routeInfo[1];
 
                 if (is_null($route)) {
-                    // Uri khớp nhưng không có version nào phục vụ được request.
+                    // Uri matches but no version can serve the request.
                     $callback = static fn () => throw new NotFoundHttpException();
                     $middlewares = $this->middlewareCollection->all();
                     break;
@@ -82,7 +82,7 @@ class RouteDispatcher extends GroupCountBased
         }
 
         if (isset($callback)) {
-            // 404/405: hiếm gặp, giữ nguyên pipeline cũ với middleware toàn cục.
+            // 404/405: rare, keep the old pipeline with global middleware.
             $response = (new StackMiddleware)
                 ->send($request)
                 ->through($middlewares)
@@ -100,8 +100,8 @@ class RouteDispatcher extends GroupCountBased
     }
 
     /**
-     * Dựng chuỗi xử lý của route: middleware (ngoài -> trong theo thứ tự khai báo) rồi tới action.
-     * Controller vẫn được tạo mới cho mỗi request (ngay trước khi gọi action).
+     * Build the route's processing chain: middleware (external -> internal in order of declaration) then action.
+     * The controller is still newly created for each request (right before calling the action).
      */
     protected function buildRouteChain(Route $route): \Closure
     {
@@ -122,9 +122,9 @@ class RouteDispatcher extends GroupCountBased
     }
 
     /**
-     * Chuẩn bị sẵn mọi thứ cần Reflection/IO cho các route: proxy (factory + AOP) của controller,
-     * middleware và phân tích tham số action. Gọi lúc worker khởi động để request đầu tiên không
-     * phải làm việc này (và không bị nhiều coroutine cùng làm một lúc khi worker vừa lên đã có tải).
+     * Prepare everything that needs Reflection/IO for the routes: proxy (factory + AOP) of the controller,
+     * middleware and action parameter analysis. Called when the worker starts so that the first request is empty
+     * must do this (and not have multiple coroutines doing it at the same time when the newly created worker is already loaded).
      */
     public function warmUp(RouteCollection $routes): void
     {
@@ -157,8 +157,8 @@ class RouteDispatcher extends GroupCountBased
     }
 
     /**
-     * Mô tả tham số của action đã phân tích, theo "Controller::method".
-     * Reflection chỉ chạy lần đầu gặp action trong mỗi worker, các request sau chỉ tra mảng.
+     * Describes the parameters of the analyzed action, according to "Controller::method".
+     * Reflection only runs the first time an action is encountered in each worker. Subsequent requests only look up the array.
      *
      * @var array<string, list<array{
      *     name: string, type: string, request: bool, model: bool, enum: bool, dto: bool,
@@ -170,7 +170,7 @@ class RouteDispatcher extends GroupCountBased
     protected function getParamMethod(object $controller, string $method, Request $request): array
     {
         $routeParams = Context::get('__route.params', []);
-        // Controller có thể là class AOP sinh tự động: phân tích theo class gốc.
+        // Controller can be an automatically generated AOP class: analyzed according to the original class.
         $class = $controller instanceof AopProxy ? $controller::AOP_TARGET : $controller::class;
         $params = static::$actionParams[$class . '::' . $method] ??= static::analyzeAction($class, $method);
 
@@ -234,7 +234,7 @@ class RouteDispatcher extends GroupCountBased
     }
 
     /**
-     * Phân tích tham số của action một lần (chỉ đọc metadata tĩnh: type, attribute).
+     * Parse action parameters once (only read static metadata: type, attribute).
      */
     protected static function analyzeAction(string $class, string $method): array
     {

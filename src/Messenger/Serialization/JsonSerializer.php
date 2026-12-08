@@ -3,9 +3,9 @@
 namespace Ryra\Core\Messenger\Serialization;
 
 /**
- * Message dạng JSON: {"class": "<FQCN>", "properties": {...}} - dùng cho message trao đổi với service ngoài PHP.
- * Chỉ dựng lại class có đánh dấu JsonMessage. Constructor được gọi với tham số theo tên (hỗ trợ readonly / promoted
- * property); thuộc tính công khai còn lại (không readonly) được gán sau.
+ * Message in JSON format: {"class": "<FQCN>", "properties": {...}} - used for messages exchanged with services outside of PHP.
+ * Only rebuild the class marked JsonMessage. Constructor is called with parameter by name (supports readonly / promoted
+ * property); property); The remaining public (non-readonly) properties are assigned later.
  */
 class JsonSerializer implements SerializerInterface
 {
@@ -17,7 +17,7 @@ class JsonSerializer implements SerializerInterface
         $class = is_array($data) ? ($data['class'] ?? null) : null;
         $properties = is_array($data['properties'] ?? null) ? $data['properties'] : [];
         if (!is_string($class) || !class_exists($class) || !is_subclass_of($class, JsonMessage::class)) {
-            throw new \UnexpectedValueException('Message JSON trỏ tới class không được phép: ' . (is_string($class) ? $class : gettype($class)));
+            throw new \UnexpectedValueException('Message JSON pointing to a class is not allowed: ' . (is_string($class) ? $class : gettype($class)));
         }
 
         $reflection = new \ReflectionClass($class);
@@ -29,14 +29,14 @@ class JsonSerializer implements SerializerInterface
                 $args[$name] = $properties[$name];
                 unset($properties[$name]);
             } elseif (!$param->isDefaultValueAvailable() && !$param->allowsNull()) {
-                throw new \UnexpectedValueException("Message JSON {$class} thiếu thuộc tính bắt buộc \"{$name}\".");
+                throw new \UnexpectedValueException("Message JSON {$class} missing required attribute \"{$name}\".");
             }
         }
         $object = $reflection->newInstanceArgs($args);
 
         foreach ($properties as $key => $value) {
             if (!is_string($key) || !$reflection->hasProperty($key)) {
-                continue; // trường lạ từ bên gửi: bỏ qua thay vì tạo thuộc tính động
+                continue; // strange field from sender: ignore instead of create dynamic attribute
             }
             $property = $reflection->getProperty($key);
             if ($property->isPublic() && !$property->isReadOnly() && !$property->isStatic()) {

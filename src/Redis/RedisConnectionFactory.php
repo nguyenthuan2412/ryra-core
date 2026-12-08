@@ -13,7 +13,7 @@ class RedisConnectionFactory implements \Ryra\Core\Contracts\Pool\ConnectionFact
     ) {}
 
     /**
-     * Tạo Redis connection mới.
+     * Create a new Redis connection.
      */
     public function create(): Connection
     {
@@ -21,7 +21,7 @@ class RedisConnectionFactory implements \Ryra\Core\Contracts\Pool\ConnectionFact
     }
 
     /**
-     * Hủy connection.
+     * Cancel connection.
      */
     public function destroy(object $client): void
     {
@@ -31,7 +31,7 @@ class RedisConnectionFactory implements \Ryra\Core\Contracts\Pool\ConnectionFact
     }
 
     /**
-     * Kiểm tra connection còn sống không.
+     * Check if the connection is still alive.
      */
     public function ping(object $client): bool
     {
@@ -46,15 +46,15 @@ class RedisConnectionFactory implements \Ryra\Core\Contracts\Pool\ConnectionFact
      */
     public function reset(object $client): void
     {
-        // Redis không cần reset như database transaction
-        // Có thể select lại database nếu cần
+        // Redis does not need to be reset like database transactions
+        // You can re-select the database if needed
         if ($client instanceof Connection && isset($this->config['database']) && $this->config['database'] !== 0) {
             $client->select($this->config['database']);
         }
     }
 
     /**
-     * Lấy thời gian từ lần query cuối.
+     * Get the time since the last query.
      */
     public function getLastQueryTime(object $client): int
     {

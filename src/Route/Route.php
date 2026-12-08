@@ -17,7 +17,7 @@ class Route
     protected array $middlewares = [];
 
     /**
-     * Version của route, null nghĩa là version neutral.
+     * Version of the route, null means version neutral.
      */
     protected ?string $version = null;
 

@@ -11,7 +11,7 @@ use Ryra\Core\Redis\Connections\PredisConnection;
 class PredisConnector implements ConnectorInterface
 {
     /**
-     * Tạo kết nối Redis sử dụng Predis library.
+     * Create a Redis connection using the Predis library.
      */
     public function connect(array $config): Connection
     {

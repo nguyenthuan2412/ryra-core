@@ -11,15 +11,15 @@ use Swoole\Coroutine as SwooleCo;
 use Swoole\Coroutine\Channel;
 
 /**
- * Lấy message từ queue và chạy handler tương ứng.
+ * Get messages from the queue and run the corresponding handler.
  *
- *  - Transport nhận dạng đẩy (AMQP): broker gửi tới, tối đa $concurrency message chạy SONG SONG (mỗi message một
- *    coroutine); xong thì ack, lỗi thì reject (không lặp vô hạn message hỏng - handler tự lo việc thử lại).
- *  - Transport khác (database): hỏi định kỳ, từng message một.
- *  - Mất kết nối: đợi rồi kết nối lại (1s, 2s, 5s, 10s...). Message chưa ack được broker giao lại.
- *  - SIGTERM / SIGINT: ngừng nhận message mới, chờ các message đang chạy xong (tối đa $drainSeconds) rồi thoát.
+ *  - Transport identity push (AMQP): broker sends, maximum $concurrency messages run in PARALLEL (one message per
+ *    coroutine); When finished, ack, if there are errors, reject (don't repeat the failed message indefinitely - the handler takes care of the retry).
+ *  - Other transport (database): asked periodically, one message at a time.
+ *  - Lost connection: wait then reconnect (1s, 2s, 5s, 10s...). The unacknowledged message is delivered by the broker.
+ *  - SIGTERM / SIGINT: stop receiving new messages, wait for running messages to finish (up to $drainSeconds) and then exit.
  *
- * Chạy ngoài coroutine (lệnh CLI) thì tự mở môi trường coroutine với hook đầy đủ (DB pool, HTTP client...).
+ * Running outside of coroutine (CLI command) automatically opens the coroutine environment with full hooks (DB pool, HTTP client...).
  */
 class Worker
 {
@@ -27,7 +27,7 @@ class Worker
 
     protected int $inFlight = 0;
 
-    /** Điều kiện dừng từ bên ngoài (vd. tiến trình con của Process Pool: pool đang dừng). */
+    /** External stop condition (e.g. Process Pool child process: pool is stopped). */
     protected ?\Closure $stopWhen = null;
 
     public function __construct(
@@ -55,8 +55,8 @@ class Worker
     }
 
     /**
-     * Chạy trong tiến trình do nơi khác quản lý tín hiệu (Process Pool giữ SIGTERM): dừng khi $condition() = true,
-     * Worker không tự đăng ký SIGTERM / SIGINT.
+     * Run in a process managed by a signal elsewhere (Process Pool holds SIGTERM): stop when $condition() = true,
+     * Workers do not register SIGTERM / SIGINT themselves.
      */
     public function stopWhen(callable $condition): static
     {
@@ -79,7 +79,7 @@ class Worker
         $signals = $this->stopWhen === null;
         foreach ($signals ? [SIGTERM, SIGINT] : [] as $signal) {
             \Swoole\Process::signal($signal, function () {
-                Log::info('[messenger] Nhận tín hiệu dừng: chờ các message đang chạy xong rồi thoát.');
+                Log::info('[messenger] Receive stop signal: wait for running messages to finish then exit.');
                 $this->stopping = true;
             });
         }
@@ -92,7 +92,7 @@ class Worker
                 $fails = 0;
             } catch (\Throwable $e) {
                 $wait = $backoff[min($fails++, count($backoff) - 1)];
-                Log::warning('[messenger] Lỗi kết nối queue, thử lại sau ' . $wait . 's: ' . $e->getMessage());
+                Log::warning('[messenger] Queue connection error, try again later ' . $wait . 's: ' . $e->getMessage());
                 if ($this->transport instanceof ConsumableTransportInterface) {
                     $this->transport->close();
                 }
@@ -107,8 +107,8 @@ class Worker
 
     protected function consume(ConsumableTransportInterface $transport): void
     {
-        // Coroutine xử lý xong đẩy kết quả vào đây; vòng chính (đang giữ kênh AMQP) ack / reject - một coroutine duy nhất
-        // ghi lên socket, không ghi chồng nhau.
+        // Coroutine finishes processing and pushes the result here; main ring (holding AMQP channel) ack/reject - a single coroutine
+        // Write to the socket, do not overlap.
         $done = new Channel(max(64, $this->concurrency * 4));
         $settle = function () use ($transport, $done) {
             while (($item = $done->pop(0.001)) !== false) {
@@ -117,8 +117,8 @@ class Worker
                 try {
                     $ok ? $transport->ack($envelope) : $transport->reject($envelope);
                 } catch (\Throwable $e) {
-                    // Kênh đã đóng: broker sẽ giao lại message (xử lý ít nhất một lần).
-                    Log::warning('[messenger] Không ack được message (sẽ được giao lại): ' . $e->getMessage());
+                    // Channel closed: broker will redeliver message (processed at least once).
+                    Log::warning('[messenger] Unable to ack message (will be redelivered): ' . $e->getMessage());
                 }
             }
         };
@@ -128,7 +128,7 @@ class Worker
             $this->queues,
             function (Envelope $envelope) use ($done, $transport) {
                 if ($this->stopped()) {
-                    $transport->requeue($envelope); // đang dừng: trả lại cho worker khác / lần chạy sau
+                    $transport->requeue($envelope); // stopping: return to another worker / next run
 
                     return;
                 }
@@ -164,13 +164,13 @@ class Worker
         }
     }
 
-    /** Chạy handler của message. true = thành công. */
+    /** Run the message handler. true = success. */
     protected function handle(Envelope $envelope): bool
     {
         $body = $envelope->getBody();
         $handler = $this->handlerResolver->resolve($body);
         if ($handler === null) {
-            Log::error('[messenger] Không có handler cho message ' . get_class($body));
+            Log::error('[messenger] There is no handler for message ' . get_class($body));
 
             return false;
         }
@@ -179,7 +179,7 @@ class Worker
 
             return true;
         } catch (\Throwable $e) {
-            Log::error('[messenger] Handler ' . get_class($body) . ' lỗi: ' . $e->getMessage(), ['exception' => $e]);
+            Log::error('[messenger] Handler ' . get_class($body) . ' error:' . $e->getMessage(), ['exception' => $e]);
 
             return false;
         }

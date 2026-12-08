@@ -5,8 +5,8 @@ namespace Ryra\Core\Pagination;
 class Cursor
 {
     /**
-     * @param array<string, mixed> $parameters Giá trị của các cột dùng để order (keyed theo alias).
-     * @param bool $pointsToNextItems Con trỏ đang trỏ tới trang kế tiếp (true) hay trang trước (false).
+     * @param array<string, mixed> $parameters Values ​​of columns used for ordering (keyed by alias).
+     * @param bool $pointsToNextItems The cursor is pointing to the next page (true) or previous page (false).
      */
     public function __construct(
         protected array $parameters = [],
@@ -34,7 +34,7 @@ class Cursor
     }
 
     /**
-     * Mã hoá cursor thành chuỗi base64 an toàn cho URL.
+     * Encode the cursor into a URL-safe base64 string.
      */
     public function encode(): string
     {
@@ -46,7 +46,7 @@ class Cursor
     }
 
     /**
-     * Giải mã chuỗi cursor. Trả về null nếu chuỗi rỗng hoặc không hợp lệ.
+     * Decode the cursor string. Returns null if the string is empty or invalid.
      */
     public static function fromEncoded(?string $encoded): ?static
     {

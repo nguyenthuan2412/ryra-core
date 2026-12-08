@@ -13,7 +13,7 @@ class ModuleInstaller
     ) {}
 
     /**
-     * Cài đặt module cho ứng dụng.
+     * Install modules for the application.
      */
     public function install(): void
     {

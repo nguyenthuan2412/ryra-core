@@ -36,7 +36,7 @@ class Sitemap
     }
 
     /**
-     * Ghi sitemap. Khoá atomic (mkdir) đảm bảo mỗi lúc chỉ một worker ghi file.
+     * Record sitemap. The atomic key (mkdir) ensures that only one worker writes the file at a time.
      */
     public function write(): void
     {
@@ -44,10 +44,10 @@ class Sitemap
     }
 
     /**
-     * Chỉ ghi khi file chưa có, rỗng, cũ hơn $ttl giây hoặc cũ hơn $sourceMtime.
-     * Kiểm tra lại sau khi lấy khoá để nhiều worker không cùng ghi.
+     * Only write when the file does not exist, is empty, is older than $ttl seconds or older than $sourceMtime.
+     * Check again after retrieving the key so that multiple workers do not write at the same time.
      *
-     * @return bool true nếu lần gọi này thực sự ghi file
+     * @return bool true if this call actually writes the file
      */
     public function writeIfStale(int $ttl = 0, int $sourceMtime = 0): bool
     {
@@ -68,7 +68,7 @@ class Sitemap
 
     protected function writeUrls(): void
     {
-        // Mỗi lần ghi dùng writer mới để không dính trạng thái file của lần trước.
+        // Use a new writer each time to write so that the file status of the previous time is not stuck.
         $writer = new SitemapWriter($this->file, $this->maxUrls, $this->pretty);
 
         foreach ($this->staticUrls as $url) {
@@ -117,8 +117,8 @@ class Sitemap
     }
 
     /**
-     * Chạy callback trong khoá file. mkdir là atomic trên mọi filesystem nên
-     * chỉ một worker/coroutine được ghi sitemap tại một thời điểm.
+     * Run callback in file lock. mkdir is atomic on every filesystem so
+     * Only one worker/coroutine can write the sitemap at a time.
      *
      * @param callable(): mixed $callback
      */
@@ -131,7 +131,7 @@ class Sitemap
 
         $lockDir = $this->file . '.lock';
 
-        // Dọn lock dạng file của bản cũ nếu có.
+        // Clean up file locks of the old version, if any.
         if (is_file($lockDir)) {
             $this->quietly(static fn(): bool => unlink($lockDir));
         }
@@ -144,7 +144,7 @@ class Sitemap
         if (!$acquired) {
             $mtime = $this->quietly(static fn() => filemtime($lockDir));
 
-            // Lock quá cũ (tiến trình giữ lock bị chết) thì dọn và thử lại.
+            // The lock is too old (the process holding the lock is dead), then clean it up and try again.
             if ($mtime !== false && $mtime < time() - 30) {
                 $this->quietly(static fn(): bool => rmdir($lockDir));
                 if (!is_dir($lockDir)) {
@@ -154,7 +154,7 @@ class Sitemap
         }
 
         if (!$acquired) {
-            // Worker/coroutine khác đang ghi: chờ tối đa ~3 giây rồi đọc file hiện có.
+            // Another worker/coroutine is writing: wait up to ~3 seconds then read the existing file.
             for ($i = 0; $i < 300 && is_dir($lockDir); $i++) {
                 usleep(10000);
             }
@@ -170,8 +170,8 @@ class Sitemap
     }
 
     /**
-     * Chạy thao tác filesystem có thể phát warning (mkdir/rmdir/unlink/filemtime)
-     * mà không để ErrorHandler của app biến warning thành exception.
+     * Running a filesystem operation may generate a warning (mkdir/rmdir/unlink/filemtime)
+     * without letting the app's ErrorHandler turn a warning into an exception.
      *
      * @param callable(): mixed $callback
      */

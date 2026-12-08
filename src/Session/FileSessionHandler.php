@@ -32,8 +32,8 @@ class FileSessionHandler implements \Ryra\Core\Contracts\Session\SessionHandler
 
     public function write(string $sessionId, string $data): bool
     {
-        // Ghi ra file tạm rồi rename (atomic): request khác đọc song song sẽ thấy
-        // bản cũ hoặc bản mới, không bao giờ đọc phải file rỗng đang ghi dở.
+        // Write to a temporary file and then rename (atomic): another request will read in parallel and you will see
+        // old or new version, never read an empty file in the middle of recording.
         if (!is_dir($this->path)) {
             @mkdir($this->path, 0775, true);
         }

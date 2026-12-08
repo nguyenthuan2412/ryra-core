@@ -5,9 +5,9 @@ namespace Ryra\Core\Route\Versioning;
 use Ryra\Core\Route\Route;
 
 /**
- * Nhiều version cùng dùng chung một (method, uri) - trường hợp versioning theo
- * header/media type/custom. FastRoute chỉ giữ được một handler cho mỗi uri nên
- * handler thực tế là object này, việc chọn route theo version làm ở dispatcher.
+ * Multiple versions use the same (method, uri) - case versioning follows
+ * header/media type/custom. FastRoute only keeps one handler per uri so
+ * The actual handler is this object, choosing the route according to version is done in the dispatcher.
  */
 class VersionedRoutes
 {
@@ -44,9 +44,9 @@ class VersionedRoutes
     }
 
     /**
-     * Chọn route khớp với version của request.
+     * Choose a route that matches the version of the request.
      *
-     * @param array<int, string>|string|null $versions null = không match theo version
+     * @param array<int, string>|string|null $versions null = does not match by version
      */
     public function match(array|string|null $versions): ?Route
     {

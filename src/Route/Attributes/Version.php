@@ -6,10 +6,10 @@ use Attribute;
 use Ryra\Core\Collection\Arr;
 
 /**
- * Khai báo version cho controller (#[Group]) hoặc cho từng action.
+ * Declare version for controller (#[Group]) or for each action.
  *
- * Version khai báo ở method sẽ ghi đè version khai báo ở class.
- * Dùng Version::NEUTRAL để route dùng được cho mọi version.
+ * The version declared in the method will override the version declared in the class.
+ * Use Version::NEUTRAL to make the route work for all versions.
  *
  * #[Version(1)]
  * #[Version([1, 2])]
@@ -19,12 +19,12 @@ use Ryra\Core\Collection\Arr;
 class Version
 {
     /**
-     * Route không gắn với version nào, luôn được match.
+     * Routes are not tied to any version, they are always matched.
      */
     public const NEUTRAL = '__VERSION_NEUTRAL__';
 
     /**
-     * Danh sách version, phần tử null nghĩa là version neutral.
+     * Version list, null element means version neutral.
      *
      * @var array<int, string|null>
      */

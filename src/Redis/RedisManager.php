@@ -27,7 +27,7 @@ class RedisManager
     ) {}
 
     /**
-     * Lấy Redis connection theo tên.
+     * Get Redis connection by name.
      */
     public function connection(string $name = 'default'): Connection
     {
@@ -43,7 +43,7 @@ class RedisManager
     }
 
     /**
-     * Lấy tên connection mặc định.
+     * Get the default connection name.
      */
     public function getDefaultConnection(): string
     {
@@ -51,7 +51,7 @@ class RedisManager
     }
 
     /**
-     * Lấy config của connection.
+     * Get the connection's config.
      */
     public function getConnectionConfig(string $name): array
     {
@@ -61,7 +61,7 @@ class RedisManager
             throw new RuntimeException("Redis connection [$name] not configured.");
         }
 
-        // Merge với global options
+        // Merge with global options
         $options = $this->config->get('database.redis.options', []);
 
         if (!empty($options['prefix']) && empty($config['prefix'])) {
@@ -72,7 +72,7 @@ class RedisManager
     }
 
     /**
-     * Lấy Redis client type (phpredis hoặc predis).
+     * Get the Redis client type (phpredis or predis).
      */
     public function getClient(): string
     {
@@ -80,7 +80,7 @@ class RedisManager
     }
 
     /**
-     * Tạo connector instance.
+     * Create connector instance.
      */
     protected function createConnector(): ConnectorInterface
     {
@@ -95,7 +95,7 @@ class RedisManager
     }
 
     /**
-     * Lấy connection từ pool.
+     * Get connection from pool.
      */
     protected function getConnectionFromPool(string $name, array $config): Connection
     {
@@ -117,7 +117,7 @@ class RedisManager
     }
 
     /**
-     * Trả connection về pool.
+     * Return connection to pool.
      */
     public function release(?string $name = null): void
     {
@@ -138,7 +138,7 @@ class RedisManager
     }
 
     /**
-     * Đóng tất cả connections trong coroutine hiện tại.
+     * Close all connections in the current coroutine.
      */
     public function disconnect(): void
     {
@@ -153,7 +153,7 @@ class RedisManager
     }
 
     /**
-     * Kiểm tra có connection trong coroutine không.
+     * Check if there is a connection in the coroutine.
      */
     protected function hasConnectionInCoroutine(string $name): bool
     {
@@ -161,7 +161,7 @@ class RedisManager
     }
 
     /**
-     * Lưu connection vào coroutine context.
+     * Save connection to coroutine context.
      */
     protected function setConnectionInCoroutine(string $name, Connection $connection): void
     {
@@ -169,7 +169,7 @@ class RedisManager
     }
 
     /**
-     * Lấy hoặc tạo connection trong coroutine.
+     * Get or create connection in coroutine.
      */
     protected function getConnectionInCoroutine(string $name, array $config): Connection
     {
@@ -190,8 +190,8 @@ class RedisManager
     }
 
     /**
-     * Tạo dedicated connection cho subscribing (không dùng pool).
-     * Connection này sẽ bị block khi subscribe nên cần tạo riêng.
+     * Create a dedicated connection for subscribing (no pool).
+     * This connection will be blocked when subscribing so you need to create it separately.
      */
     public function subscriber(string $name = 'default'): Connection
     {
@@ -204,7 +204,7 @@ class RedisManager
     }
 
     /**
-     * Đăng ký custom connector.
+     * Register custom connector.
      */
     public function extend(string $name, string $connectorClass): static
     {
@@ -213,7 +213,7 @@ class RedisManager
     }
 
     /**
-     * Proxy method calls đến default connection.
+     * Proxy method calls to default connection.
      */
     public function __call(string $method, array $arguments): mixed
     {

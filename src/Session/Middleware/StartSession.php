@@ -10,9 +10,9 @@ use Ryra\Core\Coroutine\Coroutine;
 use Ryra\Core\Session\SessionManager;
 
 /**
- * Lưu ý: RouteDispatcher tạo middleware một lần rồi dùng lại cho mọi request của worker,
- * nên KHÔNG được giữ SessionManager (service scoped theo request) trong property.
- * Nếu giữ, mọi người dùng trên cùng worker sẽ dùng chung một session.
+ * Note: RouteDispatcher creates middleware once and then reuses it for every worker request,
+ * So do NOT keep SessionManager (service scoped according to request) in the property.
+ * If kept, all users on the same worker will share the same session.
  */
 class StartSession
 {
@@ -61,7 +61,7 @@ class StartSession
     }
 
     /**
-     * Dọn session hết hạn theo xác suất (session.lottery).
+     * Clean expired sessions probabilistically (session.lottery).
      */
     protected function collectGarbage(SessionManager $manager): void
     {

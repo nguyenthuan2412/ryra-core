@@ -18,7 +18,7 @@ class AMQPSender implements SenderInterface
 
     public function send(Envelope $envelope): Envelope
     {
-        // Message đánh dấu JsonMessage đi dạng JSON (service ngoài PHP đọc được); còn lại dùng serializer mặc định.
+        // Message marked JsonMessage in JSON format (readable by non-PHP services); The rest use the default serializer.
         $body = $envelope->getBody();
         $json = $body instanceof JsonMessage;
         $message = new AMQPMessage($json ? (new JsonSerializer())->encode($body) : $this->serializer->encode($body), [

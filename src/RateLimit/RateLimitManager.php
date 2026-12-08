@@ -11,9 +11,9 @@ use Ryra\Core\RateLimit\Drivers\MemoryDriver;
 use Ryra\Core\RateLimit\Drivers\RedisDriver;
 
 /**
- * Manager để tạo và cache RateLimiter instances theo driver.
+ * Manager to create and cache RateLimiter instances according to the driver.
  *
- * Đăng ký vào container:
+ * Register to container:
  *   $app->singleton('rate_limit', fn($app) => new RateLimitManager($app));
  */
 class RateLimitManager

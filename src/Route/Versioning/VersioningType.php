@@ -5,27 +5,27 @@ namespace Ryra\Core\Route\Versioning;
 enum VersioningType: string
 {
     /**
-     * Tắt versioning, mọi route được đăng ký như bình thường.
+     * Turn off versioning, all routes are registered as usual.
      */
     case None = 'none';
 
     /**
-     * Version nằm trong url: /api/v1/tours
+     * Version is in url: /api/v1/tours
      */
     case Uri = 'uri';
 
     /**
-     * Version nằm trong header: X-API-Version: 1
+     * Version is in the header: X-API-Version: 1
      */
     case Header = 'header';
 
     /**
-     * Version nằm trong Accept header: Accept: application/json;v=1
+     * Version is in the Accept header: Accept: application/json;v=1
      */
     case MediaType = 'media_type';
 
     /**
-     * Version được lấy từ callable cấu hình trong config/routing.php
+     * Version is taken from callable configuration in config/routing.php
      */
     case Custom = 'custom';
 

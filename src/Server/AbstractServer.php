@@ -84,15 +84,15 @@ abstract class AbstractServer
     #[Event('WorkerStart')]
     public function onWorkerStart(SwooleServer $server, int $workerId): void
     {
-        // Tắt hook coroutine trong lúc khởi động worker. Nếu không, IO bị hook (exec "find" khi quét
-        // module, đọc file...) sẽ nhường CPU cho event loop và worker nhận request khi bảng route
-        // còn rỗng -> trả 404 hàng loạt mỗi lần worker (re)start.
+        // Disable coroutine hooks during worker startup. Otherwise, IO is hooked (exec "find" when scanning
+        // module, read file...) will cede CPU to the event loop and the worker receives requests when the route table
+        // empty -> returns a series of 404s each time the worker (re)starts.
         $hookFlags = \Swoole\Runtime::getHookFlags();
         \Swoole\Runtime::setHookFlags(0);
         try {
             App::service('module.installer')->install();
-            // Build bảng route ngay khi đã đăng ký đủ route của mọi module (dispatcher là singleton,
-            // nếu để request đầu tiên tạo thì có thể chốt bảng route khi install chưa xong).
+            // Build the route table as soon as all routes of all modules have been registered (dispatcher is singleton,
+            // If the first request is created, the route table can be closed before the installation is completed).
             $this->app->get('route.dispatcher')->warmUp($this->app->get('route.collection'));
             \Termwind\render(<<<HTML
                 <div>

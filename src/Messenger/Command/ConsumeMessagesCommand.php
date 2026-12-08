@@ -14,15 +14,15 @@ use Ryra\Core\Console\Command;
 /**
  * php ryra messenger:consume [--workers=4] [--connection=amqp] [--queue=a --queue=b] [--concurrency=1]
  *
- *  --workers     : số TIẾN TRÌNH worker (mặc định 1). Mỗi tiến trình có kết nối riêng, nhận và chạy job của riêng nó;
- *                  tiến trình chết thì được bật lại (Swoole Process Pool).
- *  --concurrency : số job MỘT worker chạy cùng lúc (mặc định 1 = mỗi worker một job).
- *  --connection  : kết nối trong config/messenger.php (mặc định messenger.default).
- *  --queue       : queue cần nghe, lặp lại để nghe nhiều queue (mặc định queue của kết nối).
+ *  --workers : worker PROCESS number (default 1). Each process has its own connection, receives and runs its own job;
+ *                  Dead processes are re-enabled (Swoole Process Pool).
+ *  --concurrency : number of ONE worker jobs running at the same time (default 1 = one job per worker).
+ *  --connection : connection in config/messenger.php (default messenger.default).
+ *  --queue : queue to listen to, repeat to listen to multiple queues (default connection queue).
  */
 #[AsCommand(
     name: 'messenger:consume',
-    description: 'Lấy và xử lý message từ queue'
+    description: 'Retrieve and process messages from the queue'
 )]
 class ConsumeMessagesCommand extends Command
 {
@@ -35,16 +35,16 @@ class ConsumeMessagesCommand extends Command
     #[Inject()]
     private MessageHandlerResolverInterface $handlerResolver;
 
-    #[Option('Số tiến trình worker')]
+    #[Option('Number of worker processes')]
     private int $workers = 1;
 
-    #[Option('Kết nối trong config/messenger.php (mặc định messenger.default)')]
+    #[Option('Connect in config/messenger.php (default messenger.default)')]
     private string $connection = '';
 
-    #[Option('Queue cần nghe (lặp lại để nghe nhiều queue)')]
+    #[Option('Queue to listen to (repeat to listen to multiple queues)')]
     private array $queue = [];
 
-    #[Option('Số job một worker chạy cùng lúc')]
+    #[Option('Number of jobs a worker runs at the same time')]
     private int $concurrency = 1;
 
     public function handle(): void
@@ -52,7 +52,7 @@ class ConsumeMessagesCommand extends Command
         $connection = $this->connection !== '' ? $this->connection : $this->config->get('messenger.default');
         $settings = (array) $this->config->get("messenger.connections.{$connection}", []);
         if ($settings === []) {
-            $this->error("Không có kết nối \"{$connection}\" trong config/messenger.php.");
+            $this->error("There is no \" connection{$connection}\" trong config/messenger.php.");
             return;
         }
 
@@ -60,8 +60,8 @@ class ConsumeMessagesCommand extends Command
         $workers = max(1, $this->workers);
         $concurrency = max(1, $this->concurrency);
 
-        $this->line("<info>Messenger</info> kết nối <comment>{$connection}</comment>, queue <comment>"
-            . (implode(', ', $queues) ?: 'mặc định') . "</comment>, <comment>{$workers}</comment> worker × <comment>{$concurrency}</comment> job. Ctrl+C để dừng.");
+        $this->line("<info>Messenger</info> connects <comment>{$connection}</comment>, queue <comment>"
+            . (implode(', ', $queues) ?: 'default') . "</comment>, <comment>{$workers}</comment> worker × <comment>{$concurrency}</comment> job. Ctrl+C to stop.");
 
         $consume = function (?\Swoole\Process\Pool $pool = null) use ($connection, $queues, $concurrency) {
             $transport = $this->transportFactory->createTransport($connection);
@@ -81,7 +81,7 @@ class ConsumeMessagesCommand extends Command
         $pool->on('WorkerStart', function (\Swoole\Process\Pool $pool, int $id) use ($consume) {
             \Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
             @cli_set_process_title("php ryra messenger:consume worker #$id");
-            $this->line("  worker <comment>#{$id}</comment> (pid " . getmypid() . ') đã chạy');
+            $this->line("  worker <comment>#{$id}</comment> (pid " . getmypid() . ') ran');
             $consume($pool);
         });
         $pool->start();

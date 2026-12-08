@@ -12,14 +12,14 @@ use Ryra\Core\App;
 
 #[AsCommand(
     name: 'serve',
-    description: 'Khởi tạo server application'
+    description: 'Initialize server application'
 )]
 class StartServerCommand extends Command
 {
     #[Inject()]
     protected Container $app;
 
-    #[Option('Theo dõi sự thay đổi của file và reload lại application.', 'W')]
+    #[Option('Monitor file changes and reload the application.', 'W')]
     protected bool $watch = false;
 
     public bool $runInCoroutine = false;

@@ -55,8 +55,8 @@ class TranslationManager extends Manager
         $cacheManager = $this->container->get('cache');
         $driver = $this->config->get('translation.cache.driver');
 
-        // Nếu có chỉ định driver cụ thể, dùng driver đó
-        // Nếu không, dùng driver mặc định
+        // If a specific driver is specified, use that driver
+        // If not, use the default driver
         return $driver ? $cacheManager->driver($driver) : $cacheManager->driver();
     }
 

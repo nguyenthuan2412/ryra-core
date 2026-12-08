@@ -8,8 +8,8 @@ use Ryra\Core\Http\AcceptHeader;
 use Ryra\Core\Http\Request;
 
 /**
- * Đọc cấu hình `config/routing.php` để biết cách lấy version của request
- * và cách gắn version vào url khi type = uri.
+ * Read the `config/routing.php` configuration to know how to get the version of the request
+ * and how to attach version to url when type = uri.
  */
 class VersionResolver
 {
@@ -36,8 +36,8 @@ class VersionResolver
     }
 
     /**
-     * Version mặc định cho route không khai báo #[Version].
-     * Trả về [null] nghĩa là các route đó là version neutral.
+     * The default version for a route does not declare #[Version].
+     * Returning [null] means those routes are version neutral.
      *
      * @return array<int, string|null>
      */
@@ -66,8 +66,8 @@ class VersionResolver
     }
 
     /**
-     * Danh sách version ứng viên của request, đã sắp theo độ ưu tiên.
-     * Trả về null nghĩa là không match theo version (type none hoặc uri).
+     * List of candidate versions of the request, sorted by priority.
+     * Returning null means no match by version (type none or uri).
      *
      * @return array<int, string>|null
      */
@@ -100,7 +100,7 @@ class VersionResolver
     }
 
     /**
-     * Segment version dùng trong url: 1 => "v1".
+     * Segment version used in url: 1 => "v1".
      */
     public function getUriSegment(?string $version): string
     {
@@ -117,11 +117,11 @@ class VersionResolver
     }
 
     /**
-     * Chèn version vào prefix của controller.
+     * Insert version into the controller prefix.
      *
-     * - Prefix có `{version}` thì thay tại đúng vị trí đó.
-     * - Prefix bắt đầu bằng `base` (mặc định "api") thì chèn ngay sau: api/v1/tours.
-     * - Còn lại thì đặt lên đầu: v1/tours.
+     * - If the prefix has `{version}`, replace it at the correct position.
+     * - Prefix starting with `base` (default "api") should be inserted immediately after: api/v1/tours.
+     * - The rest should be placed first: v1/tours.
      */
     public function applyUriVersion(string $prefix, ?string $version): string
     {

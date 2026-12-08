@@ -146,7 +146,7 @@ class Session
     {
         $old = $this->get('_old_input') ?? [];
 
-        // Không truyền tên ô: trả toàn bộ dữ liệu cũ (Arr::get không nhận khoá null).
+        // Do not pass cell names: return all old data (Arr::get does not accept null keys).
         return $field === null ? $old : Arr::get($old, $field, $default);
     }
 
@@ -174,12 +174,12 @@ class Session
     }
 
     /**
-     * Bản dữ liệu đọc từ handler lúc bắt đầu request (để biết request này đã đổi những key nào).
+     * The data is read from the handler at the beginning of the request (to know which keys have been changed in this request).
      */
     protected array $loadedAttributes = [];
 
     /**
-     * Đọc phải dữ liệu hỏng (thường do đọc trúng lúc request khác đang ghi): không ghi lại để khỏi xoá phiên.
+     * Read corrupted data (usually due to reading it while another request is writing): do not write back to avoid deleting the session.
      */
     protected bool $readCorrupt = false;
 
@@ -193,8 +193,8 @@ class Session
             return;
         }
 
-        // Trộn thay đổi: đọc lại bản mới nhất rồi chỉ áp các key request này đã đổi. Nhờ vậy một request
-        // dài (vd gọi AI hàng chục giây) không ghi đè bản cũ lên thay đổi của các request khác trong lúc đó.
+        // Merge changes: reread the latest version and then only apply the changed key requests. Thanks to that, a request
+        // long (eg calling AI for tens of seconds) does not overwrite the old version with changes made by other requests at that time.
         [$latest, $raw] = $this->readLatest();
         if ($latest === null) {
             return;
@@ -221,7 +221,7 @@ class Session
     }
 
     /**
-     * @return array{0: ?array, 1: ?string} [dữ liệu, chuỗi thô]; dữ liệu null nếu đọc hỏng.
+     * @return array{0: ?array, 1: ?string} [data, raw string]; null data if read corrupted.
      */
     protected function readLatest(): array
     {
@@ -230,7 +230,7 @@ class Session
             if (!$raw) {
                 return [[], null];
             }
-            // Bộ xử lý lỗi của framework đổi cả lỗi bị @ thành exception: phải bắt bằng try/catch.
+            // The framework's error handler converts @ errors to exceptions: must be caught with try/catch.
             try {
                 $data = $this->serialization === 'json'
                     ? json_decode($this->prepareForUnserialize($raw), true)
@@ -248,11 +248,11 @@ class Session
     }
 
     /**
-     * Token CSRF ổn định của phiên: sinh một lần rồi giữ nguyên cho tới lần rotate.
+     * Stable CSRF token of the session: generated once and then kept until the rotation.
      *
-     * Dùng cho meta tag / header X-CSRF-Token (trang gọi fetch nhiều lần, nhiều form trên cùng
-     * trang), khác regenerateToken() - token đó chỉ sống trong flash của một request nên gọi
-     * lần thứ hai là token lần trước hết hiệu lực.
+     * Used for meta tag / header X-CSRF-Token (page calls fetch multiple times, multiple forms on top
+     * page), different from regenerateToken() - that token only lives in the flash of a request so it is called
+     * The second time the token expires the first time.
      */
     public function token(string $key = '_token'): string
     {
@@ -272,7 +272,7 @@ class Session
     public function regenerateToken(): string
     {
         $token = $this->randomString();
-        // Ghi vào dữ liệu phiên để VerifyCsrfToken đối chiếu được, đồng thời giữ flash như cũ.
+        // Write to the session data so that VerifyCsrfToken can be compared, while keeping the flash the same.
         $this->put('_token', $token);
         $this->flash('_token', $token);
         return $token;
@@ -302,7 +302,7 @@ class Session
     {
         [$data] = $this->readLatest();
         if ($data === null) {
-            // Thử lại vẫn hỏng: dùng session trống cho request này nhưng không ghi đè lên file.
+            // Try again and still fail: use an empty session for this request but do not overwrite the file.
             $this->readCorrupt = true;
             return [];
         }

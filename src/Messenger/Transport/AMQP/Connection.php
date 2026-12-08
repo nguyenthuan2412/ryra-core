@@ -11,12 +11,12 @@ use PhpAmqpLib\Message\AMQPMessage;
 use PhpAmqpLib\Wire\AMQPTable;
 
 /**
- * Kết nối RabbitMQ (php-amqplib): khai báo queue / exchange theo config, gửi message (kể cả hẹn giờ) và nhận
- * message dạng đẩy (basic_consume + prefetch). Kết nối hỏng thì lần gọi sau tự kết nối lại.
+ * RabbitMQ connection (php-amqplib): declare queue / exchange according to config, send messages (including timer) and receive
+ * push message (basic_consume + prefetch). If the connection is broken, the next call will automatically reconnect.
  *
- * Hẹn giờ: exchange kiểu "x-delayed-message" (cần plugin rabbitmq_delayed_message_exchange) thì dùng header
- * x-delay; còn lại dùng "delay queue" có sẵn của RabbitMQ: message nằm ở queue "<queue>.delay.<ms>" (TTL = ms),
- * hết hạn thì dead-letter về đúng queue đích. Không cần plugin.
+ * Timer: exchange type "x-delayed-message" (need rabbitmq_delayed_message_exchange plugin), use header
+ * x-delay; The rest use RabbitMQ's built-in "delay queue": messages are in queue "<queue>.delay.<ms>" (TTL = ms),
+ * When it expires, the dead-letter will return to the correct destination queue. No plugins needed.
  */
 class Connection
 {
@@ -52,7 +52,7 @@ class Connection
         return $this->channel;
     }
 
-    /** Gửi message vào queue; $delayMs > 0: message chỉ tới tay worker sau từng ấy mili giây. */
+    /** Send message to queue; $delayMs > 0: the message only reaches the worker after that many milliseconds. */
     public function publishMessage(AMQPMessage $message, string $queue = '', int $delayMs = 0): void
     {
         $queue = $queue !== '' ? $queue : $this->config->defaultQueue();
@@ -77,8 +77,8 @@ class Connection
     }
 
     /**
-     * Nhận message dạng đẩy. $onMessage(AMQPMessage) được gọi cho từng message; $onTick() gọi sau mỗi lần chờ (để
-     * ack các việc đã xong, kiểm tra dừng). Trả về khi $shouldStop() = true. Lỗi kết nối ném ra cho bên gọi xử lý.
+     * Receive push messages. $onMessage(AMQPMessage) is called for each message; $onTick() called after each wait (so
+     * ack the work is done, check stops). Returns when $shouldStop() = true. Connection error is thrown for the calling party to handle.
      *
      * @param string[] $queues
      */
@@ -95,7 +95,7 @@ class Connection
             try {
                 $channel->wait(null, false, $tick);
             } catch (AMQPTimeoutException) {
-                // hết thời gian chờ: không có message mới, làm việc định kỳ bên dưới
+                // timeout: no new messages, working periodically below
             }
             if ($onTick) {
                 $onTick();
@@ -103,7 +103,7 @@ class Connection
         }
     }
 
-    /** Lấy MỘT message (kéo), null nếu queue trống. Message phải được ack / nack sau khi xử lý. */
+    /** Get ONE message (pull), null if queue is empty. Messages must be ack / nack after processing. */
     public function get(string $queue): ?AMQPMessage
     {
         $channel = $this->channel();
@@ -148,7 +148,7 @@ class Connection
             }
         }
 
-        throw $last ?? new \RuntimeException('Chưa cấu hình máy chủ AMQP.');
+        throw $last ?? new \RuntimeException('The AMQP server is not configured.');
     }
 
     private function declareQueue(string $name, AMQPChannel $channel): void
@@ -175,7 +175,7 @@ class Connection
         $this->exchanges[$name] = true;
     }
 
-    /** Queue chờ cho một mức trễ: hết TTL thì message quay về queue đích (qua exchange của nó). Tự xoá khi không dùng. */
+    /** Queue waits for a delay: when the TTL expires, the message returns to the destination queue (via its exchange). Automatically deletes when not in use. */
     private function declareDelayQueue(string $queue, string $exchange, int $delayMs, AMQPChannel $channel): string
     {
         $name = "{$queue}.delay.{$delayMs}";

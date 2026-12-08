@@ -7,14 +7,14 @@ use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
 
 /**
- * Chặn request ghi dữ liệu không mang CSRF token của phiên.
+ * Block requests to write data that do not carry the session's CSRF token.
  *
- * Nhận token từ header (fetch) hoặc từ form:
+ * Get token from header (fetch) or from form:
  *   X-CSRF-Token / X-XSRF-TOKEN / _token / _csrf
- * So sánh bằng hash_equals (không lộ token qua thời gian so sánh).
+ * Compare using hash_equals (no tokens revealed over comparison time).
  *
- * Token lấy từ Session::token() - ổn định trong cả phiên, nên trang có nhiều form hoặc gọi
- * fetch nhiều lần vẫn dùng đúng một token.
+ * The token comes from Session::token() - stable throughout the session, so the page has many forms or calls
+ * fetch multiple times and still use the same token.
  */
 class VerifyCsrfToken
 {
@@ -33,7 +33,7 @@ class VerifyCsrfToken
         $expected = $session?->get('_token');
 
         if (!is_string($expected) || $expected === '') {
-            // Phiên chưa có token (hoặc chưa bật session): không thể xác thực.
+            // Session without token (or session not enabled): cannot be authenticated.
             return false;
         }
 

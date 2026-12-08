@@ -15,7 +15,7 @@ class AMQPReceiver implements ReceiverInterface
     {
     }
 
-    /** Kéo một message từ các queue (thứ tự ưu tiên theo mảng), null nếu đều trống. */
+    /** Pull a message from the queues (array priority order), null if all are empty. */
     public function get(array $queues = []): ?Envelope
     {
         foreach ($queues ?: [$this->connection->config()->defaultQueue()] as $queue) {
@@ -28,7 +28,7 @@ class AMQPReceiver implements ReceiverInterface
     }
 
     /**
-     * Nhận dạng đẩy: $handle(Envelope) cho từng message (worker tự ack / reject).
+     * Push identifier: $handle(Envelope) for each message (worker self-ack / reject).
      *
      * @param string[] $queues
      */
@@ -39,12 +39,12 @@ class AMQPReceiver implements ReceiverInterface
             $queues,
             $prefetch ?? $this->connection->config()->prefetch(),
             function (AMQPMessage $m) use ($handle) {
-                // Message hỏng (không giải mã được) bị loại ngay: ném lỗi ra ngoài sẽ làm worker kết nối lại và nhận lại
-                // đúng message đó mãi mãi.
+                // Corrupt messages (cannot be decoded) are immediately discarded: throwing an error will cause the worker to reconnect and receive it again
+                // That message stays true forever.
                 try {
                     $envelope = $this->toEnvelope($m, (string) $m->getRoutingKey());
                 } catch (\Throwable $e) {
-                    Log::error('[messenger] Bỏ message không giải mã được', ['queue' => $m->getRoutingKey(), 'error' => $e->getMessage()]);
+                    Log::error('[messenger] Discard messages that cannot be decoded', ['queue' => $m->getRoutingKey(), 'error' => $e->getMessage()]);
                     $m->nack(false);
 
                     return;
@@ -61,13 +61,13 @@ class AMQPReceiver implements ReceiverInterface
         $envelope->getStamp(AMQPReceivedStamp::class)?->getMessage()->ack();
     }
 
-    /** Từ chối, không đưa lại queue (queue có dead-letter thì message sang đó). */
+    /** Refuse, do not return to the queue (if the queue has a dead letter, the message will go there). */
     public function reject(Envelope $envelope): void
     {
         $envelope->getStamp(AMQPReceivedStamp::class)?->getMessage()->nack(false);
     }
 
-    /** Trả message về queue để xử lý lại. */
+    /** Returns the message to the queue for reprocessing. */
     public function requeue(Envelope $envelope): void
     {
         $envelope->getStamp(AMQPReceivedStamp::class)?->getMessage()->nack(true);
@@ -75,13 +75,13 @@ class AMQPReceiver implements ReceiverInterface
 
     private function toEnvelope(AMQPMessage $message, string $queue): Envelope
     {
-        // Chọn cách giải mã theo content_type của từng message: JSON (từ service ngoài PHP) hoặc serializer mặc định.
+        // Choose the decoding method according to the content_type of each message: JSON (from a service outside of PHP) or default serializer.
         $contentType = $message->has('content_type') ? (string) $message->get('content_type') : '';
         $body = $contentType === JsonSerializer::CONTENT_TYPE
             ? (new JsonSerializer())->decode($message->getBody())
             : $this->serializer->decode($message->getBody());
         if (!is_object($body)) {
-            throw new \UnexpectedValueException("Message trong queue {$queue} không giải mã được thành object.");
+            throw new \UnexpectedValueException("Message trong queue {$queue} cannot be decoded into object.");
         }
 
         return (new Envelope($body, sendable: false))

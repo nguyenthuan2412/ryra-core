@@ -9,15 +9,15 @@ use Ryra\Core\RateLimit\RateLimitResult;
 /**
  * Token Bucket algorithm.
  *
- * Bucket có capacity token. Token được nạp liên tục theo refillRate.
- * Mỗi request tiêu thụ 1 token. Cho phép burst đến capacity.
+ * Bucket has capacity token. Tokens are refilled continuously according to refillRate.
+ * Each request consumes 1 token. Allow burst up to capacity.
  *
- * Ưu: Phổ biến nhất, kiểm soát được burst tự nhiên (không cắt cứng).
- * Nhược: Logic phức tạp hơn, cần lưu state {tokens, last_refill}.
+ * Pros: Most popular, natural burst control (no hard cutting).
+ * Disadvantage: More complex logic, need to save state {tokens, last_refill}.
  *
- * Dùng cho: API gateway, bất kỳ nơi cần cho phép burst ngắn nhưng giới hạn rate tổng thể.
+ * Used for: API gateway, anywhere that needs to allow short bursts but limit overall rate.
  *
- * @param float $refillRate tokens nạp mỗi giây (VD: 1.0 = 1 token/s, 0.5 = 1 token/2s)
+ * @param float $refillRate tokens loaded per second (eg: 1.0 = 1 token/s, 0.5 = 1 token/2s)
  */
 class TokenBucket implements AlgorithmInterface
 {
@@ -27,7 +27,7 @@ class TokenBucket implements AlgorithmInterface
         RateLimiterDriverInterface $driver,
         string $key,
         int $limit,       // bucket capacity
-        int $windowSeconds, // dùng làm TTL storage
+        int $windowSeconds, // used as TTL storage
     ): RateLimitResult {
         $now        = microtime(true);
         $storageKey = $key . ':tb';

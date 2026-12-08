@@ -24,13 +24,13 @@ use Ryra\Core\Route\Versioning\VersionResolver;
 class RouteCollection extends RouteCollector implements RouteCollectionInterfade
 {
     /**
-     * Url của các route có tên, dạng [name => [version => uri]].
-     * Key version rỗng là route version neutral.
+     * The url of routes has a name, in the form [name => [version => uri]].
+     * An empty version key is a neutral route version.
      */
     protected array $collection = [];
 
     /**
-     * Các route đã đăng ký, dạng ["METHOD uri" => VersionedRoutes].
+     * Registered routes, of the form ["METHOD uri" => VersionedRoutes].
      */
     protected array $versionedRoutes = [];
 
@@ -46,7 +46,7 @@ class RouteCollection extends RouteCollector implements RouteCollectionInterfade
 
     public function addRoute($httpMethod, $uri, $route): void
     {
-        // Prefix rỗng + uri '/' sẽ thành chuỗi rỗng, FastRoute không khớp được trang gốc.
+        // Empty prefix + uri '/' will become an empty string, FastRoute cannot match the original page.
         if ($this->currentGroupPrefix . $uri === '') {
             $uri = '/';
         }
@@ -57,7 +57,7 @@ class RouteCollection extends RouteCollector implements RouteCollectionInterfade
             $key = "$method $fullUri";
 
             if (isset($this->versionedRoutes[$key])) {
-                // Cùng uri nhưng khác version: gom chung một handler, dispatcher sẽ chọn theo version.
+                // Same uri but different version: combine one handler, dispatcher will choose according to version.
                 $this->versionedRoutes[$key]->add($route);
                 continue;
             }
@@ -72,7 +72,7 @@ class RouteCollection extends RouteCollector implements RouteCollectionInterfade
     }
 
     /**
-     * Mọi route đã đăng ký (gồm tất cả version).
+     * All registered routes (including all versions).
      *
      * @return Route[]
      */
@@ -186,8 +186,8 @@ class RouteCollection extends RouteCollector implements RouteCollectionInterfade
             }
         };
 
-        // Chỉ versioning theo uri mới phải tách group vì mỗi version một prefix khác nhau,
-        // các kiểu còn lại giữ nguyên thứ tự khai báo của controller.
+        // Only versioning by uri requires separation of groups because each version has a different prefix.
+        // The remaining types retain the controller declaration order.
         if (!$this->versionResolver->isUri()) {
             $this->addGroup($this->versionResolver->applyUriVersion($prefix, null), fn() => $addRoutes($actions));
             return;
@@ -208,8 +208,8 @@ class RouteCollection extends RouteCollector implements RouteCollectionInterfade
     }
 
     /**
-     * Lấy các action của controller kèm version cần đăng ký.
-     * Version của action ghi đè version của class, không khai báo thì lấy version mặc định.
+     * Get the controller actions with the version that needs to be registered.
+     * The version of the action overrides the version of the class. If not declared, the default version will be taken.
      *
      * @return array<int, array{0: ReflectionMethod, 1: object, 2: string|null}>
      */
