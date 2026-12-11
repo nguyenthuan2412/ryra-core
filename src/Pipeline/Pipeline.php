@@ -3,22 +3,16 @@
 namespace Ryra\Core\Pipeline;
 
 use Ryra\Core\App;
-use SplStack;
 
 class Pipeline
 {
     protected mixed $passable;
 
-    protected SplStack $pipes;
+    protected array $pipes = [];
 
     protected $destination;
 
     protected string $method = 'handle';
-
-    public function __construct()
-    {
-        $this->pipes = new SplStack();
-    }
 
     /**
      * Set the object being sent through the pipeline.
@@ -34,7 +28,6 @@ class Pipeline
      */
     public function through(array $pipes): static
     {
-        $this->pipes = new SplStack();
         return $this->pipe($pipes);
     }
 
@@ -44,7 +37,7 @@ class Pipeline
     public function pipe(array $pipes): static
     {
         foreach ($pipes as $pipe) {
-            $this->pipes->push($pipe);
+            $this->pipes[] = $pipe;
         }
         return $this;
     }
@@ -65,13 +58,17 @@ class Pipeline
     {
         $next = $destination;
 
-        foreach ($this->pipes as $pipe) {
+        for ($i = count($this->pipes) - 1; $i >= 0; --$i) {
+            $pipe = $this->pipes[$i];
+
             if (\is_string($pipe)) {
                 $pipe = App::make($pipe);
             }
 
-            $method = $this->method;
-            $next = static fn($passable) => $pipe->{$method}($passable, $next);
+            $next = static fn($passable) => $pipe->{$this->method}(
+                $passable,
+                $next
+            );
         }
 
         return $next($this->passable);
@@ -82,6 +79,6 @@ class Pipeline
      */
     public function thenReturn(): mixed
     {
-        return $this->then(fn($passable) => $passable);
+        return $this->then(static fn($passable) => $passable);
     }
 }
