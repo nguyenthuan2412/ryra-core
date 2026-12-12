@@ -10,7 +10,7 @@ class Pipeline
 
     protected array $pipes = [];
 
-    protected $destination;
+    protected mixed $destination;
 
     protected string $method = 'handle';
 
