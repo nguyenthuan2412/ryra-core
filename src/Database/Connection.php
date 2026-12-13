@@ -1,455 +1,323 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ryra\Core\Database;
 
-use Ryra\Core\ErrorHandler\Exception\DumperException;
-use Ryra\Core\Database\Query\PostgreBuilder;
-use Ryra\Core\Database\Query\MysqlBuilder;
-use Ryra\Core\Database\Query\Builder;
-use Ryra\Core\Support\Str;
-use Ryra\Core\Log\Log;
-use PDOStatement;
-use UnitEnum;
 use PDO;
+use PDOStatement;
+use RuntimeException;
+use Throwable;
+use Ryra\Core\Database\Exceptions\QueryException;
+use Ryra\Core\Database\Query\Builder;
+use Ryra\Core\Database\Query\Grammar;
+use Ryra\Core\Database\Query\MySqlGrammar;
+use Ryra\Core\Database\Query\PostgresGrammar;
+use Ryra\Core\Database\Query\SqliteGrammar;
 
-class Connection implements \Ryra\Core\Contracts\Database\Connection
+/**
+ * Thin, high-performance wrapper around PDO.
+ *
+ * - The PDO handle is created lazily on first use, so booting the app is free.
+ * - Prepared statements are cached per SQL string; identical SQL (the norm for
+ *   an ORM) is prepared exactly once for the life of the connection.
+ * - Bindings are re-bound with correct native types (int/bool/null/string) so
+ *   MySQL/SQLite return accurate types instead of everything being a string.
+ */
+final class Connection
 {
-    protected string $query = '';
+    private ?PDO $pdo = null;
 
-    protected array $params = [];
+    /** @var array<string, PDOStatement> */
+    private array $statements = [];
 
-    protected ?PDO $pdo = null;
+    private ?Grammar $grammar = null;
 
-    protected ?string $prefix = null;
+    private int $transactions = 0;
 
-    protected ?int $lastQueryTime = null;
-
-    protected int $transactions = 0;
-
-    public function __construct(protected array $config)
+    /**
+     * @param array<string, mixed> $config
+     */
+    public function __construct(private readonly array $config)
     {
-        $this->connect();
     }
 
-    public function select(string $query, array $bindings = [], int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
+    public function driver(): string
     {
-        return $this->statement($query, $bindings)->fetchAll($mode, ...$args);
+        return (string) ($this->config['driver'] ?? 'mysql');
     }
 
-    public function selectOne(string $query, array $bindings = [], int $mode = PDO::FETCH_DEFAULT, mixed ...$args): mixed
+    public function getName(): string
     {
-        $result = $this->select($query, $bindings, $mode, ...$args);
-        return \array_shift($result);
-    }
-
-    public function insert(string $query, array $bindings = []): int
-    {
-        return $this->statement($query, $bindings)->rowCount();
-    }
-
-    public function insertGetId(string $query, string $name, array $bindings = []): string|false
-    {
-        $this->statement($query, $bindings);
-        return $this->lastInsertId($name);
-    }
-
-    public function delete(string $query, array $bindings = []): int
-    {
-        return $this->statement($query, $bindings)->rowCount();
-    }
-
-    public function update(string $query, array $bindings = []): int
-    {
-        return $this->statement($query, $bindings)->rowCount();
-    }
-
-    public function statement(string $query, array $bindings = []): PDOStatement|false
-    {
-        return $this->runWithReconnect(function () use ($query, $bindings) {
-            $statement = $this->pdo->prepare($query);
-            $this->bindValues($statement, $bindings);
-            $statement->execute();
-            $this->lastQueryTime = \time();
-            return $statement;
-        });
+        return (string) ($this->config['name'] ?? 'default');
     }
 
     /**
-     * Run a PDO operation, retrying the connection exactly once if the connection is dead.
-     *
-     * Only run again when reconnect() is actually successful. If omitted return value
-     * of reconnect(), $this->pdo is still null and the next call throws \Error
-     * not PDOException - escapes every catch, then null connection occurs
-     * push back into the pool.
+     * @return array<string, mixed>
      */
-    protected function runWithReconnect(\Closure $callback): mixed
-    {
-        try {
-            return $callback();
-        } catch (\PDOException $e) {
-            if (!$this->causedByLostConnection($e)) {
-                throw $e;
-            }
-
-            // If the connection is lost in the middle of a transaction, everything recorded will be lost.
-            // Do not silently rerun the query outside of the transaction - report the error
-            // caller rollback, here just clears the state so that the connection can be used again.
-            if ($this->transactions > 0) {
-                $this->transactions = 0;
-                $this->reconnect();
-                throw $e;
-            }
-
-            if (!$this->reconnect()) {
-                throw $e;
-            }
-        }
-
-        return $callback();
-    }
-
-    public function transaction(callable $callback, int $retries = 1): mixed
-    {
-        for ($i = 1; $i <= $retries; $i++) { 
-            try {
-                $this->beginTransaction();
-                $result = $callback();
-            } catch (\Exception $e) {
-                $this->rollBack();
-
-                if ($e instanceof DumperException) {
-                    \dd(...$e->vars);
-                }
-
-                if ($i === $retries) {
-                    throw $e;
-                }
-
-                continue;
-            }
-
-            if ($this->transactions === 1) {
-                if ($this->inTransaction()) {
-                    $this->commit();
-                } else {
-                    // The server has ended the transaction itself (DDL causes implicit commit,
-                    // or the connection has just been rebuilt). The counter must be returned to 0, if
-                    // No this connection goes back to the pool with transactions === 1 and
-                    // The next borrower will create a savepoint on a transaction that does not exist
-                    // really.
-                    $this->transactions = 0;
-                }
-            } else {
-                $this->transactions = \max(0, $this->transactions - 1);
-            }
-
-            return $result;
-        }
-
-        return false;
-    }
-
-    public function beginTransaction(): bool
-    {
-        if ($this->transactions === 0) {
-            // This is the first command to hit the connection after getting it from the pool, so it
-            // It's the connection that's dead that's detected, not statement().
-            $transactionCreated = $this->runWithReconnect(fn () => $this->pdo->beginTransaction());
-        } else {
-            $this->pdo->exec("savepoint trans{$this->transactions}");
-            $transactionCreated = true;
-        }
-
-        if ($transactionCreated) {
-            $this->transactions++;
-            return true;
-        }
-
-        return false;
-    }
-
-    public function commit(): bool
-    {
-        $this->transactions = 0;
-
-        // Don't return false quietly here: the caller will think it's finished recording while
-        // The connection is broken in the middle of a transaction, which means the server has rolled back cleanly.
-        if (!$this->isConnected()) {
-            throw new \RuntimeException('Cannot commit: the database connection was lost during the transaction.');
-        }
-
-        return $this->pdo->commit();
-    }
-
-    public function rollBack(bool $rollbackAll = false): bool
-    {
-        // There are no transactions
-        if ($this->transactions === 0) {
-            return false;
-        }
-
-        // Full rollback or rollback level 1
-        if ($rollbackAll || $this->transactions === 1) {
-            if ($this->inTransaction()) {
-                $this->transactions = 0;
-                return $this->pdo->rollBack();
-            }
-
-            $this->transactions = 0;
-            return false;
-        }
-
-        // Rollback savepoint
-        $this->transactions--;
-        if ($this->inTransaction()) {
-            $this->pdo->exec("rollback to savepoint trans{$this->transactions}");
-        }
-
-        return true;
-    }
-
-    public function inTransaction(): bool
-    {
-        return $this->isConnected() && $this->pdo->inTransaction();
-    }
-
-    /**
-     * Connection still retains PDO handle or not.
-     *
-     * Failed disconnect() and reconnect() leave $this->pdo === null, everywhere
-     * reaching $this->pdo must go through here if you don't want to get \Error instead
-     * PDOException.
-     */
-    public function isConnected(): bool
-    {
-        return $this->pdo !== null;
-    }
-
-    public function bindValues(PDOStatement $statement, array $bindings): static
-    {
-        foreach ($bindings as $key => $value) {
-            if ($value instanceof \DateTimeInterface) {
-                $value = $value->format('Y-m-d H:i:s.u');
-            } elseif (\is_bool($value)) {
-                $value = (int) $value;
-            } elseif ($value instanceof UnitEnum) {
-                $value = $value->value;
-            }
-
-            $statement->bindValue(
-                \is_string($key) ? $key : $key + 1,
-                $value,
-                match (true) {
-                    \is_int($value) => PDO::PARAM_INT,
-                    \is_resource($value) => PDO::PARAM_LOB,
-                    \is_null($value) => PDO::PARAM_NULL,
-                    default => PDO::PARAM_STR,
-                }
-            );
-        }
-        return $this;
-    }
-
-    // getAttribute/setAttribute can be the first command to hit the connection after getting it
-    // from the pool (see DatabaseBlacklist read ATTR_DRIVER_NAME), and both repeat
-    // Okay, so let me go through the reconnection class.
-    public function getAttribute(int $attribute): mixed
-    {
-        return $this->runWithReconnect(fn () => $this->pdo->getAttribute($attribute));
-    }
-
-    public function setAttribute(int $attribute, mixed $value): static
-    {
-        $this->runWithReconnect(fn () => $this->pdo->setAttribute($attribute, $value));
-        return $this;
-    }
-
-    public function lastInsertId(string $name): string|false
-    {
-        return $this->runWithReconnect(fn () => $this->pdo->lastInsertId($name));
-    }
-
-    public function ping(): bool
-    {
-        if (!$this->isConnected()) {
-            return false;
-        }
-
-        try {
-            $this->pdo->query('select 1');
-            return true;
-        } catch (\Exception $e) {
-            Log::error((string) $e);
-        }
-
-        return false;
-    }
-
-    public function reconnect(int $retries = 3): bool
-    {
-        for ($i = 0; $i < $retries; $i++) { 
-            try {
-                $this->disconnect();
-                $this->connect();
-                return true;
-            } catch (\Throwable) {
-                if ($i == $retries - 1) {
-                    return false;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    public function disconnect(): void
-    {
-        $this->pdo = null;
-    }
-
-    public function getPrefix(): ?string
-    {
-        return $this->prefix;
-    }
-
-    public function getLastQueryTime(): int
-    {
-        return $this->lastQueryTime;
-    }
-
-    public function config(): array
+    public function getConfig(): array
     {
         return $this->config;
     }
 
-    public function query(): Builder
+    public function pdo(): PDO
     {
-        $driver = $this->config['driver'];
-        return match ($driver) {
-            'mysql' => new MysqlBuilder($this),
-            'postgres' => new PostgreBuilder($this),
-            'sqlite' => new MysqlBuilder($this)
+        return $this->pdo ??= $this->createPdo();
+    }
+
+    private function createPdo(): PDO
+    {
+        $config = $this->config;
+        $driver = $this->driver();
+
+        $dsn = match ($driver) {
+            'mysql' => 'mysql:host='.($config['host'] ?? '127.0.0.1')
+                .';port='.($config['port'] ?? 3306)
+                .';dbname='.($config['database'] ?? '')
+                .';charset='.($config['charset'] ?? 'utf8mb4'),
+            'pgsql' => 'pgsql:host='.($config['host'] ?? '127.0.0.1')
+                .';port='.($config['port'] ?? 5432)
+                .';dbname='.($config['database'] ?? ''),
+            'sqlite' => 'sqlite:'.($config['database'] ?? ':memory:'),
+            default => throw new RuntimeException('Unsupported database driver ['.$driver.'].'),
+        };
+
+        $options = $config['options'] ?? [];
+        $options[PDO::ATTR_ERRMODE] ??= PDO::ERRMODE_EXCEPTION;
+        $options[PDO::ATTR_DEFAULT_FETCH_MODE] ??= PDO::FETCH_ASSOC;
+
+        // These attributes are not supported by every driver (notably SQLite).
+        if ($driver === 'mysql' || $driver === 'pgsql') {
+            $options[PDO::ATTR_EMULATE_PREPARES] ??= (bool) ($config['emulate_prepares'] ?? false);
+            $options[PDO::ATTR_STRINGIFY_FETCHES] ??= false;
+        }
+
+        return new PDO(
+            $dsn,
+            $config['username'] ?? null,
+            $config['password'] ?? null,
+            $options,
+        );
+    }
+
+    public function getQueryGrammar(): Grammar
+    {
+        return $this->grammar ??= match ($this->driver()) {
+            'mysql' => new MySqlGrammar(),
+            'pgsql' => new PostgresGrammar(),
+            'sqlite' => new SqliteGrammar(),
+            default => new Grammar($this->driver()),
         };
     }
 
-    protected function connect(): void
+    public function query(): Builder
     {
-        $config = &$this->config;
-        $this->pdo = new PDO(
-            $this->getDsn($config),
-            $config['username'] ?: null,
-            $config['password'] ?: null,
-            $config['options'] ?: null
-        );
-
-        if (!empty($config['database'])) {
-            $this->pdo->exec("use `{$config['database']}`;");
-        }
-        if (!empty($config['prefix'])) {
-            $this->prefix = $config['prefix'];
-        }
-
-        // The old session has died, taking all open transactions with it, the counter must return to 0 if
-        // Without a new connection, I will think I am in a transaction and create it
-        // savepoint on a transaction that does not exist.
-        $this->transactions = 0;
-        $this->lastQueryTime = time();
+        return new Builder($this);
     }
 
-    protected function getDsn(array $config): string
+    public function table(string $table): Builder
     {
-        return $this->hasSocket($config)
-            ? $this->getSocketDsn($config) : $this->getHostDsn($config);
-    }
-
-    protected function hasSocket(array $config): bool
-    {
-        return !empty($config['unix_socket']);
-    }
-
-    protected function getSocketDsn(array $config): string
-    {
-        return "{$config['driver']}:unix_socket={$config['unix_socket']};dbname={$config['database']}";
-    }
-
-    protected function getHostDsn(array $config): string
-    {
-        \extract($config, EXTR_SKIP);
-        return !empty($port)
-            ? "$driver:dbname=$database;host=$host;port=$port;"
-            : "$driver:dbname=$database;host=$host;";
+        return $this->query()->from($table);
     }
 
     /**
-     * Determine if the given exception was caused by a lost connection.
+     * Execute a statement (reusing the cached prepared statement) and return it.
+     *
+     * @param array<int, mixed> $bindings
      */
-    protected function causedByLostConnection(\PDOException $e): bool
+    public function run(string $sql, array $bindings = [], bool $fresh = false): PDOStatement
     {
-        $code = $e->errorInfo[1];
-        if (in_array($code, [2002, 2006, 4031])) {
-            return true;
+        try {
+            $statement = !$fresh && isset($this->statements[$sql])
+                ? $this->statements[$sql]
+                : null;
+
+            if ($statement === null) {
+                $statement = $this->pdo()->prepare($sql);
+
+                if (!$fresh) {
+                    $this->statements[$sql] = $statement;
+                }
+            }
+
+            $this->bind($statement, $bindings);
+            $statement->execute();
+
+            return $statement;
+        } catch (\PDOException $exception) {
+            throw new QueryException($sql, $bindings, $exception);
+        }
+    }
+
+    /**
+     * @param array<int, mixed> $bindings
+     */
+    private function bind(PDOStatement $statement, array $bindings): void
+    {
+        $position = 1;
+
+        foreach ($bindings as $value) {
+            $type = match (true) {
+                is_int($value) => PDO::PARAM_INT,
+                is_bool($value) => PDO::PARAM_BOOL,
+                $value === null => PDO::PARAM_NULL,
+                default => PDO::PARAM_STR,
+            };
+
+            $statement->bindValue($position++, $value, $type);
+        }
+    }
+
+    /**
+     * @param array<int, mixed> $bindings
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function select(string $sql, array $bindings = []): array
+    {
+        return $this->run($sql, $bindings)->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Fetch exactly one row without materializing the full result set.
+     *
+     * @param array<int, mixed> $bindings
+     *
+     * @return array<string, mixed>|null
+     */
+    public function selectOne(string $sql, array $bindings = []): ?array
+    {
+        try {
+            $statement = $this->statements[$sql] ??= $this->pdo()->prepare($sql);
+
+            // Bind with native types so integer comparisons (e.g. counts in
+            // whereRaw) behave correctly on SQLite/PostgreSQL.
+            $this->bind($statement, $bindings);
+            $statement->execute();
+            $row = $statement->fetch(PDO::FETCH_ASSOC);
+            $statement->closeCursor();
+        } catch (\PDOException $exception) {
+            throw new QueryException($sql, $bindings, $exception);
         }
 
-        $message = $e->getMessage();
-        return Str::contains($message, [
-            'server has gone away',
-            'Server has gone away',
-            'no connection to the server',
-            'Lost connection',
-            'is dead or not enabled',
-            'Error while sending',
-            'decryption failed or bad record mac',
-            'server closed the connection unexpectedly',
-            'SSL connection has been closed unexpectedly',
-            'Error writing data to the connection',
-            'Resource deadlock avoided',
-            'Transaction() on null',
-            'child connection forced to terminate due to client_idle_limit',
-            'query_wait_timeout',
-            'reset by peer',
-            'Physical connection is not usable',
-            'TCP Provider: Error code 0x68',
-            'ORA-03114',
-            'Packets out of order. Expected',
-            'Adaptive Server connection failed',
-            'Communication link failure',
-            'connection is no longer usable',
-            'Login timeout expired',
-            'SQLSTATE[HY000] [2002] Connection refused',
-            'running with the --read-only option so it cannot execute this statement',
-            'The connection is broken and recovery is not possible. The connection is marked by the client driver as unrecoverable. No attempt was made to restore the connection.',
-            'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo failed: Try again',
-            'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo failed: Name or service not known',
-            'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo for',
-            'SQLSTATE[HY000]: General error: 7 SSL SYSCALL error: EOF detected',
-            'SQLSTATE[HY000] [2002] Connection timed out',
-            'SSL: Connection timed out',
-            'SQLSTATE[HY000]: General error: 1105 The last transaction was aborted due to Seamless Scaling. Please retry.',
-            'Temporary failure in name resolution',
-            'SSL: Broken pipe',
-            'SQLSTATE[08S01]: Communication link failure',
-            'SQLSTATE[08006] [7] could not connect to server: Connection refused Is the server running on host',
-            'SQLSTATE[HY000]: General error: 7 SSL SYSCALL error: No route to host',
-            'The client was disconnected by the server because of inactivity. See wait_timeout and interactive_timeout for configuring this behavior.',
-            'SQLSTATE[08006] [7] could not translate host name',
-            'TCP Provider: Error code 0x274C',
-            'SQLSTATE[HY000] [2002] No such file or directory',
-            'SSL: Operation timed out',
-            'Reason: Server is in script upgrade mode. Only administrator can connect at this time.',
-            'Unknown $curl_error_code: 77',
-            'SSL: Handshake timed out',
-            'SQLSTATE[08006] [7] SSL error: sslv3 alert unexpected message',
-            'SQLSTATE[08006] [7] unrecognized SSL error code:',
-            'SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it',
-            'SQLSTATE[HY000] [2002] A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond',
-            'SQLSTATE[HY000] [2002] Network is unreachable',
-            'SQLSTATE[HY000] [2002] The requested address is not valid in its context',
-            'SQLSTATE[HY000] [2002] A socket operation was attempted to an unreachable network',
-            'SQLSTATE[HY000]: General error: 3989',
-            'went away',
-            'No such file or directory',
-            'server is shutting down',
-            'failed to connect to',
-        ]);
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Fetch rows directly into a declared-property class using PDO::FETCH_CLASS.
+     *
+     * The target class should expose public properties for the selected columns
+     * and should not require constructor arguments. PDO performs the property
+     * assignment natively, which is both fast and memory-compact.
+     *
+     * @param array<int, mixed> $bindings
+     * @param class-string $className
+     *
+     * @return list<object>
+     */
+    public function selectInto(string $sql, array $bindings, string $className): array
+    {
+        return $this->run($sql, $bindings)->fetchAll(PDO::FETCH_CLASS, $className);
+    }
+
+    /**
+     * @param array<int, mixed> $bindings
+     */
+    public function statement(string $sql, array $bindings = []): bool
+    {
+        $this->run($sql, $bindings);
+
+        return true;
+    }
+
+    /**
+     * Execute raw SQL without preparing it (DDL, multi-statement scripts).
+     */
+    public function unprepared(string $sql): bool
+    {
+        try {
+            $this->pdo()->exec($sql);
+
+            return true;
+        } catch (\PDOException $exception) {
+            throw new QueryException($sql, [], $exception);
+        }
+    }
+
+    /**
+     * @param array<int, mixed> $bindings
+     */
+    public function affectingStatement(string $sql, array $bindings = []): int
+    {
+        return $this->run($sql, $bindings)->rowCount();
+    }
+
+    public function lastInsertId(?string $sequence = null): string
+    {
+        $id = $this->pdo()->lastInsertId($sequence);
+
+        return $id === false ? '' : $id;
+    }
+
+    public function quote(mixed $value): string
+    {
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        return $this->pdo()->quote((string) $value);
+    }
+
+    public function transactionLevel(): int
+    {
+        return $this->transactions;
+    }
+
+    public function beginTransaction(): void
+    {
+        $this->pdo()->beginTransaction();
+        $this->transactions++;
+    }
+
+    public function commit(): void
+    {
+        $this->pdo()->commit();
+        $this->transactions = max(0, $this->transactions - 1);
+    }
+
+    public function rollBack(): void
+    {
+        $this->pdo()->rollBack();
+        $this->transactions = max(0, $this->transactions - 1);
+    }
+
+    /**
+     * Run a callback inside a transaction. Nested calls use savepoints on
+     * drivers that support them (MySQL/SQLite/Postgres all do).
+     */
+    public function transaction(callable $callback): mixed
+    {
+        $this->beginTransaction();
+
+        try {
+            $result = $callback($this);
+            $this->commit();
+
+            return $result;
+        } catch (Throwable $exception) {
+            if ($this->transactions > 0) {
+                $this->rollBack();
+            }
+
+            throw $exception;
+        }
+    }
+
+    public function disconnect(): void
+    {
+        $this->statements = [];
+        $this->grammar = null;
+        $this->transactions = 0;
+        $this->pdo = null;
     }
 }

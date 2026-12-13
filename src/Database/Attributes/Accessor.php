@@ -1,16 +1,21 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ryra\Core\Database\Attributes;
 
 use Attribute;
 
+/**
+ * Marks a method as an accessor for the given attribute.
+ *
+ * #[Accessor('full_name')]
+ * public function computeFullName(mixed $value): string { ... }
+ */
 #[Attribute(Attribute::TARGET_METHOD)]
-class Accessor
+final class Accessor
 {
-    public function __construct(protected string $attribute) {}
-
-    public function __toString(): string
+    public function __construct(public readonly string $attribute)
     {
-        return $this->attribute;
     }
 }

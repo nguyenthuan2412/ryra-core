@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ryra\Core\Database\Metadata;
+
+use ReflectionClass;
+use Ryra\Core\Database\Attributes\Accessor;
+use Ryra\Core\Database\Attributes\Appends;
+use Ryra\Core\Database\Attributes\Casts;
+use Ryra\Core\Database\Attributes\Fillable;
+use Ryra\Core\Database\Attributes\Guarded;
+use Ryra\Core\Database\Attributes\Hidden;
+use Ryra\Core\Database\Attributes\Mutator;
+use Ryra\Core\Database\Attributes\PrimaryKey;
+use Ryra\Core\Database\Attributes\SoftDeletes;
+use Ryra\Core\Database\Attributes\Table;
+use Ryra\Core\Database\Attributes\Timestamps;
+use Ryra\Core\Database\Support\Str;
+
+/**
+ * Process-local metadata cache.
+ *
+ * A single reflection pass per class produces a Metadata object which is then
+ * reused for the lifetime of the request/worker. No attributes are reflected at
+ * query time.
+ */
+final class MetadataCache
+{
+    /** @var array<class-string, Metadata> */
+    private static array $cache = [];
+
+    /**
+     * @param class-string $class
+     */
+    public static function get(string $class): Metadata
+    {
+        return self::$cache[$class] ??= self::build($class);
+    }
+
+    public static function flush(): void
+    {
+        self::$cache = [];
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private static function build(string $class): Metadata
+    {
+        $meta = new Metadata();
+        $meta->class = $class;
+        $ref = new ReflectionClass($class);
+
+        self::applyTable($ref, $meta);
+        self::applyPrimaryKey($ref, $meta);
+        self::applyTimestamps($ref, $meta);
+        self::applySoftDeletes($ref, $meta);
+        self::applyCasts($ref, $meta);
+        self::applyMassAssignment($ref, $meta);
+        self::applySerialization($ref, $meta);
+        self::applyAccessorsAndMutators($ref, $meta);
+
+        // Pre-compute hash sets so hot paths use isset() instead of in_array().
+        $meta->hiddenSet = array_fill_keys($meta->hidden, true);
+        $meta->fillableSet = array_fill_keys($meta->fillable, true);
+        $meta->guardedSet = array_fill_keys($meta->guarded, true);
+
+        return $meta;
+    }
+
+    private static function applyTable(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getAttributes(Table::class) as $attribute) {
+            /** @var Table $table */
+            $table = $attribute->newInstance();
+            $meta->table = $table->name;
+            $meta->connection = $table->connection;
+
+            return;
+        }
+
+        $meta->table = Str::tableize($meta->class);
+    }
+
+    private static function applyPrimaryKey(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getAttributes(PrimaryKey::class) as $attribute) {
+            /** @var PrimaryKey $key */
+            $key = $attribute->newInstance();
+            $meta->primaryKey = $key->column;
+            $meta->incrementing = $key->incrementing;
+            $meta->keyType = $key->type;
+
+            return;
+        }
+    }
+
+    private static function applyTimestamps(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getAttributes(Timestamps::class) as $attribute) {
+            /** @var Timestamps $timestamps */
+            $timestamps = $attribute->newInstance();
+            $meta->timestamps = true;
+            $meta->createdAt = $timestamps->createdAt;
+            $meta->updatedAt = $timestamps->updatedAt;
+
+            return;
+        }
+    }
+
+    private static function applySoftDeletes(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getAttributes(SoftDeletes::class) as $attribute) {
+            /** @var SoftDeletes $softDeletes */
+            $softDeletes = $attribute->newInstance();
+            $meta->softDeletes = true;
+            $meta->deletedAt = $softDeletes->column;
+
+            return;
+        }
+    }
+
+    private static function applyCasts(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getAttributes(Casts::class) as $attribute) {
+            /** @var Casts $casts */
+            $casts = $attribute->newInstance();
+
+            foreach ($casts->map as $attributeName => $cast) {
+                $meta->casts[$attributeName] = $cast;
+            }
+        }
+    }
+
+    private static function applyMassAssignment(ReflectionClass $ref, Metadata $meta): void
+    {
+        $fillable = [];
+
+        foreach ($ref->getAttributes(Fillable::class) as $attribute) {
+            /** @var Fillable $definition */
+            $definition = $attribute->newInstance();
+            $fillable = array_merge($fillable, $definition->columns);
+        }
+
+        if ($fillable !== []) {
+            $meta->fillable = array_values(array_unique($fillable));
+            $meta->guarded = [];
+        }
+
+        $guarded = [];
+
+        foreach ($ref->getAttributes(Guarded::class) as $attribute) {
+            /** @var Guarded $definition */
+            $definition = $attribute->newInstance();
+            $guarded = array_merge($guarded, $definition->columns);
+        }
+
+        if ($guarded !== []) {
+            $meta->guarded = array_values(array_unique($guarded));
+        }
+    }
+
+    private static function applySerialization(ReflectionClass $ref, Metadata $meta): void
+    {
+        $hidden = [];
+
+        foreach ($ref->getAttributes(Hidden::class) as $attribute) {
+            /** @var Hidden $definition */
+            $definition = $attribute->newInstance();
+            $hidden = array_merge($hidden, $definition->columns);
+        }
+
+        $meta->hidden = array_values(array_unique($hidden));
+
+        $appends = [];
+
+        foreach ($ref->getAttributes(Appends::class) as $attribute) {
+            /** @var Appends $definition */
+            $definition = $attribute->newInstance();
+            $appends = array_merge($appends, $definition->attributes);
+        }
+
+        $meta->appends = array_values(array_unique($appends));
+    }
+
+    private static function applyAccessorsAndMutators(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getMethods() as $method) {
+            foreach ($method->getAttributes(Accessor::class) as $attribute) {
+                /** @var Accessor $accessor */
+                $accessor = $attribute->newInstance();
+                $meta->accessors[$accessor->attribute] = $method->getName();
+            }
+
+            foreach ($method->getAttributes(Mutator::class) as $attribute) {
+                /** @var Mutator $mutator */
+                $mutator = $attribute->newInstance();
+                $meta->mutators[$mutator->attribute] = $method->getName();
+            }
+        }
+    }
+}

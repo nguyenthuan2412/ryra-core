@@ -1,41 +1,79 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ryra\Core\Database\Query;
 
-class JoinClause extends Builder
+/**
+ * Fluent join condition builder used by closures passed to Builder::join().
+ *
+ * $query->join('posts', function (JoinClause $join) {
+ *     $join->on('posts.user_id', '=', 'users.id')
+ *          ->where('posts.published', '=', 1);
+ * });
+ */
+final class JoinClause
 {
-    public function on(string $first, string $second, string $condition = '='): static
-    {
-        return $this->whereColumn($first, $second, $condition);
+    /** @var list<array<string, mixed>> */
+    public array $wheres = [];
+
+    /** @var list<mixed> */
+    public array $bindings = [];
+
+    public function __construct(
+        public readonly string $table,
+        public readonly string $type = 'inner',
+    ) {
     }
 
-    public function orOn(string $first, string $second, string $condition = '='): static
+    public function on(string $first, string $operator, string $second): self
     {
-        return $this->whereColumn($first, $second, $condition, 'or');
+        $this->wheres[] = [
+            'first' => $first,
+            'operator' => $operator,
+            'second' => $second,
+            'boolean' => 'and',
+        ];
+
+        return $this;
     }
 
-    public function getBindings(): array
+    public function orOn(string $first, string $operator, string $second): self
     {
-        if (is_string($this->table)) {
-            return $this->bindings['condition'];
-        }
+        $this->wheres[] = [
+            'first' => $first,
+            'operator' => $operator,
+            'second' => $second,
+            'boolean' => 'or',
+        ];
 
-        return array_merge(
-            $this->table->getBindings(),
-            $this->bindings['condition']
-        );
+        return $this;
     }
 
-    protected function buildCondition(array $conditions = [], string $prefix = 'where '): string
+    public function where(string $column, string $operator, mixed $value): self
     {
-        return parent::buildCondition($conditions, 'on ');
+        $this->wheres[] = [
+            'first' => $column,
+            'operator' => $operator,
+            'second' => '?',
+            'boolean' => 'and',
+            'value' => $value,
+        ];
+        $this->bindings[] = $value;
+
+        return $this;
     }
 
-    public function toSql(): string
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
     {
-        if ($this->wrap) {
-            return "{$this->getTable()} as `{$this->getPrefix()}{$this->wrap}` {$this->buildCondition()}";
-        }
-        return "{$this->getTable()} {$this->buildCondition()}";
+        return [
+            'table' => $this->table,
+            'type' => $this->type,
+            'wheres' => $this->wheres,
+            'bindings' => $this->bindings,
+        ];
     }
 }

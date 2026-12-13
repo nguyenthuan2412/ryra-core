@@ -1,16 +1,21 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ryra\Core\Database\Attributes;
 
 use Attribute;
 
+/**
+ * Marks a method as a mutator for the given attribute.
+ *
+ * #[Mutator('password')]
+ * public function hashPassword(mixed $value): string { ... }
+ */
 #[Attribute(Attribute::TARGET_METHOD)]
-class Mutator
+final class Mutator
 {
-    public function __construct(protected string $attribute) {}
-
-    public function __toString(): string
+    public function __construct(public readonly string $attribute)
     {
-        return $this->attribute;
     }
 }
