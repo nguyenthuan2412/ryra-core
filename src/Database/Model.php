@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Ryra\Core\Database;
 
 use ArrayAccess;
+use ArrayIterator;
 use Closure;
+use IteratorAggregate;
 use JsonSerializable;
+use Traversable;
 use Ryra\Core\Database\Casts\CastsAttributes;
 use Ryra\Core\Database\Exceptions\ModelNotFoundException;
 use Ryra\Core\Database\Exceptions\RelationNotFoundException;
@@ -47,7 +50,7 @@ use Ryra\Core\Database\Support\Str;
  *  - $original shares the row array via copy-on-write, so its memory cost is a
  *    zval until the model is actually mutated.
  */
-abstract class Model implements ArrayAccess, JsonSerializable
+abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 {
     /** @var array<string, mixed> */
     protected array $attributes = [];
@@ -1550,6 +1553,26 @@ abstract class Model implements ArrayAccess, JsonSerializable
     public static function __callStatic(string $method, array $parameters): mixed
     {
         return (new static())->{$method}(...$parameters);
+    }
+
+    /**
+     * Iterate over the model attributes.
+     *
+     * Values are resolved through getAttribute(), so casts and accessors are
+     * applied, making `foreach ($model as $key => $value)` behave like the
+     * underlying database row.
+     *
+     * @return Traversable<string, mixed>
+     */
+    public function getIterator(): Traversable
+    {
+        $attributes = [];
+
+        foreach ($this->attributes as $key => $_) {
+            $attributes[$key] = $this->getAttribute($key);
+        }
+
+        return new ArrayIterator($attributes);
     }
 
     public function offsetExists(mixed $offset): bool
