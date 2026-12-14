@@ -364,6 +364,11 @@ final class Connection
         $this->disconnect();
     }
 
+    public function __call(string $method, array $parameters): mixed
+    {
+        return $this->query()->{$method}(...$parameters);
+    }
+
     public function disconnect(): void
     {
         $this->statements = [];
