@@ -8,6 +8,7 @@ use ReflectionClass;
 use Ryra\Core\Database\Attributes\Accessor;
 use Ryra\Core\Database\Attributes\Appends;
 use Ryra\Core\Database\Attributes\Casts;
+use Ryra\Core\Database\Attributes\Event;
 use Ryra\Core\Database\Attributes\Fillable;
 use Ryra\Core\Database\Attributes\Guarded;
 use Ryra\Core\Database\Attributes\Hidden;
@@ -16,6 +17,7 @@ use Ryra\Core\Database\Attributes\PrimaryKey;
 use Ryra\Core\Database\Attributes\SoftDeletes;
 use Ryra\Core\Database\Attributes\Table;
 use Ryra\Core\Database\Attributes\Timestamps;
+use Ryra\Core\Database\Model;
 use Ryra\Core\Database\Support\Str;
 
 /**
@@ -60,6 +62,7 @@ final class MetadataCache
         self::applyMassAssignment($ref, $meta);
         self::applySerialization($ref, $meta);
         self::applyAccessorsAndMutators($ref, $meta);
+        self::applyEvents($ref, $meta);
 
         // Pre-compute hash sets so hot paths use isset() instead of in_array().
         $meta->hiddenSet = array_fill_keys($meta->hidden, true);
@@ -197,6 +200,48 @@ final class MetadataCache
                 /** @var Mutator $mutator */
                 $mutator = $attribute->newInstance();
                 $meta->mutators[$mutator->attribute] = $method->getName();
+            }
+        }
+    }
+
+    private static function applyEvents(ReflectionClass $ref, Metadata $meta): void
+    {
+        foreach ($ref->getMethods() as $method) {
+            foreach ($method->getAttributes(Event::class) as $attribute) {
+                /** @var Event $event */
+                $event = $attribute->newInstance();
+                $meta->events[$event->event][] = $method->getName();
+            }
+        }
+
+        self::registerEvents($meta);
+    }
+
+    /**
+     * Register the model-declared #[Event] methods on the global dispatcher.
+     */
+    private static function registerEvents(Metadata $meta): void
+    {
+        if ($meta->events === []) {
+            return;
+        }
+
+        $dispatcher = Model::getEventDispatcher();
+
+        if ($dispatcher === null) {
+            return;
+        }
+
+        foreach ($meta->events as $event => $methods) {
+            foreach ($methods as $methodName) {
+                $dispatcher->listen(
+                    $meta->class::eventName($event),
+                    static function (object $model) use ($methodName): void {
+                        if (method_exists($model, $methodName)) {
+                            $model->{$methodName}();
+                        }
+                    },
+                );
             }
         }
     }

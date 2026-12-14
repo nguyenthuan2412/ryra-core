@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ryra\Core\Database\Metadata;
 
 /**
- * Immutable-at-runtime description of a model class.
+ * Description of a model class.
  *
  * Reflection is performed only once per class (see MetadataCache), then every
  * query / hydration reads plain arrays here. Membership checks use hash sets
@@ -65,4 +65,7 @@ final class Metadata
 
     /** @var array<string, string> attribute => method name */
     public array $mutators = [];
+
+    /** @var array<string, list<string>> event => method names */
+    public array $events = [];
 }

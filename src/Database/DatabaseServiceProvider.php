@@ -10,9 +10,9 @@ use Ryra\Core\Container\ServiceProvider;
  * Registers the database services and connects model events to the
  * application-level event dispatcher.
  *
- * Model events are dispatched as "eloquent.{event}: {ModelClass}":
+ * Model events are dispatched as "model:{ModelClass}.{event}":
  *
- *     $events->listen('eloquent.saved: App\Models\User', function (User $user) {
+ *     $events->listen('model:App\Models\User.saved', function (User $user) {
  *         // ...
  *     });
  */
