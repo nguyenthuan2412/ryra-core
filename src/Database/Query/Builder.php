@@ -31,7 +31,7 @@ use Ryra\Core\Database\Support\Str;
  */
 class Builder
 {
-    public ?string $table = null;
+    public string|Expression|null $table = null;
 
     /** @var list<string|Expression> */
     public array $columns = ['*'];
@@ -58,7 +58,16 @@ class Builder
     public ?int $offset = null;
 
     /** @var array<string, list<mixed>> */
-    public array $bindings = ['select' => [], 'group' => [], 'order' => []];
+    public array $bindings = ['select' => [], 'from' => [], 'group' => [], 'order' => []];
+
+    /** @var list<array{query: Builder, all: bool}> */
+    public array $unions = [];
+
+    /** Raw lock clause, e.g. "for update". */
+    public ?string $lock = null;
+
+    /** Optional flat override for where bindings (setBindings/addBinding). */
+    protected ?array $whereBindingsOverride = null;
 
     /** @var list<string> */
     public array $eagerLoad = [];
@@ -137,9 +146,69 @@ class Builder
      * FROM / SELECT
      * ------------------------------------------------------------------ */
 
-    public function from(string $table, ?string $alias = null): static
+    public function from(string|Expression $table, ?string $alias = null): static
     {
+        if ($table instanceof Expression) {
+            $this->table = $alias === null
+                ? $table
+                : new Expression($table->value.' as '.$this->getGrammar()->wrap($alias));
+
+            return $this;
+        }
+
         $this->table = $alias !== null ? $table.' as '.$alias : $table;
+
+        return $this;
+    }
+
+    public function fromRaw(Expression|string $expression, array $bindings = []): static
+    {
+        $this->table = $expression instanceof Expression ? $expression : new Expression($expression);
+        $this->bindings['from'] = array_merge($this->bindings['from'], $bindings);
+
+        return $this;
+    }
+
+    public function fromSub(Builder|Closure|string $query, string $as): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        if ($query instanceof Builder) {
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+        } else {
+            $sql = $query;
+            $bindings = [];
+        }
+
+        $this->table = new Expression('('.$sql.') as '.$this->getGrammar()->wrap($as));
+        $this->bindings['from'] = array_merge($this->bindings['from'], $bindings);
+
+        return $this;
+    }
+
+    public function selectSub(Builder|Closure|string $query, string $as): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        if ($query instanceof Builder) {
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+        } else {
+            $sql = $query;
+            $bindings = [];
+        }
+
+        $this->columns[] = new Expression('('.$sql.') as '.$this->getGrammar()->wrap($as));
+        $this->bindings['select'] = array_merge($this->bindings['select'], $bindings);
 
         return $this;
     }
@@ -152,13 +221,13 @@ class Builder
         return $this;
     }
 
-    public function addSelect(string|Expression ...$columns): static
+    public function addSelect(array|string|Expression ...$columns): static
     {
         if ($this->columns === ['*']) {
             $this->columns = [];
         }
 
-        foreach ($columns as $column) {
+        foreach ($this->flatten($columns) as $column) {
             $this->columns[] = $column;
         }
 
@@ -177,8 +246,12 @@ class Builder
         return $this;
     }
 
-    public function distinct(): static
+    public function distinct(string|Expression ...$columns): static
     {
+        if ($columns !== []) {
+            $this->columns = $columns;
+        }
+
         $this->distinct = true;
 
         return $this;
@@ -250,8 +323,23 @@ class Builder
         return $this;
     }
 
-    public function whereIn(string $column, array $values, string $boolean = 'and', bool $not = false): static
+    public function whereIn(string $column, array|Builder|Closure $values, string $boolean = 'and', bool $not = false): static
     {
+        if ($values instanceof Builder || $values instanceof Closure) {
+            $query = $this->resolveQuery($values);
+
+            $this->wheres[] = [
+                'type' => 'in_sub',
+                'column' => $column,
+                'sub' => $query->toSql(),
+                'boolean' => $boolean,
+                'not' => $not,
+                'bindings' => $query->getBindings(),
+            ];
+
+            return $this;
+        }
+
         $values = array_values($values);
 
         $this->wheres[] = [
@@ -266,12 +354,12 @@ class Builder
         return $this;
     }
 
-    public function whereNotIn(string $column, array $values, string $boolean = 'and'): static
+    public function whereNotIn(string $column, array|Builder|Closure $values, string $boolean = 'and'): static
     {
         return $this->whereIn($column, $values, $boolean, true);
     }
 
-    public function orWhereIn(string $column, array $values): static
+    public function orWhereIn(string $column, array|Builder|Closure $values): static
     {
         return $this->whereIn($column, $values, 'or');
     }
@@ -316,8 +404,13 @@ class Builder
         return $this;
     }
 
-    public function whereColumn(string $first, string $operator, string $second, string $boolean = 'and'): static
+    public function whereColumn(string $first, string $operator, ?string $second = null, string $boolean = 'and'): static
     {
+        if ($second === null) {
+            $second = $operator;
+            $operator = '=';
+        }
+
         $this->wheres[] = [
             'type' => 'column',
             'first' => $first,
@@ -347,6 +440,15 @@ class Builder
         $query = new static($this->connection);
         $callback($query);
 
+        return $this->addNestedWhereQuery($query, $boolean, $not);
+    }
+
+    protected function addNestedWhereQuery(Builder $query, string $boolean = 'and', bool $not = false): static
+    {
+        if ($query->wheres === []) {
+            return $this;
+        }
+
         $this->wheres[] = [
             'type' => 'nested',
             'query' => $query,
@@ -358,10 +460,9 @@ class Builder
         return $this;
     }
 
-    public function whereExists(Closure $callback, string $boolean = 'and', bool $not = false): static
+    public function whereExists(Closure|Builder $callback, string $boolean = 'and', bool $not = false): static
     {
-        $query = new static($this->connection);
-        $callback($query);
+        $query = $this->resolveQuery($callback);
 
         $this->wheres[] = [
             'type' => 'exists',
@@ -372,6 +473,495 @@ class Builder
         ];
 
         return $this;
+    }
+
+    protected function resolveQuery(Builder|Closure|string $query): Builder
+    {
+        if ($query instanceof Builder) {
+            return $query;
+        }
+
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+
+            return $builder;
+        }
+
+        $builder = new static($this->connection);
+        $builder->columns = [new Expression($query)];
+
+        return $builder;
+    }
+
+    public function whereNot(Closure|string|array $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    {
+        if ($column instanceof Closure) {
+            return $this->whereNested($column, $boolean, true);
+        }
+
+        $query = new static($this->connection);
+        $argc = func_num_args();
+
+        if (is_array($column)) {
+            $query->where($column);
+        } elseif ($argc <= 2) {
+            $query->where($column, '=', $operator);
+        } else {
+            $query->where($column, $operator, $value);
+        }
+
+        return $this->addNestedWhereQuery($query, $boolean, true);
+    }
+
+    public function orWhereNot(Closure|string|array $column, mixed $operator = null, mixed $value = null): static
+    {
+        if ($column instanceof Closure) {
+            return $this->whereNested($column, 'or', true);
+        }
+
+        $query = new static($this->connection);
+        $argc = func_num_args();
+
+        if (is_array($column)) {
+            $query->where($column);
+        } elseif ($argc <= 2) {
+            $query->where($column, '=', $operator);
+        } else {
+            $query->where($column, $operator, $value);
+        }
+
+        return $this->addNestedWhereQuery($query, 'or', true);
+    }
+
+    public function whereNone(array $columns, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    {
+        $argc = func_num_args();
+
+        return $this->whereNot(function (Builder $query) use ($columns, $operator, $value, $argc): void {
+            foreach ($columns as $index => $column) {
+                $method = $index === 0 ? 'where' : 'orWhere';
+
+                if ($argc <= 2) {
+                    $query->{$method}($column, '=', $operator);
+                } else {
+                    $query->{$method}($column, $operator, $value);
+                }
+            }
+        }, $boolean);
+    }
+
+    public function orWhereNone(array $columns, mixed $operator = null, mixed $value = null): static
+    {
+        $argc = func_num_args();
+        $query = new static($this->connection);
+
+        foreach ($columns as $index => $column) {
+            $method = $index === 0 ? 'where' : 'orWhere';
+
+            if ($argc <= 2) {
+                $query->{$method}($column, '=', $operator);
+            } else {
+                $query->{$method}($column, $operator, $value);
+            }
+        }
+
+        return $this->addNestedWhereQuery($query, 'or', true);
+    }
+
+    public function orWhereColumn(string $first, string $operator, ?string $second = null): static
+    {
+        if ($second === null) {
+            $second = $operator;
+            $operator = '=';
+        }
+
+        return $this->whereColumn($first, $operator, $second, 'or');
+    }
+
+    public function orWhereRaw(string $sql, array $bindings = []): static
+    {
+        return $this->whereRaw($sql, $bindings, 'or');
+    }
+
+    public function orWhereNotIn(string $column, array|Builder|Closure $values): static
+    {
+        return $this->whereNotIn($column, $values, 'or');
+    }
+
+    public function orWhereNotNull(string $column, ?string $scope = null): static
+    {
+        return $this->whereNotNull($column, 'or', $scope);
+    }
+
+    public function orWhereBetween(string $column, array $values): static
+    {
+        return $this->whereBetween($column, $values, 'or');
+    }
+
+    public function whereNotBetween(string $column, array $values, string $boolean = 'and'): static
+    {
+        return $this->whereBetween($column, $values, $boolean, true);
+    }
+
+    public function orWhereNotBetween(string $column, array $values): static
+    {
+        return $this->whereBetween($column, $values, 'or', true);
+    }
+
+    public function orWhereExists(Closure|Builder $callback): static
+    {
+        return $this->whereExists($callback, 'or');
+    }
+
+    public function whereNotExists(Closure|Builder $callback, string $boolean = 'and'): static
+    {
+        return $this->whereExists($callback, $boolean, true);
+    }
+
+    public function orWhereNotExists(Closure|Builder $callback): static
+    {
+        return $this->whereExists($callback, 'or', true);
+    }
+
+    public function whereLike(string $column, string $value, bool $caseSensitive = false, string $boolean = 'and', bool $not = false): static
+    {
+        $this->wheres[] = [
+            'type' => 'like',
+            'column' => $column,
+            'value' => $value,
+            'case_sensitive' => $caseSensitive,
+            'boolean' => $boolean,
+            'not' => $not,
+            'bindings' => [$value],
+        ];
+
+        return $this;
+    }
+
+    public function orWhereLike(string $column, string $value, bool $caseSensitive = false): static
+    {
+        return $this->whereLike($column, $value, $caseSensitive, 'or');
+    }
+
+    public function whereNotLike(string $column, string $value, bool $caseSensitive = false, string $boolean = 'and'): static
+    {
+        return $this->whereLike($column, $value, $caseSensitive, $boolean, true);
+    }
+
+    public function orWhereNotLike(string $column, string $value, bool $caseSensitive = false): static
+    {
+        return $this->whereLike($column, $value, $caseSensitive, 'or', true);
+    }
+
+    public function whereDate(string $column, mixed $operator, mixed $value = null, string $boolean = 'and'): static
+    {
+        return $this->addDateWhere('date', $column, $operator, $value, $boolean, func_num_args());
+    }
+
+    public function orWhereDate(string $column, mixed $operator, mixed $value = null): static
+    {
+        return $this->addDateWhere('date', $column, $operator, $value, 'or', func_num_args());
+    }
+
+    public function whereTime(string $column, mixed $operator, mixed $value = null, string $boolean = 'and'): static
+    {
+        return $this->addDateWhere('time', $column, $operator, $value, $boolean, func_num_args());
+    }
+
+    public function orWhereTime(string $column, mixed $operator, mixed $value = null): static
+    {
+        return $this->addDateWhere('time', $column, $operator, $value, 'or', func_num_args());
+    }
+
+    public function whereDay(string $column, mixed $operator, mixed $value = null, string $boolean = 'and'): static
+    {
+        return $this->addDateWhere('day', $column, $operator, $value, $boolean, func_num_args());
+    }
+
+    public function orWhereDay(string $column, mixed $operator, mixed $value = null): static
+    {
+        return $this->addDateWhere('day', $column, $operator, $value, 'or', func_num_args());
+    }
+
+    public function whereMonth(string $column, mixed $operator, mixed $value = null, string $boolean = 'and'): static
+    {
+        return $this->addDateWhere('month', $column, $operator, $value, $boolean, func_num_args());
+    }
+
+    public function orWhereMonth(string $column, mixed $operator, mixed $value = null): static
+    {
+        return $this->addDateWhere('month', $column, $operator, $value, 'or', func_num_args());
+    }
+
+    public function whereYear(string $column, mixed $operator, mixed $value = null, string $boolean = 'and'): static
+    {
+        return $this->addDateWhere('year', $column, $operator, $value, $boolean, func_num_args());
+    }
+
+    public function orWhereYear(string $column, mixed $operator, mixed $value = null): static
+    {
+        return $this->addDateWhere('year', $column, $operator, $value, 'or', func_num_args());
+    }
+
+    protected function addDateWhere(string $type, string $column, mixed $operator, mixed $value, string $boolean, int $argc): static
+    {
+        if ($argc === 2) {
+            $value = $operator;
+            $operator = '=';
+        }
+
+        $value = $this->normalizeDateValue($type, $value);
+
+        $this->wheres[] = [
+            'type' => $type,
+            'column' => $column,
+            'operator' => (string) $operator,
+            'value' => $value,
+            'boolean' => $boolean,
+            'bindings' => [$value],
+        ];
+
+        return $this;
+    }
+
+    protected function normalizeDateValue(string $type, mixed $value): mixed
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return match ($type) {
+                'date' => $value->format('Y-m-d'),
+                'time' => $value->format('H:i:s'),
+                'day' => (int) $value->format('d'),
+                'month' => (int) $value->format('m'),
+                'year' => (int) $value->format('Y'),
+            };
+        }
+
+        return match ($type) {
+            'day', 'month', 'year' => (int) $value,
+            default => $value,
+        };
+    }
+
+    public function whereIntegerInRaw(string $column, array $values, string $boolean = 'and', bool $not = false): static
+    {
+        $this->wheres[] = [
+            'type' => 'integer_in_raw',
+            'column' => $column,
+            'values' => $values,
+            'boolean' => $boolean,
+            'not' => $not,
+            'bindings' => [],
+        ];
+
+        return $this;
+    }
+
+    public function orWhereIntegerInRaw(string $column, array $values): static
+    {
+        return $this->whereIntegerInRaw($column, $values, 'or');
+    }
+
+    public function whereIntegerNotInRaw(string $column, array $values, string $boolean = 'and'): static
+    {
+        return $this->whereIntegerInRaw($column, $values, $boolean, true);
+    }
+
+    public function orWhereIntegerNotInRaw(string $column, array $values): static
+    {
+        return $this->whereIntegerInRaw($column, $values, 'or', true);
+    }
+
+    public function whereJsonContains(string $column, mixed $value, string $boolean = 'and', bool $not = false, ?string $path = null): static
+    {
+        $driver = $this->getConnection()->driver();
+        $bindings = $this->jsonContainsBindings($value, $path);
+        $values = $driver !== 'mysql' && $driver !== 'pgsql' && is_array($value) && array_is_list($value)
+            ? array_values($value)
+            : null;
+
+        $this->wheres[] = [
+            'type' => 'json_contains',
+            'column' => $column,
+            'value' => $value,
+            'values' => $values,
+            'path' => $path,
+            'boolean' => $boolean,
+            'not' => $not,
+            'bindings' => $bindings,
+        ];
+
+        return $this;
+    }
+
+    public function orWhereJsonContains(string $column, mixed $value, ?string $path = null): static
+    {
+        return $this->whereJsonContains($column, $value, 'or', false, $path);
+    }
+
+    public function whereJsonDoesntContain(string $column, mixed $value, string $boolean = 'and', ?string $path = null): static
+    {
+        return $this->whereJsonContains($column, $value, $boolean, true, $path);
+    }
+
+    public function orWhereJsonDoesntContain(string $column, mixed $value, ?string $path = null): static
+    {
+        return $this->whereJsonContains($column, $value, 'or', true, $path);
+    }
+
+    protected function jsonContainsBindings(mixed $value, ?string $path): array
+    {
+        $driver = $this->getConnection()->driver();
+
+        if ($driver === 'mysql') {
+            $bindings = [json_encode($value)];
+
+            if ($path !== null) {
+                $bindings[] = '$.'.$path;
+            }
+
+            return $bindings;
+        }
+
+        if ($driver === 'pgsql') {
+            return [json_encode($value)];
+        }
+
+        if (is_array($value) && array_is_list($value)) {
+            return array_values($value);
+        }
+
+        return [is_scalar($value) ? $value : json_encode($value)];
+    }
+
+    public function whereJsonLength(string $column, mixed $operator, mixed $value = null, string $boolean = 'and', ?string $path = null): static
+    {
+        return $this->addJsonLength($column, $operator, $value, $boolean, $path, func_num_args());
+    }
+
+    public function orWhereJsonLength(string $column, mixed $operator, mixed $value = null, ?string $path = null): static
+    {
+        return $this->addJsonLength($column, $operator, $value, 'or', $path, func_num_args());
+    }
+
+    protected function addJsonLength(string $column, mixed $operator, mixed $value, string $boolean, ?string $path, int $argc): static
+    {
+        if ($argc === 2) {
+            $value = $operator;
+            $operator = '=';
+        }
+
+        $this->wheres[] = [
+            'type' => 'json_length',
+            'column' => $column,
+            'operator' => (string) $operator,
+            'value' => $value,
+            'path' => $path,
+            'boolean' => $boolean,
+            'bindings' => [$value],
+        ];
+
+        return $this;
+    }
+
+    public function whereJsonOverlaps(string $column, mixed $value, string $boolean = 'and', bool $not = false): static
+    {
+        $values = $this->jsonOverlapsBindings($value);
+
+        $this->wheres[] = [
+            'type' => 'json_overlaps',
+            'column' => $column,
+            'values' => $values,
+            'boolean' => $boolean,
+            'not' => $not,
+            'bindings' => $values,
+        ];
+
+        return $this;
+    }
+
+    public function orWhereJsonOverlaps(string $column, mixed $value): static
+    {
+        return $this->whereJsonOverlaps($column, $value, 'or');
+    }
+
+    public function whereJsonDoesntOverlap(string $column, mixed $value, string $boolean = 'and'): static
+    {
+        return $this->whereJsonOverlaps($column, $value, $boolean, true);
+    }
+
+    public function orWhereJsonDoesntOverlap(string $column, mixed $value): static
+    {
+        return $this->whereJsonOverlaps($column, $value, 'or', true);
+    }
+
+    protected function jsonOverlapsBindings(mixed $value): array
+    {
+        $driver = $this->getConnection()->driver();
+
+        if ($driver === 'mysql' || $driver === 'pgsql') {
+            return [json_encode($value)];
+        }
+
+        return is_array($value) ? array_values($value) : [$value];
+    }
+
+    public function whereFullText(array|string $columns, string $value, ?array $options = null, string $boolean = 'and'): static
+    {
+        $columns = (array) $columns;
+        $driver = $this->getConnection()->driver();
+        $bindings = $driver === 'sqlite'
+            ? array_fill(0, count($columns), '%'.$value.'%')
+            : [$value];
+
+        $this->wheres[] = [
+            'type' => 'fulltext',
+            'columns' => $columns,
+            'value' => $value,
+            'options' => $options ?? [],
+            'boolean' => $boolean,
+            'bindings' => $bindings,
+        ];
+
+        return $this;
+    }
+
+    public function orWhereFullText(array|string $columns, string $value, ?array $options = null): static
+    {
+        return $this->whereFullText($columns, $value, $options, 'or');
+    }
+
+    public function whereSub(string $column, string $operator, Builder|Closure|string $query, string $boolean = 'and'): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        if ($query instanceof Builder) {
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+        } else {
+            $sql = $query;
+            $bindings = [];
+        }
+
+        $this->wheres[] = [
+            'type' => 'sub',
+            'column' => $column,
+            'operator' => $operator,
+            'sub' => $sql,
+            'boolean' => $boolean,
+            'bindings' => $bindings,
+        ];
+
+        return $this;
+    }
+
+    public function orWhereSub(string $column, string $operator, Builder|Closure|string $query): static
+    {
+        return $this->whereSub($column, $operator, $query, 'or');
     }
 
     /**
@@ -459,6 +1049,18 @@ class Builder
         return $this->whereNotNull($column);
     }
 
+    public function withoutTrashed(): static
+    {
+        $this->withoutGlobalScope('softDeletes');
+        $column = $this->model?->getDeletedAtColumn() ?? 'deleted_at';
+
+        if ($this->model !== null) {
+            $column = $this->model->getTable().'.'.$column;
+        }
+
+        return $this->whereNull($column);
+    }
+
     /* ---------------------------------------------------------------------
      * JOIN
      * ------------------------------------------------------------------ */
@@ -496,6 +1098,135 @@ class Builder
     public function rightJoin(string $table, string|Closure $first, ?string $operator = null, ?string $second = null): static
     {
         return $this->join($table, $first, $operator, $second, 'right');
+    }
+
+    public function joinWhere(string $table, string $first, string $operator, mixed $second, string $type = 'inner'): static
+    {
+        $this->joins[] = [
+            'table' => $table,
+            'type' => $type,
+            'wheres' => [[
+                'first' => $first,
+                'operator' => $operator,
+                'second' => '?',
+                'boolean' => 'and',
+                'value' => $second,
+            ]],
+            'bindings' => [$second],
+        ];
+
+        return $this;
+    }
+
+    public function leftJoinWhere(string $table, string $first, string $operator, mixed $second): static
+    {
+        return $this->joinWhere($table, $first, $operator, $second, 'left');
+    }
+
+    public function rightJoinWhere(string $table, string $first, string $operator, mixed $second): static
+    {
+        return $this->joinWhere($table, $first, $operator, $second, 'right');
+    }
+
+    public function joinSub(Builder|Closure|string $query, string $as, string|Closure $first, ?string $operator = null, ?string $second = null, string $type = 'inner', bool $where = false): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        if ($query instanceof Builder) {
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+        } else {
+            $sql = $query;
+            $bindings = [];
+        }
+
+        $table = new Expression('('.$sql.') as '.$this->getGrammar()->wrap($as));
+
+        if ($first instanceof Closure) {
+            $clause = new JoinClause($as, $type);
+            $first($clause);
+            $join = $clause->toArray();
+            $join['table'] = $table;
+            $join['bindings'] = array_merge($bindings, $join['bindings']);
+            $this->joins[] = $join;
+
+            return $this;
+        }
+
+        $wheres = [[
+            'first' => $first,
+            'operator' => $operator ?? '=',
+            'second' => $where ? '?' : (string) $second,
+            'boolean' => 'and',
+        ]];
+
+        $joinBindings = [];
+
+        if ($where) {
+            $wheres[0]['value'] = $second;
+            $joinBindings[] = $second;
+        }
+
+        $this->joins[] = [
+            'table' => $table,
+            'type' => $type,
+            'wheres' => $wheres,
+            'bindings' => array_merge($bindings, $joinBindings),
+        ];
+
+        return $this;
+    }
+
+    public function leftJoinSub(Builder|Closure|string $query, string $as, string|Closure $first, ?string $operator = null, ?string $second = null): static
+    {
+        return $this->joinSub($query, $as, $first, $operator, $second, 'left');
+    }
+
+    public function rightJoinSub(Builder|Closure|string $query, string $as, string|Closure $first, ?string $operator = null, ?string $second = null): static
+    {
+        return $this->joinSub($query, $as, $first, $operator, $second, 'right');
+    }
+
+    public function crossJoin(string|Expression $table): static
+    {
+        $this->joins[] = [
+            'table' => $table,
+            'type' => 'cross',
+            'wheres' => [],
+            'bindings' => [],
+        ];
+
+        return $this;
+    }
+
+    public function crossJoinSub(Builder|Closure|string $query, string $as): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        if ($query instanceof Builder) {
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+        } else {
+            $sql = $query;
+            $bindings = [];
+        }
+
+        $this->joins[] = [
+            'table' => new Expression('('.$sql.') as '.$this->getGrammar()->wrap($as)),
+            'type' => 'cross',
+            'wheres' => [],
+            'bindings' => $bindings,
+        ];
+
+        return $this;
     }
 
     /* ---------------------------------------------------------------------
@@ -540,6 +1271,32 @@ class Builder
             'sql' => $sql,
             'boolean' => $boolean,
             'bindings' => $bindings,
+        ];
+
+        return $this;
+    }
+
+    public function orHaving(string $column, string $operator, mixed $value): static
+    {
+        return $this->having($column, $operator, $value, 'or');
+    }
+
+    public function orHavingRaw(string $sql, array $bindings = []): static
+    {
+        return $this->havingRaw($sql, $bindings, 'or');
+    }
+
+    public function havingBetween(string $column, array $values, string $boolean = 'and', bool $not = false): static
+    {
+        $values = array_values($values);
+
+        $this->havings[] = [
+            'type' => 'between',
+            'column' => $column,
+            'values' => $values,
+            'boolean' => $boolean,
+            'not' => $not,
+            'bindings' => $values,
         ];
 
         return $this;
@@ -619,6 +1376,84 @@ class Builder
         return $this->offset(max(0, ($page - 1) * $perPage))->limit($perPage);
     }
 
+    public function forPageBeforeId(int $perPage = 15, mixed $lastId = null, string $column = 'id'): static
+    {
+        if ($lastId !== null) {
+            $this->where($column, '<', $lastId);
+        }
+
+        return $this->orderBy($column, 'desc')->limit($perPage);
+    }
+
+    public function forPageAfterId(int $perPage = 15, mixed $lastId = null, string $column = 'id'): static
+    {
+        if ($lastId !== null) {
+            $this->where($column, '>', $lastId);
+        }
+
+        return $this->orderBy($column, 'asc')->limit($perPage);
+    }
+
+    public function inRandomOrder(): static
+    {
+        $this->orders[] = [
+            'type' => 'raw',
+            'sql' => $this->getGrammar()->randomFunction(),
+        ];
+
+        return $this;
+    }
+
+    public function reorder(?string $column = null, string $direction = 'asc'): static
+    {
+        $this->orders = [];
+        $this->bindings['order'] = [];
+
+        if ($column !== null) {
+            $this->orderBy($column, $direction);
+        }
+
+        return $this;
+    }
+
+    public function union(Builder|Closure $query, bool $all = false): static
+    {
+        if ($query instanceof Closure) {
+            $builder = new static($this->connection);
+            $query($builder);
+            $query = $builder;
+        }
+
+        $this->unions[] = [
+            'query' => $query,
+            'all' => $all,
+        ];
+
+        return $this;
+    }
+
+    public function unionAll(Builder|Closure $query): static
+    {
+        return $this->union($query, true);
+    }
+
+    public function lock(string $value): static
+    {
+        $this->lock = $value;
+
+        return $this;
+    }
+
+    public function lockForUpdate(): static
+    {
+        return $this->lock('for update');
+    }
+
+    public function sharedLock(): static
+    {
+        return $this->lock('for share');
+    }
+
     /* ---------------------------------------------------------------------
      * Eager loading
      * ------------------------------------------------------------------ */
@@ -655,7 +1490,7 @@ class Builder
         return $this->whereRaw('not exists ('.$query->toSql().')', $query->getBindings(), $boolean);
     }
 
-    public function has(string $relation, string $operator = '>=', int $count = 1): static
+    public function has(string $relation, string $operator = '>=', int $count = 1, string $boolean = 'and'): static
     {
         $allowed = ['>=', '>', '=', '!=', '<', '<='];
 
@@ -670,16 +1505,106 @@ class Builder
         return $this->whereRaw(
             '('.$query->toSql().') '.$operator.' ?',
             array_merge($query->getBindings(), [$count]),
+            $boolean,
         );
     }
 
-    public function doesntHave(string $relation, ?Closure $callback = null): static
+    public function orHas(string $relation, string $operator = '>=', int $count = 1): static
+    {
+        return $this->has($relation, $operator, $count, 'or');
+    }
+
+    public function doesntHave(string $relation, ?Closure $callback = null, string $boolean = 'and'): static
     {
         $query = $this->relationExistenceQuery($relation, $callback);
         $query->columns = [];
         $query->selectRaw('count(*)');
 
-        return $this->whereRaw('('.$query->toSql().') = 0', $query->getBindings());
+        return $this->whereRaw('('.$query->toSql().') = 0', $query->getBindings(), $boolean);
+    }
+
+    public function orDoesntHave(string $relation, ?Closure $callback = null): static
+    {
+        return $this->doesntHave($relation, $callback, 'or');
+    }
+
+    public function whereRelation(string $relation, string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): static
+    {
+        if (func_num_args() === 3) {
+            $value = $operator;
+            $operator = '=';
+        }
+
+        return $this->whereHas($relation, static function (Builder $query) use ($column, $operator, $value): void {
+            $query->where($column, $operator, $value);
+        }, $boolean);
+    }
+
+    public function orWhereRelation(string $relation, string $column, mixed $operator = null, mixed $value = null): static
+    {
+        if (func_num_args() === 3) {
+            $value = $operator;
+            $operator = '=';
+        }
+
+        return $this->whereRelation($relation, $column, $operator, $value, 'or');
+    }
+
+    public function whereBelongsTo(Model|string $related, ?string $relationshipName = null, string $boolean = 'and'): static
+    {
+        if (is_string($related)) {
+            $related = new $related();
+        }
+
+        $relationshipName ??= Str::snake(basename(str_replace('\\', '/', $related::class)));
+
+        return $this->where($relationshipName.'_'.$related->getKeyName(), '=', $related->getKey(), $boolean);
+    }
+
+    public function whereKey(mixed $id): static
+    {
+        $key = $this->model?->getKeyName() ?? 'id';
+
+        if (is_array($id)) {
+            return $this->whereIn($key, $id);
+        }
+
+        return $this->where($key, '=', $id);
+    }
+
+    public function whereKeyNot(mixed $id): static
+    {
+        $key = $this->model?->getKeyName() ?? 'id';
+
+        if (is_array($id)) {
+            return $this->whereNotIn($key, $id);
+        }
+
+        return $this->where($key, '!=', $id);
+    }
+
+    public function withExists(string $relation, ?Closure $callback = null, string $boolean = 'and'): static
+    {
+        $query = $this->relationExistenceQuery($relation, $callback);
+        $alias = Str::snake($relation).'_exists';
+
+        $this->columns[] = new Expression('exists ('.$query->toSql().') as '.$alias);
+        $this->bindings['select'] = array_merge($this->bindings['select'], $query->getBindings());
+
+        return $this;
+    }
+
+    public function withAggregate(string|array $relations, string $column, string $function = 'count'): static
+    {
+        $relation = is_array($relations) ? (string) reset($relations) : $relations;
+        $query = $this->relationExistenceQuery($relation);
+        $query->columns = [new Expression($function.'('.$this->getGrammar()->wrap($column).')')];
+        $alias = Str::snake($relation.'_'.$function.'_'.$column);
+
+        $this->columns[] = new Expression('('.$query->toSql().') as '.$alias);
+        $this->bindings['select'] = array_merge($this->bindings['select'], $query->getBindings());
+
+        return $this;
     }
 
     public function withCount(string $relation, ?Closure $callback = null): static
@@ -802,6 +1727,10 @@ class Builder
 
     public function getWhereBindings(): array
     {
+        if ($this->whereBindingsOverride !== null) {
+            return $this->whereBindingsOverride;
+        }
+
         $bindings = [];
 
         foreach ($this->wheres as $where) {
@@ -843,12 +1772,70 @@ class Builder
     {
         return array_merge(
             $this->bindings['select'],
+            $this->bindings['from'],
             $this->getJoinBindings(),
             $this->getWhereBindings(),
             $this->bindings['group'],
             $this->getHavingBindings(),
             $this->bindings['order'],
+            $this->getUnionBindings(),
         );
+    }
+
+    public function getUnionBindings(): array
+    {
+        $bindings = [];
+
+        foreach ($this->unions as $union) {
+            $bindings = array_merge($bindings, $union['query']->getBindings());
+        }
+
+        return $bindings;
+    }
+
+    public function getRawBindings(): array
+    {
+        return [
+            'select' => $this->bindings['select'],
+            'from' => $this->bindings['from'],
+            'join' => $this->getJoinBindings(),
+            'where' => $this->getWhereBindings(),
+            'group' => $this->bindings['group'],
+            'having' => $this->getHavingBindings(),
+            'order' => $this->bindings['order'],
+            'union' => $this->getUnionBindings(),
+        ];
+    }
+
+    public function setBindings(array $bindings, string $type = 'where'): static
+    {
+        if ($type === 'where') {
+            $this->whereBindingsOverride = array_values($bindings);
+
+            return $this;
+        }
+
+        if (in_array($type, ['select', 'from', 'group', 'order'], true)) {
+            $this->bindings[$type] = array_values($bindings);
+        }
+
+        return $this;
+    }
+
+    public function addBinding(mixed $value, string $type = 'where'): static
+    {
+        if ($type === 'where') {
+            $this->whereBindingsOverride ??= $this->getWhereBindings();
+            $this->whereBindingsOverride[] = $value;
+
+            return $this;
+        }
+
+        if (in_array($type, ['select', 'from', 'group', 'order'], true)) {
+            $this->bindings[$type][] = $value;
+        }
+
+        return $this;
     }
 
     /* ---------------------------------------------------------------------
@@ -930,6 +1917,29 @@ class Builder
         return $model;
     }
 
+    public function firstWhere(string $column, mixed $operator = null, mixed $value = null, string $boolean = 'and'): mixed
+    {
+        if (func_num_args() === 2) {
+            $value = $operator;
+            $operator = '=';
+        }
+
+        return $this->where($column, $operator, $value, $boolean)->first();
+    }
+
+    public function firstOrFail(array|string|null $columns = null): mixed
+    {
+        $result = $this->first($columns);
+
+        if ($result === null) {
+            $class = $this->model !== null ? $this->model::class : 'records';
+
+            throw new ModelNotFoundException('No query results for model ['.$class.'].');
+        }
+
+        return $result;
+    }
+
     public function find(mixed $id, array|string|null $columns = null): mixed
     {
         if (is_array($id)) {
@@ -939,6 +1949,31 @@ class Builder
         $key = $this->model?->getKeyName() ?? 'id';
 
         return $this->where($key, '=', $id)->first($columns);
+    }
+
+    public function findOrFail(mixed $id, array|string|null $columns = null): mixed
+    {
+        if (is_array($id)) {
+            $results = $this->findMany($id, $columns);
+
+            if ($results->isEmpty()) {
+                $class = $this->model !== null ? $this->model::class : 'records';
+
+                throw new ModelNotFoundException('No query results for model ['.$class.'].');
+            }
+
+            return $results;
+        }
+
+        $result = $this->find($id, $columns);
+
+        if ($result === null) {
+            $class = $this->model !== null ? $this->model::class : 'records';
+
+            throw new ModelNotFoundException('No query results for model ['.$class.'].');
+        }
+
+        return $result;
     }
 
     public function findMany(array $ids, array|string|null $columns = null): Collection
@@ -1076,6 +2111,41 @@ class Builder
         return $results->first();
     }
 
+    public function getOrFail(array|string|null $columns = null): Collection
+    {
+        $results = $this->get($columns);
+
+        if ($results->isEmpty()) {
+            $class = $this->model !== null ? $this->model::class : 'records';
+
+            throw new ModelNotFoundException('No query results for model ['.$class.'].');
+        }
+
+        return $results;
+    }
+
+    public function existsOr(callable $callback): mixed
+    {
+        return $this->exists() ? true : $callback();
+    }
+
+    public function doesntExistOr(callable $callback): mixed
+    {
+        return $this->doesntExist() ? true : $callback();
+    }
+
+    public function soleValue(string $column): mixed
+    {
+        $row = $this->sole([$column]);
+        $name = Str::unqualify($column);
+
+        if ($row instanceof Model) {
+            return $row->getAttribute($name);
+        }
+
+        return $row[$name] ?? $row[$column] ?? null;
+    }
+
     /* ---------------------------------------------------------------------
      * Write operations
      * ------------------------------------------------------------------ */
@@ -1086,13 +2156,23 @@ class Builder
             return true;
         }
 
+        [$sql, $bindings] = $this->compileInsert($values);
+        $this->getConnection()->affectingStatement($sql, $bindings);
+
+        return true;
+    }
+
+    /**
+     * @return array{0: string, 1: list<mixed>}
+     */
+    protected function compileInsert(array $values): array
+    {
         if (!array_is_list($values) || !is_array($values[0] ?? null)) {
             $values = [$values];
         }
 
         $columns = array_keys($values[0]);
         $grammar = $this->getGrammar();
-
         $rows = [];
         $bindings = [];
 
@@ -1113,12 +2193,69 @@ class Builder
             $rows[] = '('.implode(', ', $cells).')';
         }
 
-        $sql = 'insert into '.$grammar->wrapTable((string) $this->table)
+        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
             .' ('.$grammar->columnize($columns).') values '.implode(', ', $rows);
 
-        $this->getConnection()->affectingStatement($sql, $bindings);
+        return [$sql, $bindings];
+    }
 
-        return true;
+    public function insertOrIgnore(array $values): int
+    {
+        if ($values === []) {
+            return 0;
+        }
+
+        [$sql, $bindings] = $this->compileInsert($values);
+        $sql = $this->compileInsertIgnoreSql($sql);
+
+        return $this->getConnection()->affectingStatement($sql, $bindings);
+    }
+
+    protected function compileInsertIgnoreSql(string $sql): string
+    {
+        $driver = $this->getConnection()->driver();
+
+        if ($driver === 'mysql' || $driver === 'sqlite') {
+            return preg_replace('/^insert\s+/i', 'insert or ignore ', $sql, 1) ?? $sql;
+        }
+
+        if ($driver === 'pgsql') {
+            return $sql.' on conflict do nothing';
+        }
+
+        return $sql;
+    }
+
+    public function insertUsing(array $columns, Builder|Closure $query): int
+    {
+        $sub = $this->resolveSubQuery($query);
+        $grammar = $this->getGrammar();
+        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
+            .' ('.$grammar->columnize($columns).') '.$sub->toSql();
+
+        return $this->getConnection()->affectingStatement($sql, $sub->getBindings());
+    }
+
+    public function insertOrIgnoreUsing(array $columns, Builder|Closure $query): int
+    {
+        $sub = $this->resolveSubQuery($query);
+        $grammar = $this->getGrammar();
+        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
+            .' ('.$grammar->columnize($columns).') '.$sub->toSql();
+
+        return $this->getConnection()->affectingStatement($this->compileInsertIgnoreSql($sql), $sub->getBindings());
+    }
+
+    protected function resolveSubQuery(Builder|Closure $query): Builder
+    {
+        if ($query instanceof Builder) {
+            return $query;
+        }
+
+        $builder = new static($this->connection);
+        $query($builder);
+
+        return $builder;
     }
 
     public function upsert(array $values, array $uniqueBy, ?array $update = null): int
@@ -1147,7 +2284,7 @@ class Builder
             }
         }
 
-        $table = $grammar->wrapTable((string) $this->table);
+        $table = $grammar->wrapTable($this->table ?? '');
         $columnList = $grammar->columnize($columns);
         $insert = 'insert into '.$table.' ('.$columnList.') values '.implode(', ', $rows);
 
@@ -1203,7 +2340,7 @@ class Builder
             }
         }
 
-        $sql = 'update '.$grammar->wrapTable((string) $this->table)
+        $sql = 'update '.$grammar->wrapTable($this->table ?? '')
             .' set '.implode(', ', $sets)
             .$grammar->compileWheres($this->wheres);
 
@@ -1217,7 +2354,7 @@ class Builder
         $this->applyScopes();
 
         $grammar = $this->getGrammar();
-        $sql = 'delete from '.$grammar->wrapTable((string) $this->table)
+        $sql = 'delete from '.$grammar->wrapTable($this->table ?? '')
             .$grammar->compileWheres($this->wheres);
 
         return $this->getConnection()->affectingStatement($sql, $this->getWhereBindings());
@@ -1239,6 +2376,66 @@ class Builder
         );
 
         return $this->update(array_merge($extra, [$column => $expression]));
+    }
+
+    public function incrementEach(array $columns, array $extra = []): int
+    {
+        $grammar = $this->getGrammar();
+        $connection = $this->getConnection();
+        $updates = [];
+
+        foreach ($columns as $column => $amount) {
+            $updates[$column] = new Expression($grammar->wrap($column).' + '.$connection->quote($amount));
+        }
+
+        return $this->update(array_merge($extra, $updates));
+    }
+
+    public function decrementEach(array $columns, array $extra = []): int
+    {
+        $grammar = $this->getGrammar();
+        $connection = $this->getConnection();
+        $updates = [];
+
+        foreach ($columns as $column => $amount) {
+            $updates[$column] = new Expression($grammar->wrap($column).' - '.$connection->quote($amount));
+        }
+
+        return $this->update(array_merge($extra, $updates));
+    }
+
+    public function deleteById(mixed $id): int
+    {
+        $key = $this->model?->getKeyName() ?? 'id';
+
+        if (is_array($id)) {
+            return $this->whereIn($key, $id)->delete();
+        }
+
+        return $this->where($key, '=', $id)->delete();
+    }
+
+    public function truncate(): void
+    {
+        $this->getConnection()->statement($this->getGrammar()->compileTruncate($this));
+    }
+
+    public function forceDelete(): int
+    {
+        return $this->delete();
+    }
+
+    public function updateOrInsert(array $attributes, array $values = []): bool
+    {
+        $query = (clone $this)->where($attributes);
+
+        if ($query->exists()) {
+            $query->update($values);
+
+            return true;
+        }
+
+        return $this->insert(array_merge($attributes, $values));
     }
 
     /* ---------------------------------------------------------------------
@@ -1355,6 +2552,226 @@ class Builder
     public function lazy(): \Generator
     {
         yield from $this->cursor();
+    }
+
+    /**
+     * @return \Generator<int, Model|array>
+     */
+    public function lazyById(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): \Generator
+    {
+        $column ??= $this->model?->getKeyName() ?? 'id';
+        $alias ??= $column;
+        $lastId = null;
+
+        do {
+            $query = clone $this;
+
+            if ($lastId !== null) {
+                $query->where($column, '>', $lastId);
+            }
+
+            $results = $query->orderBy($column)->limit($chunkSize)->get();
+
+            if ($results->isEmpty()) {
+                return;
+            }
+
+            foreach ($results as $item) {
+                yield $item;
+            }
+
+            $lastId = $this->resultAttribute($results->last(), $alias, $column);
+        } while ($results->count() === $chunkSize && $lastId !== null);
+    }
+
+    /**
+     * @return \Generator<int, Model|array>
+     */
+    public function lazyByIdDesc(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): \Generator
+    {
+        $column ??= $this->model?->getKeyName() ?? 'id';
+        $alias ??= $column;
+        $lastId = null;
+
+        do {
+            $query = clone $this;
+
+            if ($lastId !== null) {
+                $query->where($column, '<', $lastId);
+            }
+
+            $results = $query->orderByDesc($column)->limit($chunkSize)->get();
+
+            if ($results->isEmpty()) {
+                return;
+            }
+
+            foreach ($results as $item) {
+                yield $item;
+            }
+
+            $lastId = $this->resultAttribute($results->last(), $alias, $column);
+        } while ($results->count() === $chunkSize && $lastId !== null);
+    }
+
+    public function chunkByIdDesc(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
+    {
+        $column ??= $this->model?->getKeyName() ?? 'id';
+        $alias ??= $column;
+        $lastId = null;
+        $page = 1;
+
+        do {
+            $query = clone $this;
+
+            if ($lastId !== null) {
+                $query->where($column, '<', $lastId);
+            }
+
+            $results = $query->orderByDesc($column)->limit($count)->get();
+
+            if ($results->isEmpty()) {
+                return true;
+            }
+
+            if ($callback($results, $page) === false) {
+                return false;
+            }
+
+            $lastId = $this->resultAttribute($results->last(), $alias, $column);
+
+            if ($lastId === null) {
+                return true;
+            }
+
+            $page++;
+        } while ($results->count() === $count);
+
+        return true;
+    }
+
+    public function orderedChunkById(int $count, callable $callback, ?string $column = null, ?string $alias = null, bool $descending = false): bool
+    {
+        return $descending
+            ? $this->chunkByIdDesc($count, $callback, $column, $alias)
+            : $this->chunkById($count, $callback, $column, $alias);
+    }
+
+    public function each(callable $callback, int $count = 1000): bool
+    {
+        return $this->chunk($count, static function ($items) use ($callback): bool {
+            foreach ($items as $item) {
+                if ($callback($item) === false) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+    }
+
+    public function chunkMap(callable $callback, int $count = 1000): Collection
+    {
+        $results = new Collection();
+
+        $this->chunk($count, static function ($items) use ($results, $callback): void {
+            foreach ($items->map($callback) as $item) {
+                $results->push($item);
+            }
+        });
+
+        return $results;
+    }
+
+    public function raw(mixed $value): Expression
+    {
+        return $value instanceof Expression ? $value : new Expression((string) $value);
+    }
+
+    public function dump(): static
+    {
+        var_dump($this->toSql(), $this->getBindings());
+
+        return $this;
+    }
+
+    public function dd(): never
+    {
+        var_dump($this->toSql(), $this->getBindings());
+        exit(1);
+    }
+
+    public function toRawSql(): string
+    {
+        $sql = $this->toSql();
+        $bindings = $this->getBindings();
+        $index = 0;
+
+        return preg_replace_callback('/\?/', function () use (&$index, $bindings): string {
+            if (!array_key_exists($index, $bindings)) {
+                return '?';
+            }
+
+            $value = $bindings[$index++];
+
+            if ($value instanceof \DateTimeInterface) {
+                $value = $value->format('Y-m-d H:i:s');
+            }
+
+            if ($value === null) {
+                return 'null';
+            }
+
+            if (is_bool($value)) {
+                return $value ? '1' : '0';
+            }
+
+            if (is_int($value) || is_float($value)) {
+                return (string) $value;
+            }
+
+            return $this->getConnection()->quote((string) $value);
+        }, $sql) ?? $sql;
+    }
+
+    public function cloneWithout(array $properties): static
+    {
+        $clone = clone $this;
+
+        foreach ($properties as $property) {
+            $clone->{$property} = match ($property) {
+                'columns' => ['*'],
+                'distinct' => false,
+                'wheres', 'joins', 'groups', 'havings', 'orders', 'unions', 'eagerLoad' => [],
+                'limit', 'offset', 'lock', 'table' => null,
+                'bindings' => ['select' => [], 'from' => [], 'group' => [], 'order' => []],
+                'whereBindingsOverride' => null,
+                default => $clone->{$property} ?? null,
+            };
+        }
+
+        return $clone;
+    }
+
+    public function cloneWithoutBindings(array $except): static
+    {
+        $clone = clone $this;
+
+        foreach (['select', 'from', 'group', 'order'] as $type) {
+            if (!in_array($type, $except, true)) {
+                $clone->bindings[$type] = [];
+            }
+        }
+
+        if (!in_array('where', $except, true)) {
+            $clone->whereBindingsOverride = [];
+        }
+
+        if (!in_array('union', $except, true)) {
+            $clone->unions = [];
+        }
+
+        return $clone;
     }
 
     /* ---------------------------------------------------------------------
