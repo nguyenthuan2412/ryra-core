@@ -9,6 +9,7 @@ use Ryra\Core\App;
 use Ryra\Core\Contracts\Pool\PoolManager as PoolManagerContract;
 use Ryra\Core\Database\Query\Builder;
 use Ryra\Core\Database\Query\Expression;
+use Ryra\Core\Coroutine\Coroutine;
 
 /**
  * Static connection manager / facade.
@@ -178,18 +179,7 @@ final class DB
 
     private static function connectionKey(string $name): string
     {
-        return self::coroutineId().'|'.$name;
-    }
-
-    private static function coroutineId(): int
-    {
-        if (!\class_exists(\Swoole\Coroutine::class, false)) {
-            return -1;
-        }
-
-        return \method_exists(\Swoole\Coroutine::class, 'getCid')
-            ? \Swoole\Coroutine::getCid()
-            : \Swoole\Coroutine::getuid();
+        return Coroutine::id().'|'.$name;
     }
 
     /**
@@ -200,7 +190,11 @@ final class DB
      */
     private static function connectionFromPool(string $key, string $name, array $config): ?Connection
     {
-        if (!isset($config['pool']) || !\is_array($config['pool']) || self::coroutineId() <= 0) {
+        if (
+            !isset($config['pool'])
+            || !\is_array($config['pool'])
+            || Coroutine::id() <= 0
+        ) {
             return null;
         }
 
@@ -227,7 +221,7 @@ final class DB
             throw new RuntimeException('Database connection pool ['.$poolName.'] did not return a Connection instance.');
         }
 
-        \Swoole\Coroutine::defer(static function () use ($key, $poolManager, $poolName, $connection): void {
+        Coroutine::defer(static function () use ($key, $poolManager, $poolName, $connection): void {
             if ((self::$connections[$key] ?? null) !== $connection) {
                 return;
             }
@@ -241,12 +235,11 @@ final class DB
 
     private static function poolManager(): ?PoolManagerContract
     {
-        if (!\class_exists(\Swoole\Coroutine::class, false) || !App::hasService('pool')) {
+        if (!App::hasService('pool')) {
             return null;
         }
 
         $manager = App::service('pool');
-
         return $manager instanceof PoolManagerContract ? $manager : null;
     }
 
@@ -256,11 +249,11 @@ final class DB
      */
     private static function deferDisconnect(string $key, Connection $connection): void
     {
-        if (self::coroutineId() <= 0) {
+        if (Coroutine::id() <= 0) {
             return;
         }
 
-        \Swoole\Coroutine::defer(static function () use ($key, $connection): void {
+        Coroutine::defer(static function () use ($key, $connection): void {
             if ((self::$connections[$key] ?? null) !== $connection) {
                 return;
             }
