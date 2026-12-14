@@ -35,11 +35,14 @@ final class Connection
 
     private int $transactions = 0;
 
+    private int $lastQueryTime = 0;
+
     /**
      * @param array<string, mixed> $config
      */
     public function __construct(private readonly array $config)
     {
+        $this->lastQueryTime = \time();
     }
 
     public function driver(): string
@@ -142,6 +145,7 @@ final class Connection
 
             $this->bind($statement, $bindings);
             $statement->execute();
+            $this->lastQueryTime = \time();
 
             return $statement;
         } catch (\PDOException $exception) {
@@ -194,6 +198,7 @@ final class Connection
             // whereRaw) behave correctly on SQLite/PostgreSQL.
             $this->bind($statement, $bindings);
             $statement->execute();
+            $this->lastQueryTime = \time();
             $row = $statement->fetch(PDO::FETCH_ASSOC);
             $statement->closeCursor();
         } catch (\PDOException $exception) {
@@ -237,6 +242,7 @@ final class Connection
     {
         try {
             $this->pdo()->exec($sql);
+            $this->lastQueryTime = \time();
 
             return true;
         } catch (\PDOException $exception) {
@@ -336,11 +342,34 @@ final class Connection
         }
     }
 
+    public function ping(): bool
+    {
+        try {
+            $this->pdo()->query('SELECT 1');
+            $this->lastQueryTime = \time();
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function getLastQueryTime(): int
+    {
+        return $this->lastQueryTime;
+    }
+
+    public function close(): void
+    {
+        $this->disconnect();
+    }
+
     public function disconnect(): void
     {
         $this->statements = [];
         $this->grammar = null;
         $this->transactions = 0;
+        $this->lastQueryTime = 0;
         $this->pdo = null;
     }
 }
