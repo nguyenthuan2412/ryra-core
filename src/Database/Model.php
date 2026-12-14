@@ -10,6 +10,7 @@ use Closure;
 use IteratorAggregate;
 use JsonSerializable;
 use Traversable;
+use Ryra\Core\Contracts\Event\EventDispatcher;
 use Ryra\Core\Database\Casts\CastsAttributes;
 use Ryra\Core\Database\Exceptions\ModelNotFoundException;
 use Ryra\Core\Database\Exceptions\RelationNotFoundException;
@@ -79,6 +80,9 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     /** @var array<class-string, array<string, list<callable|array{0: object, 1: string}>>> */
     protected static array $eventListeners = [];
+
+    /** @var EventDispatcher|null */
+    protected static ?EventDispatcher $dispatcher = null;
 
     /** @var array<class-string, array<string, Scope|Closure>> */
     protected static array $globalScopes = [];
@@ -1312,7 +1316,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         $model->original = $attributes;
         $model->exists = true;
 
-        if ((self::$eventListeners[static::class] ?? []) !== []) {
+        if (static::shouldFireModelEvent('retrieved')) {
             $model->fireModelEvent('retrieved');
         }
 
@@ -1337,7 +1341,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         }
 
         $prototype = new static();
-        $fireRetrieved = (self::$eventListeners[static::class] ?? []) !== [];
+        $fireRetrieved = static::shouldFireModelEvent('retrieved');
         $models = [];
 
         foreach ($rows as $row) {
@@ -1359,6 +1363,51 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     /* ---------------------------------------------------------------------
      * Events / observers
      * ------------------------------------------------------------------ */
+
+    /**
+     * Set the event dispatcher used to broadcast model events.
+     */
+    public static function setEventDispatcher(?EventDispatcher $dispatcher): void
+    {
+        static::$dispatcher = $dispatcher;
+    }
+
+    /**
+     * Get the event dispatcher used to broadcast model events.
+     */
+    public static function getEventDispatcher(): ?EventDispatcher
+    {
+        return static::$dispatcher;
+    }
+
+    /**
+     * Unset the event dispatcher for models.
+     */
+    public static function unsetEventDispatcher(): void
+    {
+        static::$dispatcher = null;
+    }
+
+    /**
+     * Get the dispatcher event name for a model event.
+     */
+    protected static function modelEventName(string $event): string
+    {
+        return 'eloquent.'.$event.': '.static::class;
+    }
+
+    /**
+     * Determine whether the given model event has any listeners.
+     */
+    protected static function shouldFireModelEvent(string $event): bool
+    {
+        if ((self::$eventListeners[static::class][$event] ?? []) !== []) {
+            return true;
+        }
+
+        return static::$dispatcher !== null
+            && static::$dispatcher->getListenersForEvent(static::modelEventName($event)) !== [];
+    }
 
     public static function observe(object $observer): void
     {
@@ -1388,6 +1437,8 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         foreach (self::$eventListeners[static::class][$event] ?? [] as $listener) {
             $listener($this);
         }
+
+        static::$dispatcher?->dispatch(static::modelEventName($event), [$this]);
     }
 
     /* ---------------------------------------------------------------------
