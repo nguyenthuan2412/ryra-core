@@ -10,11 +10,7 @@ class DatabaseServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton('db', function () {
-            return DB::connection();
-        });
-
-        $this->app->alias('db', Connection::class);
+        // 
     }
 
     public function boot(): void
@@ -31,7 +27,7 @@ class DatabaseServiceProvider extends ServiceProvider
      */
     private function configureFromConfig(): void
     {
-        if ($this->app->has('config')) {
+        if (!$this->app->has('config')) {
             return;
         }
 
