@@ -6,25 +6,11 @@ namespace Ryra\Core\Database;
 
 use Ryra\Core\Container\ServiceProvider;
 
-/**
- * Registers the database services and connects model events to the
- * application-level event dispatcher.
- *
- * Model events are dispatched as "model:{ModelClass}.{event}":
- *
- *     $events->listen('model:App\Models\User.saved', function (User $user) {
- *         // ...
- *     });
- */
 class DatabaseServiceProvider extends ServiceProvider
 {
-    private bool $configured = false;
-
     public function register(): void
     {
         $this->app->singleton('db', function () {
-            $this->configureFromConfig();
-
             return DB::connection();
         });
 
@@ -45,21 +31,20 @@ class DatabaseServiceProvider extends ServiceProvider
      */
     private function configureFromConfig(): void
     {
-        if ($this->configured) {
+        if ($this->app->has('config')) {
             return;
         }
 
-        if (!\function_exists('config') || !$this->app->has('config')) {
-            return;
-        }
+        $config = $this->app->get('config')->get('database');
 
-        $config = \config('database');
-
-        if (!\is_array($config) || !isset($config['connections']) || !\is_array($config['connections'])) {
+        if (
+            !\is_array($config)
+            || !isset($config['connections'])
+            || !\is_array($config['connections'])
+        ) {
             return;
         }
 
         DB::configure($config['connections'], $config['default'] ?? null);
-        $this->configured = true;
     }
 }
