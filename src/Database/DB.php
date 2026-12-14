@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Ryra\Core\Database;
 
 use RuntimeException;
+use Ryra\Core\App;
+use Ryra\Core\Contracts\Pool\PoolManager as PoolManagerContract;
 use Ryra\Core\Database\Query\Builder;
 use Ryra\Core\Database\Query\Expression;
 
@@ -25,6 +27,9 @@ final class DB
 
     /** @var array<string, Connection> keyed by "{coroutineId}|{connectionName}" */
     private static array $connections = [];
+
+    /** @var array<string, string> connection name => pool name */
+    private static array $dbPools = [];
 
     private static ?string $default = null;
 
@@ -94,9 +99,15 @@ final class DB
                 throw new RuntimeException('Database connection ['.$name.'] is not configured.');
             }
 
-            $connection = new Connection(['name' => $name] + self::$configs[$name]);
+            $config = ['name' => $name] + self::$configs[$name];
+            $connection = self::connectionFromPool($key, $name, $config);
+
+            if ($connection === null) {
+                $connection = new Connection($config);
+                self::deferDisconnect($key, $connection);
+            }
+
             self::$connections[$key] = $connection;
-            self::deferDisconnect($key, $connection);
         }
 
         return self::$connections[$key];
@@ -120,14 +131,48 @@ final class DB
     public static function purge(?string $name = null): void
     {
         $suffix = $name === null ? null : '|'.$name;
+        $poolManager = self::poolManager();
+        $poolsToRemove = [];
 
         foreach (self::$connections as $key => $connection) {
             if ($suffix !== null && !\str_ends_with($key, $suffix)) {
                 continue;
             }
 
-            $connection->disconnect();
+            $connectionName = \substr($key, \strpos($key, '|') + 1);
+            $poolName = '_db:'.$connectionName;
+
+            if ($poolManager !== null && $poolManager->has($poolName)) {
+                $poolManager->release($poolName, $connection);
+                $poolsToRemove[$poolName] = true;
+            } else {
+                $connection->disconnect();
+            }
+
             unset(self::$connections[$key]);
+        }
+
+        if ($poolManager !== null) {
+            if ($name !== null) {
+                $poolsToRemove['_db:'.$name] = true;
+            }
+
+            foreach (self::$dbPools as $connectionName => $poolName) {
+                if ($name === null || $connectionName === $name) {
+                    $poolsToRemove[$poolName] = true;
+                    unset(self::$dbPools[$connectionName]);
+                }
+            }
+
+            foreach (\array_keys($poolsToRemove) as $poolName) {
+                if (!$poolManager->has($poolName)) {
+                    continue;
+                }
+
+                $pool = $poolManager->get($poolName);
+                $pool?->flush();
+                $poolManager->remove($poolName);
+            }
         }
     }
 
@@ -138,9 +183,71 @@ final class DB
 
     private static function coroutineId(): int
     {
-        return \class_exists(\Swoole\Coroutine::class, false)
-            ? \Swoole\Coroutine::getuid()
-            : -1;
+        if (!\class_exists(\Swoole\Coroutine::class, false)) {
+            return -1;
+        }
+
+        return \method_exists(\Swoole\Coroutine::class, 'getCid')
+            ? \Swoole\Coroutine::getCid()
+            : \Swoole\Coroutine::getuid();
+    }
+
+    /**
+     * Acquire a connection from the pool when the connection config defines a
+     * "pool" section. Returns null when pooling is unavailable/disabled.
+     *
+     * @param array<string, mixed> $config
+     */
+    private static function connectionFromPool(string $key, string $name, array $config): ?Connection
+    {
+        if (!isset($config['pool']) || !\is_array($config['pool']) || self::coroutineId() <= 0) {
+            return null;
+        }
+
+        $poolManager = self::poolManager();
+
+        if ($poolManager === null) {
+            return null;
+        }
+
+        $poolName = '_db:'.$name;
+        self::$dbPools[$name] = $poolName;
+
+        if (!$poolManager->has($poolName)) {
+            $poolManager->register(
+                $poolName,
+                new DatabaseConnectionFactory($config),
+                $config['pool'],
+            );
+        }
+
+        $connection = $poolManager->get($poolName)?->get();
+
+        if (!$connection instanceof Connection) {
+            throw new RuntimeException('Database connection pool ['.$poolName.'] did not return a Connection instance.');
+        }
+
+        \Swoole\Coroutine::defer(static function () use ($key, $poolManager, $poolName, $connection): void {
+            if ((self::$connections[$key] ?? null) !== $connection) {
+                return;
+            }
+
+            unset(self::$connections[$key]);
+            $poolManager->release($poolName, $connection);
+        });
+
+        return $connection;
+    }
+
+    private static function poolManager(): ?PoolManagerContract
+    {
+        if (!\class_exists(\Swoole\Coroutine::class, false) || !App::hasService('pool')) {
+            return null;
+        }
+
+        $manager = App::service('pool');
+
+        return $manager instanceof PoolManagerContract ? $manager : null;
     }
 
     /**
@@ -154,8 +261,12 @@ final class DB
         }
 
         \Swoole\Coroutine::defer(static function () use ($key, $connection): void {
-            $connection->disconnect();
+            if ((self::$connections[$key] ?? null) !== $connection) {
+                return;
+            }
+
             unset(self::$connections[$key]);
+            $connection->disconnect();
         });
     }
 
