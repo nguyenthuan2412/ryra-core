@@ -14,4 +14,6 @@ interface PoolManager
     public function get(string $name): ?Pool;
 
     public function release(string $name, object $connection): void;
+
+    public function remove(string $name): void;
 }

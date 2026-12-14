@@ -35,4 +35,9 @@ class PoolManager implements \Ryra\Core\Contracts\Pool\PoolManager
     {
         $this->pools[$name]->release($connection);
     }
+
+    public function remove(string $name): void
+    {
+        unset($this->pools[$name]);
+    }
 }
