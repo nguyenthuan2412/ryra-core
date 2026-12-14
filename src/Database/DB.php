@@ -391,7 +391,14 @@ final class DB
                 }
 
                 $pool = $poolManager->get($poolName);
-                $pool?->flush();
+
+                // Swoole channels can only be manipulated inside a coroutine.
+                // Outside one, removing the pool lets its channel/connections be
+                // released by garbage collection instead of flushing manually.
+                if ($pool !== null && Coroutine::id() > 0) {
+                    $pool->flush();
+                }
+
                 $poolManager->remove($poolName);
             }
         }

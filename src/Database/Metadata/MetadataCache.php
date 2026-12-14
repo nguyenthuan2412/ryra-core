@@ -36,6 +36,9 @@ final class MetadataCache
     /** @var array<string, true> dispatcherId#class => registered */
     private static array $registeredEvents = [];
 
+    /** @var array<string, true> keys whose listeners must be cleared before re-registering */
+    private static array $staleEvents = [];
+
     /**
      * @param class-string $class
      */
@@ -46,6 +49,11 @@ final class MetadataCache
 
     public static function flush(): void
     {
+        self::$staleEvents = array_merge(
+            self::$staleEvents,
+            array_fill_keys(array_keys(self::$registeredEvents), true),
+        );
+
         self::$cache = [];
         self::$registeredEvents = [];
     }
@@ -273,12 +281,14 @@ final class MetadataCache
             return;
         }
 
+        $clearExisting = isset(self::$staleEvents[$key]);
+
         foreach ($meta->events as $event => $methods) {
             $eventName = $meta->class::eventName($event);
 
-            // Registering again after a metadata flush must not duplicate
-            // listeners, so clear the model-declared event first.
-            $dispatcher->clearListeners($eventName);
+            if ($clearExisting) {
+                $dispatcher->clearListeners($eventName);
+            }
 
             foreach ($methods as $methodName) {
                 $dispatcher->listen(
@@ -291,6 +301,8 @@ final class MetadataCache
                 );
             }
         }
+
+        unset(self::$staleEvents[$key]);
 
         self::$registeredEvents[$key] = true;
     }
