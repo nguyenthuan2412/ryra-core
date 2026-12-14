@@ -3,6 +3,7 @@
 namespace Ryra\Core\Schedule;
 
 use Ryra\Core\Container\ServiceProvider;
+use Ryra\Core\Schedule\Command\ScheduleListCommand;
 use Ryra\Core\Schedule\Command\ScheduleRunCommand;
 use Ryra\Core\Schedule\Command\ScheduleWorkCommand;
 
@@ -20,6 +21,7 @@ class ScheduleServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $console = $this->app->get('console');
+        $console->register(ScheduleListCommand::class);
         $console->register(ScheduleRunCommand::class);
         $console->register(ScheduleWorkCommand::class);
 
