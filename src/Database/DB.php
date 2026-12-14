@@ -23,7 +23,7 @@ final class DB
     /** @var array<string, array<string, mixed>> */
     private static array $configs = [];
 
-    /** @var array<string, Connection> */
+    /** @var array<string, Connection> keyed by "{coroutineId}|{connectionName}" */
     private static array $connections = [];
 
     private static ?string $default = null;
@@ -35,8 +35,8 @@ final class DB
      */
     public static function addConnection(string $name, array $config, bool $default = false): void
     {
+        self::purge($name);
         self::$configs[$name] = $config;
-        self::$connections[$name] = new Connection(['name' => $name] + $config);
 
         if ($default || self::$default === null) {
             self::$default = $name;
@@ -75,6 +75,8 @@ final class DB
 
     public static function connection(?string $name = null): Connection
     {
+        self::configureFromConfig();
+
         $name ??= self::$default;
 
         if ($name === null) {
@@ -85,15 +87,19 @@ final class DB
             throw new RuntimeException('No database connection has been configured.');
         }
 
-        if (!isset(self::$connections[$name])) {
+        $key = self::connectionKey($name);
+
+        if (!isset(self::$connections[$key])) {
             if (!isset(self::$configs[$name])) {
                 throw new RuntimeException('Database connection ['.$name.'] is not configured.');
             }
 
-            self::$connections[$name] = new Connection(['name' => $name] + self::$configs[$name]);
+            $connection = new Connection(['name' => $name] + self::$configs[$name]);
+            self::$connections[$key] = $connection;
+            self::deferDisconnect($key, $connection);
         }
 
-        return self::$connections[$name];
+        return self::$connections[$key];
     }
 
     public static function table(string $table, ?string $connection = null): Builder
@@ -113,20 +119,66 @@ final class DB
 
     public static function purge(?string $name = null): void
     {
-        if ($name === null) {
-            foreach (self::$connections as $connection) {
-                $connection->disconnect();
+        $suffix = $name === null ? null : '|'.$name;
+
+        foreach (self::$connections as $key => $connection) {
+            if ($suffix !== null && !\str_ends_with($key, $suffix)) {
+                continue;
             }
 
-            self::$connections = [];
+            $connection->disconnect();
+            unset(self::$connections[$key]);
+        }
+    }
 
+    private static function connectionKey(string $name): string
+    {
+        return self::coroutineId().'|'.$name;
+    }
+
+    private static function coroutineId(): int
+    {
+        return \class_exists(\Swoole\Coroutine::class, false)
+            ? \Swoole\Coroutine::getuid()
+            : -1;
+    }
+
+    /**
+     * In Swoole, a PDO handle must not be shared between coroutines: it carries
+     * transaction state and a statement cache. Release it when the coroutine ends.
+     */
+    private static function deferDisconnect(string $key, Connection $connection): void
+    {
+        if (self::coroutineId() <= 0) {
             return;
         }
 
-        if (isset(self::$connections[$name])) {
-            self::$connections[$name]->disconnect();
-            unset(self::$connections[$name]);
+        \Swoole\Coroutine::defer(static function () use ($key, $connection): void {
+            $connection->disconnect();
+            unset(self::$connections[$key]);
+        });
+    }
+
+    /**
+     * Lazily configure connections from the "database" config file.
+     */
+    private static function configureFromConfig(): void
+    {
+        if (self::$configs !== []) {
+            return;
         }
+
+        if (!\function_exists('config') || !\Ryra\Core\App::hasService('config')) {
+            return;
+        }
+
+        $config = \config('database');
+
+        if (!\is_array($config) || !isset($config['connections']) || !\is_array($config['connections'])) {
+            return;
+        }
+
+        self::configure($config['connections'], $config['default'] ?? null);
     }
 
     public static function __callStatic(string $method, array $parameters): mixed

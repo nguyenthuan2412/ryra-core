@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ryra\Core\Database\Metadata;
 
 use ReflectionClass;
+use Ryra\Core\Contracts\Event\EventDispatcher;
 use Ryra\Core\Database\Attributes\Accessor;
 use Ryra\Core\Database\Attributes\Appends;
 use Ryra\Core\Database\Attributes\Casts;
@@ -32,6 +33,9 @@ final class MetadataCache
     /** @var array<class-string, Metadata> */
     private static array $cache = [];
 
+    /** @var array<string, true> dispatcherId#class => registered */
+    private static array $registeredEvents = [];
+
     /**
      * @param class-string $class
      */
@@ -43,6 +47,7 @@ final class MetadataCache
     public static function flush(): void
     {
         self::$cache = [];
+        self::$registeredEvents = [];
     }
 
     /**
@@ -206,7 +211,14 @@ final class MetadataCache
 
     private static function applyEvents(ReflectionClass $ref, Metadata $meta): void
     {
+        // 1. Events explicitly declared with #[Event] always win.
         foreach ($ref->getMethods() as $method) {
+            // Event listeners are invoked from this class' scope, so only
+            // public methods can safely be called on the model instance.
+            if (!$method->isPublic()) {
+                continue;
+            }
+
             foreach ($method->getAttributes(Event::class) as $attribute) {
                 /** @var Event $event */
                 $event = $attribute->newInstance();
@@ -214,28 +226,63 @@ final class MetadataCache
             }
         }
 
+        // 2. Legacy on{Event} hooks become listeners only when the event has
+        // no #[Event] declaration. Resolving this here means fireModelEvent()
+        // never has to check hooks at runtime.
+        foreach ($ref->getMethods() as $method) {
+            if (!$method->isPublic()) {
+                continue;
+            }
+
+            $name = $method->getName();
+
+            if (!\str_starts_with($name, 'on') || !isset($name[2]) || !\ctype_upper($name[2])) {
+                continue;
+            }
+
+            $event = \lcfirst(\substr($name, 2));
+
+            if (isset($meta->events[$event])) {
+                continue;
+            }
+
+            $meta->events[$event][] = $name;
+        }
+
         self::registerEvents($meta);
     }
 
     /**
-     * Register the model-declared #[Event] methods on the global dispatcher.
+     * Register the model-declared #[Event] methods on the given dispatcher.
      */
-    private static function registerEvents(Metadata $meta): void
+    public static function registerEvents(Metadata $meta, ?EventDispatcher $dispatcher = null): void
     {
         if ($meta->events === []) {
             return;
         }
 
-        $dispatcher = Model::getEventDispatcher();
+        $dispatcher ??= Model::getEventDispatcher();
 
         if ($dispatcher === null) {
             return;
         }
 
+        $key = \spl_object_id($dispatcher).'#'.$meta->class;
+
+        if (isset(self::$registeredEvents[$key])) {
+            return;
+        }
+
         foreach ($meta->events as $event => $methods) {
+            $eventName = $meta->class::eventName($event);
+
+            // Registering again after a metadata flush must not duplicate
+            // listeners, so clear the model-declared event first.
+            $dispatcher->clearListeners($eventName);
+
             foreach ($methods as $methodName) {
                 $dispatcher->listen(
-                    $meta->class::eventName($event),
+                    $eventName,
                     static function (object $model) use ($methodName): void {
                         if (method_exists($model, $methodName)) {
                             $model->{$methodName}();
@@ -243,6 +290,18 @@ final class MetadataCache
                     },
                 );
             }
+        }
+
+        self::$registeredEvents[$key] = true;
+    }
+
+    /**
+     * Re-register every cached model metadata on the given dispatcher.
+     */
+    public static function registerAll(EventDispatcher $dispatcher): void
+    {
+        foreach (self::$cache as $meta) {
+            self::registerEvents($meta, $dispatcher);
         }
     }
 }

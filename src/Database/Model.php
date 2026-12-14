@@ -102,6 +102,16 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         return static::$resolvedMetadata[static::class] ??= MetadataCache::get(static::class);
     }
 
+    /**
+     * Flush both metadata caches so attributes are reflected again.
+     */
+    public static function flushMetadata(): void
+    {
+        static::$resolvedMetadata = [];
+
+        MetadataCache::flush();
+    }
+
     public function getTable(): string
     {
         return static::metadata()->table;

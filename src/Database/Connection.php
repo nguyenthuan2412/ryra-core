@@ -275,20 +275,43 @@ final class Connection
 
     public function beginTransaction(): void
     {
-        $this->pdo()->beginTransaction();
+        if ($this->transactions === 0) {
+            $this->pdo()->beginTransaction();
+        } else {
+            $this->pdo()->exec('SAVEPOINT trans'.$this->transactions);
+        }
+
         $this->transactions++;
     }
 
     public function commit(): void
     {
-        $this->pdo()->commit();
-        $this->transactions = max(0, $this->transactions - 1);
+        if ($this->transactions === 0) {
+            return;
+        }
+
+        $this->transactions--;
+
+        if ($this->transactions === 0) {
+            $this->pdo()->commit();
+        } else {
+            $this->pdo()->exec('RELEASE SAVEPOINT trans'.$this->transactions);
+        }
     }
 
     public function rollBack(): void
     {
-        $this->pdo()->rollBack();
-        $this->transactions = max(0, $this->transactions - 1);
+        if ($this->transactions === 0) {
+            return;
+        }
+
+        $this->transactions--;
+
+        if ($this->transactions === 0) {
+            $this->pdo()->rollBack();
+        } else {
+            $this->pdo()->exec('ROLLBACK TO SAVEPOINT trans'.$this->transactions);
+        }
     }
 
     /**

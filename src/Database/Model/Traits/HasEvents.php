@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ryra\Core\Database\Model\Traits;
 
 use Ryra\Core\Contracts\Event\EventDispatcher;
+use Ryra\Core\Database\Metadata\MetadataCache;
 use Ryra\Core\Event\NullDispatcher;
 
 trait HasEvents
@@ -19,6 +20,9 @@ trait HasEvents
     public static function setEventDispatcher(EventDispatcher $eventDispatcher): void
     {
         static::$eventDispatcher = $eventDispatcher;
+
+        // Metadata may have been built before a dispatcher was available.
+        MetadataCache::registerAll($eventDispatcher);
     }
 
     public static function getEventDispatcher(): ?EventDispatcher
@@ -77,12 +81,6 @@ trait HasEvents
 
     protected function fireModelEvent(string $event): void
     {
-        $hook = 'on'.ucfirst($event);
-
-        if (method_exists($this, $hook)) {
-            $this->{$hook}();
-        }
-
         $this->dispatcher()->dispatch(static::eventName($event), [$this]);
     }
 
