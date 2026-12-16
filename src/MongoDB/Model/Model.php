@@ -486,6 +486,86 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         return $this->delete();
     }
 
+    /**
+     * Update this document only (Laravel: Model::update()); false when the
+     * model does not exist yet.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public function update(array $attributes = []): bool
+    {
+        if (!$this->exists) {
+            return false;
+        }
+
+        return $this->fill($attributes)->save();
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     */
+    protected function increment(string $column, int|float $amount = 1, array $extra = []): int
+    {
+        return $this->incrementOrDecrement($column, $amount, $extra);
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     */
+    protected function decrement(string $column, int|float $amount = 1, array $extra = []): int
+    {
+        return $this->incrementOrDecrement($column, -$amount, $extra);
+    }
+
+    /**
+     * On an existing model only this document changes (and the in-memory
+     * value is updated); otherwise the call runs against the query, like Laravel.
+     *
+     * @param array<string, mixed> $extra
+     */
+    protected function incrementOrDecrement(string $column, int|float $amount, array $extra): int
+    {
+        if (!$this->exists) {
+            return $this->newQuery()->increment($column, $amount, $extra);
+        }
+
+        $meta = static::metadata();
+        $id = $this->original[$meta->primaryKey] ?? $this->attributes[$meta->primaryKey] ?? null;
+
+        if ($id === null) {
+            return 0;
+        }
+
+        if ($meta->timestamps && !array_key_exists($meta->updatedAt, $extra)) {
+            $extra[$meta->updatedAt] = new DateTimeImmutable();
+        }
+
+        $update = ['$inc' => [$column => $amount]];
+
+        if ($extra !== []) {
+            $update['$set'] = $this->toBsonDocument($extra, $meta);
+        }
+
+        $idRule = $meta->schema[$meta->primaryKey] ?? ['type' => 'objectId'];
+        $result = static::getConnection()->updateOne(
+            $meta->collection,
+            [$meta->primaryKey => SchemaHelper::toBsonValue($id, $idRule)],
+            $update,
+        );
+
+        $this->attributes[$column] = ($this->attributes[$column] ?? 0) + $amount;
+
+        foreach ($extra as $key => $value) {
+            $this->attributes[$key] = $value;
+        }
+
+        foreach (array_merge([$column], array_keys($extra)) as $key) {
+            $this->original[$key] = $this->attributes[$key];
+        }
+
+        return (int) Bson::resultValue($result, 'getModifiedCount', 0);
+    }
+
     public function fresh(): ?static
     {
         if (!$this->exists) {
@@ -849,6 +929,12 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     public function __call(string $method, array $parameters): mixed
     {
+        // Like Laravel: increment/decrement are protected so that instance
+        // calls hit this document and static calls reach the query.
+        if ($method === 'increment' || $method === 'decrement') {
+            return $this->{$method}(...$parameters);
+        }
+
         return $this->newQuery()->{$method}(...$parameters);
     }
 

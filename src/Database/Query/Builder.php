@@ -6,7 +6,10 @@ namespace Ryra\Core\Database\Query;
 
 use Closure;
 use PDO;
+use Ryra\Core\Collection\Collection as BaseCollection;
+use Ryra\Core\Collection\LazyCollection;
 use Ryra\Core\Database\Collection;
+use Ryra\Core\Support\Arrayable;
 use Ryra\Core\Database\Connection;
 use Ryra\Core\Database\DB;
 use Ryra\Core\Database\Exceptions\ModelNotFoundException;
@@ -323,7 +326,7 @@ class Builder
         return $this;
     }
 
-    public function whereIn(string $column, array|Builder|Closure $values, string $boolean = 'and', bool $not = false): static
+    public function whereIn(string $column, array|Arrayable|\Traversable|Builder|Closure $values, string $boolean = 'and', bool $not = false): static
     {
         if ($values instanceof Builder || $values instanceof Closure) {
             $query = $this->resolveQuery($values);
@@ -340,7 +343,7 @@ class Builder
             return $this;
         }
 
-        $values = array_values($values);
+        $values = array_values($this->valuesToArray($values));
 
         $this->wheres[] = [
             'type' => 'in',
@@ -354,12 +357,12 @@ class Builder
         return $this;
     }
 
-    public function whereNotIn(string $column, array|Builder|Closure $values, string $boolean = 'and'): static
+    public function whereNotIn(string $column, array|Arrayable|\Traversable|Builder|Closure $values, string $boolean = 'and'): static
     {
         return $this->whereIn($column, $values, $boolean, true);
     }
 
-    public function orWhereIn(string $column, array|Builder|Closure $values): static
+    public function orWhereIn(string $column, array|Arrayable|\Traversable|Builder|Closure $values): static
     {
         return $this->whereIn($column, $values, 'or');
     }
@@ -584,7 +587,7 @@ class Builder
         return $this->whereRaw($sql, $bindings, 'or');
     }
 
-    public function orWhereNotIn(string $column, array|Builder|Closure $values): static
+    public function orWhereNotIn(string $column, array|Arrayable|\Traversable|Builder|Closure $values): static
     {
         return $this->whereNotIn($column, $values, 'or');
     }
@@ -743,12 +746,12 @@ class Builder
         };
     }
 
-    public function whereIntegerInRaw(string $column, array $values, string $boolean = 'and', bool $not = false): static
+    public function whereIntegerInRaw(string $column, array|Arrayable|\Traversable $values, string $boolean = 'and', bool $not = false): static
     {
         $this->wheres[] = [
             'type' => 'integer_in_raw',
             'column' => $column,
-            'values' => $values,
+            'values' => array_values($this->valuesToArray($values)),
             'boolean' => $boolean,
             'not' => $not,
             'bindings' => [],
@@ -757,17 +760,17 @@ class Builder
         return $this;
     }
 
-    public function orWhereIntegerInRaw(string $column, array $values): static
+    public function orWhereIntegerInRaw(string $column, array|Arrayable|\Traversable $values): static
     {
         return $this->whereIntegerInRaw($column, $values, 'or');
     }
 
-    public function whereIntegerNotInRaw(string $column, array $values, string $boolean = 'and'): static
+    public function whereIntegerNotInRaw(string $column, array|Arrayable|\Traversable $values, string $boolean = 'and'): static
     {
         return $this->whereIntegerInRaw($column, $values, $boolean, true);
     }
 
-    public function orWhereIntegerNotInRaw(string $column, array $values): static
+    public function orWhereIntegerNotInRaw(string $column, array|Arrayable|\Traversable $values): static
     {
         return $this->whereIntegerInRaw($column, $values, 'or', true);
     }
@@ -1976,7 +1979,7 @@ class Builder
         return $result;
     }
 
-    public function findMany(array $ids, array|string|null $columns = null): Collection
+    public function findMany(array|Arrayable|\Traversable $ids, array|string|null $columns = null): Collection
     {
         $key = $this->model?->getKeyName() ?? 'id';
 
@@ -2000,7 +2003,13 @@ class Builder
         return $row[$name] ?? $row[$column] ?? null;
     }
 
-    public function pluck(string $column, ?string $key = null): array
+    /**
+     * Get a collection of one column's values, optionally keyed by another
+     * column (same contract as Laravel's Builder::pluck()).
+     *
+     * @return BaseCollection<array-key, mixed>
+     */
+    public function pluck(string $column, ?string $key = null): BaseCollection
     {
         $columns = $key !== null ? [$column, $key] : [$column];
         $results = $this->get($columns);
@@ -2020,7 +2029,7 @@ class Builder
             }
         }
 
-        return $out;
+        return new BaseCollection($out);
     }
 
     public function aggregate(string $function, string $column = '*'): mixed
@@ -2050,7 +2059,12 @@ class Builder
             return (int) $value;
         }
 
-        return is_numeric($value) ? (float) $value : $value;
+        if (is_int($value) || is_float($value) || !is_numeric($value)) {
+            return $value;
+        }
+
+        // Numeric strings (MySQL/Postgres drivers): keep integers as int.
+        return preg_match('/^-?\d+$/', (string) $value) === 1 ? (int) $value : (float) $value;
     }
 
     public function count(string $column = '*'): int
@@ -2058,9 +2072,10 @@ class Builder
         return (int) $this->aggregate('count', $column);
     }
 
-    public function sum(string $column): float|int|null
+    public function sum(string $column): float|int
     {
-        return $this->aggregate('sum', $column);
+        // Laravel: an empty set sums to 0, never null.
+        return $this->aggregate('sum', $column) ?? 0;
     }
 
     public function avg(string $column): float|int|null
@@ -2349,8 +2364,20 @@ class Builder
         return $this->getConnection()->affectingStatement($sql, $bindings);
     }
 
-    public function delete(): int
+    /**
+     * Delete matching records; like Laravel, a given $id restricts the delete
+     * to that primary key instead of being silently ignored.
+     */
+    public function delete(mixed $id = null): int
     {
+        if ($id !== null) {
+            $key = $this->model?->getKeyName() ?? 'id';
+            $qualifier = is_string($this->table)
+                ? (preg_split('/\s+as\s+/i', $this->table)[1] ?? $this->table).'.'
+                : '';
+            $this->where($qualifier.$key, '=', $id);
+        }
+
         $this->applyScopes();
 
         $grammar = $this->getGrammar();
@@ -2531,87 +2558,93 @@ class Builder
      * Stream results one model at a time. Uses a fresh statement so it never
      * disturbs the shared prepared-statement cache while iterating.
      *
-     * @return \Generator<int, Model|array>
+     * @return LazyCollection<int, Model|array>
      */
-    public function cursor(): \Generator
+    public function cursor(): LazyCollection
     {
-        $statement = $this->getConnection()->run($this->toSql(), $this->getBindings(), true);
+        return new LazyCollection(function (): \Generator {
+            $statement = $this->getConnection()->run($this->toSql(), $this->getBindings(), true);
 
-        try {
-            while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-                yield $this->model !== null ? $this->model->newFromBuilder($row) : $row;
+            try {
+                while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    yield $this->model !== null ? $this->model->newFromBuilder($row) : $row;
+                }
+            } finally {
+                $statement->closeCursor();
             }
-        } finally {
-            $statement->closeCursor();
-        }
+        });
     }
 
     /**
-     * @return \Generator<int, Model|array>
+     * @return LazyCollection<int, Model|array>
      */
-    public function lazy(): \Generator
+    public function lazy(int $chunkSize = 1000): LazyCollection
     {
-        yield from $this->cursor();
+        return $this->cursor();
     }
 
     /**
-     * @return \Generator<int, Model|array>
+     * @return LazyCollection<int, Model|array>
      */
-    public function lazyById(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): \Generator
+    public function lazyById(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): LazyCollection
     {
-        $column ??= $this->model?->getKeyName() ?? 'id';
-        $alias ??= $column;
-        $lastId = null;
+        return new LazyCollection(function () use ($chunkSize, $column, $alias): \Generator {
+            $column ??= $this->model?->getKeyName() ?? 'id';
+            $alias ??= $column;
+            $lastId = null;
 
-        do {
-            $query = clone $this;
+            do {
+                $query = clone $this;
 
-            if ($lastId !== null) {
-                $query->where($column, '>', $lastId);
-            }
+                if ($lastId !== null) {
+                    $query->where($column, '>', $lastId);
+                }
 
-            $results = $query->orderBy($column)->limit($chunkSize)->get();
+                $results = $query->orderBy($column)->limit($chunkSize)->get();
 
-            if ($results->isEmpty()) {
-                return;
-            }
+                if ($results->isEmpty()) {
+                    return;
+                }
 
-            foreach ($results as $item) {
-                yield $item;
-            }
+                foreach ($results as $item) {
+                    yield $item;
+                }
 
-            $lastId = $this->resultAttribute($results->last(), $alias, $column);
-        } while ($results->count() === $chunkSize && $lastId !== null);
+                $lastId = $this->resultAttribute($results->last(), $alias, $column);
+            } while ($results->count() === $chunkSize && $lastId !== null);
+        });
     }
 
     /**
-     * @return \Generator<int, Model|array>
+     * @return LazyCollection<int, Model|array>
      */
-    public function lazyByIdDesc(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): \Generator
+    public function lazyByIdDesc(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): LazyCollection
     {
-        $column ??= $this->model?->getKeyName() ?? 'id';
-        $alias ??= $column;
-        $lastId = null;
+        return new LazyCollection(function () use ($chunkSize, $column, $alias): \Generator {
+            $column ??= $this->model?->getKeyName() ?? 'id';
+            $alias ??= $column;
+            $lastId = null;
 
-        do {
-            $query = clone $this;
+            do {
+                $query = clone $this;
 
-            if ($lastId !== null) {
-                $query->where($column, '<', $lastId);
-            }
+                if ($lastId !== null) {
+                    $query->where($column, '<', $lastId);
+                }
 
-            $results = $query->orderByDesc($column)->limit($chunkSize)->get();
+                $results = $query->orderByDesc($column)->limit($chunkSize)->get();
 
-            if ($results->isEmpty()) {
-                return;
-            }
+                if ($results->isEmpty()) {
+                    return;
+                }
 
-            foreach ($results as $item) {
-                yield $item;
-            }
+                foreach ($results as $item) {
+                    yield $item;
+                }
 
-            $lastId = $this->resultAttribute($results->last(), $alias, $column);
-        } while ($results->count() === $chunkSize && $lastId !== null);
+                $lastId = $this->resultAttribute($results->last(), $alias, $column);
+            } while ($results->count() === $chunkSize && $lastId !== null);
+        });
     }
 
     public function chunkByIdDesc(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
@@ -2852,6 +2885,21 @@ class Builder
     /* ---------------------------------------------------------------------
      * Dynamic where + scopes
      * ------------------------------------------------------------------ */
+
+    /**
+     * Accept arrays, collections (Arrayable) and other iterables as a value
+     * list, like Laravel does for whereIn()/findMany().
+     *
+     * @return array<array-key, mixed>
+     */
+    protected function valuesToArray(array|Arrayable|\Traversable $values): array
+    {
+        if (is_array($values)) {
+            return $values;
+        }
+
+        return $values instanceof Arrayable ? $values->toArray() : iterator_to_array($values, false);
+    }
 
     public function __call(string $method, array $parameters): mixed
     {

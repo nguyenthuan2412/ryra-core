@@ -268,7 +268,7 @@ final class BelongsToMany extends Relation
             }
         }
 
-        $current = $this->newPivotQuery()->pluck($this->relatedPivotKey);
+        $current = $this->newPivotQuery()->pluck($this->relatedPivotKey)->all();
 
         $current = array_map(static fn (mixed $value): string => (string) $value, $current);
 

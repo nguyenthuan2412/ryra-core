@@ -109,14 +109,34 @@ class BuilderTest extends DatabaseTestCase
         $this->assertSame('a@x.com', $row['email']);
     }
 
+    public function test_value_lists_accept_collections_and_iterables(): void
+    {
+        $this->seed();
+
+        $ids = DB::table('users')->where('id', '<', 3)->pluck('id');
+
+        $this->assertSame(2, DB::table('users')->whereIn('id', $ids)->count());
+        $this->assertSame(1, DB::table('users')->whereNotIn('id', $ids)->count());
+        $this->assertSame(2, DB::table('users')->where('id', 0)->orWhereIn('id', $ids)->count());
+        $this->assertSame(2, DB::table('users')->whereIntegerInRaw('id', $ids)->count());
+        $this->assertSame(2, DB::table('users')->findMany($ids)->count());
+        $this->assertSame(2, User::query()->findMany($ids)->count());
+        $this->assertSame(1, DB::table('users')->whereIn('id', new \ArrayIterator([3]))->count());
+        $this->assertSame(2, DB::table('users')->whereIn('id', (fn () => yield from [1, 2])())->count());
+    }
+
     public function test_first_value_pluck_find(): void
     {
         $this->seed();
 
         $this->assertSame('Alice', DB::table('users')->first()['name']);
         $this->assertSame('Bob', DB::table('users')->where('id', 2)->value('name'));
-        $this->assertSame(['Alice', 'Bob', 'Carol'], DB::table('users')->orderBy('id')->pluck('name'));
-        $this->assertSame([1 => 'Alice', 2 => 'Bob', 3 => 'Carol'], DB::table('users')->orderBy('id')->pluck('name', 'id'));
+        $names = DB::table('users')->orderBy('id')->pluck('name');
+        $this->assertInstanceOf(\Ryra\Core\Collection\Collection::class, $names);
+        $this->assertSame(['Alice', 'Bob', 'Carol'], $names->all());
+        $this->assertSame([1 => 'Alice', 2 => 'Bob', 3 => 'Carol'], DB::table('users')->orderBy('id')->pluck('name', 'id')->all());
+        $this->assertSame(['Alice'], User::query()->where('id', 1)->pluck('name')->all());
+        $this->assertTrue(DB::table('users')->where('id', 999)->pluck('name')->isEmpty());
         $this->assertSame('Carol', DB::table('users')->find(3)['name']);
         $this->assertSame(2, DB::table('users')->findMany([1, 2])->count());
     }

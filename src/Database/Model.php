@@ -1141,6 +1141,80 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         return $saved;
     }
 
+    /**
+     * Update this record only (Laravel: Model::update()). Returns false when
+     * the model does not exist yet, like Laravel.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public function update(array $attributes = []): bool
+    {
+        if (!$this->exists) {
+            return false;
+        }
+
+        return $this->fill($attributes)->save();
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     */
+    protected function increment(string $column, float|int $amount = 1, array $extra = []): int
+    {
+        return $this->incrementOrDecrement($column, $amount, $extra, 'increment');
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     */
+    protected function decrement(string $column, float|int $amount = 1, array $extra = []): int
+    {
+        return $this->incrementOrDecrement($column, $amount, $extra, 'decrement');
+    }
+
+    /**
+     * Same semantics as Laravel: on an existing model only this record is
+     * changed (and the in-memory value updated); on a model that does not
+     * exist the call runs against the whole query, as Laravel does.
+     *
+     * @param array<string, mixed> $extra
+     */
+    protected function incrementOrDecrement(string $column, float|int $amount, array $extra, string $method): int
+    {
+        if (!$this->exists) {
+            return $this->newQuery()->{$method}($column, $amount, $extra);
+        }
+
+        $meta = static::metadata();
+
+        if ($meta->timestamps && !array_key_exists($meta->updatedAt, $extra)) {
+            $extra[$meta->updatedAt] = $this->freshTimestampString();
+        }
+
+        $current = $this->attributes[$column] ?? 0;
+        $this->attributes[$column] = $current + ($method === 'increment' ? $amount : -$amount);
+
+        foreach ($extra as $key => $value) {
+            $this->attributes[$key] = $value;
+        }
+
+        $this->fireModelEvent('updating');
+
+        $affected = static::getConnection()
+            ->query()
+            ->from($meta->table)
+            ->where($meta->primaryKey, '=', $this->getKey())
+            ->{$method}($column, $amount, $extra);
+
+        foreach (array_merge([$column], array_keys($extra)) as $key) {
+            $this->original[$key] = $this->attributes[$key] ?? null;
+        }
+
+        $this->fireModelEvent('updated');
+
+        return $affected;
+    }
+
     protected function performInsert(): bool
     {
         $meta = static::metadata();

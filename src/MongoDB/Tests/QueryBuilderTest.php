@@ -69,59 +69,59 @@ class QueryBuilderTest extends MongoTestCase
 
         $this->assertSame(
             ['Alice', 'Carol'],
-            User::query()->where('age', '>=', 30)->orderBy('name')->pluck('name'),
+            User::query()->where('age', '>=', 30)->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame('Alice', User::query()->where('age', 30)->value('name'));
 
         $this->assertSame(
             ['Alice', 'Bob'],
-            User::query()->whereIn('name', ['Alice', 'Bob'])->orderBy('name')->pluck('name'),
+            User::query()->whereIn('name', ['Alice', 'Bob'])->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Bob', 'Dave'],
-            User::query()->whereNotIn('role', ['admin'])->orderBy('name')->pluck('name'),
+            User::query()->whereNotIn('role', ['admin'])->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Dave'],
-            User::query()->whereNull('address')->pluck('name'),
+            User::query()->whereNull('address')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Carol'],
-            User::query()->whereNotNull('address.city')->orderBy('name')->pluck('name'),
+            User::query()->whereNotNull('address.city')->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Dave'],
-            User::query()->whereBetween('age', [20, 30])->orderBy('name')->pluck('name'),
+            User::query()->whereBetween('age', [20, 30])->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Carol'],
-            User::query()->whereNotBetween('age', [20, 30])->pluck('name'),
+            User::query()->whereNotBetween('age', [20, 30])->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice'],
-            User::query()->whereLike('name', 'A%')->pluck('name'),
+            User::query()->whereLike('name', 'A%')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Bob', 'Carol', 'Dave'],
-            User::query()->whereNotLike('name', 'A%')->orderBy('name')->pluck('name'),
+            User::query()->whereNotLike('name', 'A%')->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Bob'],
-            User::query()->whereRegex('email', '^bob@')->pluck('name'),
+            User::query()->whereRegex('email', '^bob@')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Dave'],
-            User::query()->whereExists('address', false)->pluck('name'),
+            User::query()->whereExists('address', false)->pluck('name')->all(),
         );
     }
 
@@ -132,12 +132,12 @@ class QueryBuilderTest extends MongoTestCase
 
         $this->assertSame(
             ['Alice'],
-            User::query()->where('role', 'admin')->where('age', '<', 35)->pluck('name'),
+            User::query()->where('role', 'admin')->where('age', '<', 35)->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Carol'],
-            User::query()->where('role', 'admin')->orWhere('age', 20)->orderBy('name')->pluck('name'),
+            User::query()->where('role', 'admin')->orWhere('age', 20)->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
@@ -146,7 +146,7 @@ class QueryBuilderTest extends MongoTestCase
                 ->where(static fn ($query) => $query->where('role', 'admin')->orWhere('age', 20))
                 ->where('active', true)
                 ->orderBy('name')
-                ->pluck('name'),
+                ->pluck('name')->all(),
         );
 
         $this->assertSame(1, User::query()->where(['role' => 'admin', 'age' => 40])->count());
@@ -158,7 +158,7 @@ class QueryBuilderTest extends MongoTestCase
                 ->where('active', true)
                 ->orWhere('email', 'bob@example.com')
                 ->orderBy('name')
-                ->pluck('name'),
+                ->pluck('name')->all(),
         );
 
         $this->assertSame(
@@ -168,7 +168,7 @@ class QueryBuilderTest extends MongoTestCase
                 ->orWhere('age', 20)
                 ->where('active', true)
                 ->orderBy('name')
-                ->pluck('name'),
+                ->pluck('name')->all(),
         );
     }
 
@@ -191,22 +191,22 @@ class QueryBuilderTest extends MongoTestCase
 
         $this->assertSame(
             ['Carol', 'Alice', 'Dave', 'Bob'],
-            User::query()->orderByDesc('age')->pluck('name'),
+            User::query()->orderByDesc('age')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Dave', 'Alice'],
-            User::query()->orderBy('age')->skip(1)->limit(2)->pluck('name'),
+            User::query()->orderBy('age')->skip(1)->limit(2)->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Carol'],
-            User::query()->orderBy('age')->forPage(2, 2)->pluck('name'),
+            User::query()->orderBy('age')->forPage(2, 2)->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice' => 'alice@example.com', 'Bob' => 'bob@example.com', 'Carol' => 'carol@example.com', 'Dave' => 'dave@example.com'],
-            User::query()->orderBy('name')->pluck('email', 'name'),
+            User::query()->orderBy('name')->pluck('email', 'name')->all(),
         );
 
         $this->assertSame(4, User::query()->count());
@@ -356,37 +356,37 @@ class QueryBuilderTest extends MongoTestCase
 
         $this->assertSame(
             ['Alice', 'Bob'],
-            User::query()->where('meta.score', '>=', 7)->orderBy('name')->pluck('name'),
+            User::query()->where('meta.score', '>=', 7)->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Carol'],
-            User::query()->where('tags', 'php')->orderBy('name')->pluck('name'),
+            User::query()->where('tags', 'php')->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice'],
-            User::query()->whereAll('tags', ['php', 'mongo'])->pluck('name'),
+            User::query()->whereAll('tags', ['php', 'mongo'])->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Bob', 'Carol'],
-            User::query()->whereSize('tags', 1)->orderBy('name')->pluck('name'),
+            User::query()->whereSize('tags', 1)->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Carol', 'Dave'],
-            User::query()->where('created_at', '>=', '2020-01-01')->orderBy('name')->pluck('name'),
+            User::query()->where('created_at', '>=', '2020-01-01')->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Carol', 'Dave'],
-            User::query()->whereRaw(['role' => 'admin'])->orWhereRaw(['role' => 'user'])->orderBy('name')->pluck('name'),
+            User::query()->whereRaw(['role' => 'admin'])->orWhereRaw(['role' => 'user'])->orderBy('name')->pluck('name')->all(),
         );
 
         $this->assertSame(
             ['Alice', 'Bob', 'Carol', 'Dave'],
-            User::query()->where('created_at', '<=', new DateTimeImmutable())->orderBy('name')->pluck('name'),
+            User::query()->where('created_at', '<=', new DateTimeImmutable())->orderBy('name')->pluck('name')->all(),
         );
 
         $raw = DB::collection('raw_arrays');

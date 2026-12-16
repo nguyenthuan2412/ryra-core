@@ -6,6 +6,8 @@ namespace Ryra\Core\MongoDB\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Ryra\Core\Collection\Collection as BaseCollection;
+use Ryra\Core\Collection\LazyCollection;
 use Ryra\Core\Database\Paginator;
 use Ryra\Core\MongoDB\Collection;
 use Ryra\Core\MongoDB\Connection;
@@ -911,9 +913,11 @@ class Builder
     }
 
     /**
-     * @return array<int|string, mixed>
+     * Same contract as Laravel: a Collection of the field values.
+     *
+     * @return BaseCollection<int|string, mixed>
      */
-    public function pluck(string $field, ?string $key = null): array
+    public function pluck(string $field, ?string $key = null): BaseCollection
     {
         $result = [];
 
@@ -927,7 +931,7 @@ class Builder
             }
         }
 
-        return $result;
+        return new BaseCollection($result);
     }
 
     protected function readAttribute(mixed $row, string $field): mixed
@@ -986,33 +990,37 @@ class Builder
     }
 
     /**
-     * @return \Generator<int, mixed>
+     * Same contract as Laravel: a LazyCollection streaming the documents.
+     *
+     * @return LazyCollection<int, mixed>
      */
-    public function cursor(): \Generator
+    public function cursor(): LazyCollection
     {
-        $cursor = $this->connection->find($this->getCollectionName(), $this->getFilter(), $this->buildOptions());
+        return new LazyCollection(function (): \Generator {
+            $cursor = $this->connection->find($this->getCollectionName(), $this->getFilter(), $this->buildOptions());
 
-        if (is_array($cursor)) {
-            foreach ($cursor as $document) {
-                yield $this->hydrate($document);
+            if (is_array($cursor)) {
+                foreach ($cursor as $document) {
+                    yield $this->hydrate($document);
+                }
+
+                return;
             }
 
-            return;
-        }
+            if ($cursor instanceof Traversable) {
+                foreach ($cursor as $document) {
+                    yield $this->hydrate($document);
+                }
 
-        if ($cursor instanceof Traversable) {
-            foreach ($cursor as $document) {
-                yield $this->hydrate($document);
+                return;
             }
 
-            return;
-        }
-
-        if (is_object($cursor) && method_exists($cursor, 'toArray')) {
-            foreach ((array) $cursor->toArray() as $document) {
-                yield $this->hydrate($document);
+            if (is_object($cursor) && method_exists($cursor, 'toArray')) {
+                foreach ((array) $cursor->toArray() as $document) {
+                    yield $this->hydrate($document);
+                }
             }
-        }
+        });
     }
 
     public function chunk(int $count, callable $callback): bool

@@ -4,32 +4,44 @@ declare(strict_types=1);
 
 namespace Ryra\Core\Database\Support;
 
+use Countable;
+use Ryra\Core\Support\Str as BaseStr;
+
 /**
- * Tiny string helper. Kept intentionally allocation-light because it runs
- * during model metadata compilation and column name resolution.
+ * String helper for the ORM: everything from Support\Str, plus the naming
+ * rules that model metadata (table names, foreign keys) depends on.
+ *
+ * snake() and plural() are overridden on purpose: the ORM's table / column
+ * names were generated with these rules, so switching to the generic
+ * Support\Str versions would rename existing tables (e.g. SMSLog would map
+ * to "s_m_s_logs" instead of "sms_logs").
  */
-final class Str
+final class Str extends BaseStr
 {
-    public static function snake(string $value): string
+    /**
+     * Acronym-aware snake case: "APIResponse" -> "api_response",
+     * "userID" -> "user_id".
+     */
+    public static function snake(string $value, string $delimiter = '_'): string
     {
-        $value = preg_replace('/([a-z\d])([A-Z])/', '$1_$2', $value) ?? $value;
-        $value = preg_replace('/([A-Z]+)([A-Z][a-z])/', '$1_$2', $value) ?? $value;
+        $value = preg_replace('/([a-z\d])([A-Z])/', '$1'.$delimiter.'$2', $value) ?? $value;
+        $value = preg_replace('/([A-Z]+)([A-Z][a-z])/', '$1'.$delimiter.'$2', $value) ?? $value;
 
         return strtolower($value);
     }
 
-    public static function studly(string $value): string
+    /**
+     * Rule-based English plural used for table names. Like Support\Str, a
+     * count of 1 returns the value unchanged.
+     */
+    public static function plural(string $value, int|array|Countable $count = 2): string
     {
-        return str_replace(' ', '', ucwords(str_replace(['-', '_'], ' ', $value)));
-    }
+        $count = is_int($count) ? $count : count($count);
 
-    public static function camel(string $value): string
-    {
-        return lcfirst(self::studly($value));
-    }
+        if (abs($count) === 1) {
+            return $value;
+        }
 
-    public static function plural(string $value): string
-    {
         $lower = strtolower($value);
 
         if (preg_match('/(s|x|z|ch|sh)$/', $lower)) {
