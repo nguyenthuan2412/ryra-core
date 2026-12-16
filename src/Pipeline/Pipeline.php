@@ -65,10 +65,8 @@ class Pipeline
                 $pipe = App::make($pipe);
             }
 
-            $next = static fn($passable) => $pipe->{$this->method}(
-                $passable,
-                $next
-            );
+            $method = $this->method;
+            $next = static fn($passable) => $pipe->{$method}($passable, $next);
         }
 
         return $next($this->passable);
