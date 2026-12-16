@@ -63,6 +63,14 @@ final class Connection
         return $this->config;
     }
 
+    /**
+     * Table prefix configured for this connection (config key "prefix").
+     */
+    public function getPrefix(): string
+    {
+        return (string) ($this->config['prefix'] ?? '');
+    }
+
     public function pdo(): PDO
     {
         return $this->pdo ??= $this->createPdo();
