@@ -10,8 +10,8 @@ class DatabaseServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton('database', fn () => DB::connection());
-        $this->app->alias('database', Connection::class); 
+        $this->app->transient('database', fn () => DB::connection());
+        $this->app->alias('database', Connection::class);
     }
 
     public function boot(): void

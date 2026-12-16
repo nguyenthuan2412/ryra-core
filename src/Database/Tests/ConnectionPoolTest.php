@@ -142,6 +142,88 @@ class ConnectionPoolTest extends DatabaseTestCase
         $this->assertSame(2, $pool->getConnectionsInChannel());
     }
 
+    public function test_container_database_service_gives_each_coroutine_its_own_pooled_connection(): void
+    {
+        $this->requireSwoole();
+        $this->configurePool(['max_connections' => 2, 'wait_timeout' => 2.0]);
+        $this->createPoolSchema();
+        DB::setDefault('pooled');
+
+        $app = App::getInstance();
+        (new \Ryra\Core\Database\DatabaseServiceProvider($app))->register();
+
+        $ids = [];
+        $matchesDb = [];
+        $errors = [];
+
+        try {
+            $this->co(function () use ($app, &$ids, &$matchesDb, &$errors): void {
+                $wg = new \Swoole\Coroutine\WaitGroup();
+                $wg->add(2);
+
+                for ($i = 0; $i < 2; $i++) {
+                    Coroutine::create(function () use ($app, &$ids, &$matchesDb, &$errors, $wg, $i): void {
+                        try {
+                            $fromContainer = $app->get('database');
+                            // Same instance via the class alias, within one coroutine.
+                            $this->assertSame($fromContainer, $app->get(Connection::class));
+
+                            $ids[$i] = \spl_object_id($fromContainer);
+                            $matchesDb[$i] = $fromContainer === DB::connection();
+
+                            // Hold it while the other coroutine resolves the service.
+                            Coroutine::sleep(0.05);
+                            $this->assertSame([['x' => 1]], $fromContainer->select('select 1 as x'));
+                        } catch (\Throwable $exception) {
+                            $errors[$i] = $exception;
+                        } finally {
+                            $wg->done();
+                        }
+                    });
+                }
+
+                $wg->wait();
+                Coroutine::sleep(0.01);
+            });
+
+            // A later request (new coroutine) reuses one of the pooled connections.
+            $this->co(function () use ($app, &$ids): void {
+                $this->assertContains(\spl_object_id($app->get('database')), $ids);
+            });
+        } finally {
+            $this->removeAppBinding($app, 'database');
+        }
+
+        $this->assertSame([], $errors);
+        $this->assertNotSame($ids[0], $ids[1], 'concurrent coroutines must not share a connection');
+        $this->assertSame([true, true], $matchesDb);
+        $this->assertSame(2, $this->pool()->getCurrentConnections());
+        $this->assertSame(2, $this->pool()->getConnectionsInChannel());
+    }
+
+    private function removeAppBinding(object $app, string $id): void
+    {
+        $reflection = new ReflectionClass($app);
+
+        foreach (['bindings', 'aliases'] as $name) {
+            if (!$reflection->hasProperty($name)) {
+                continue;
+            }
+
+            $property = $reflection->getProperty($name);
+            $value = $property->getValue($app);
+
+            foreach ($value as $key => $entries) {
+                if (is_array($entries)) {
+                    unset($value[$key][$id]);
+                }
+            }
+
+            unset($value[Connection::class], $value[$id]);
+            $property->setValue($app, $value);
+        }
+    }
+
     public function test_pool_exhaustion_throws_after_wait_timeout(): void
     {
         $this->requireSwoole();
