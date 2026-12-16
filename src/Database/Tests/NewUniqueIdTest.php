@@ -91,7 +91,7 @@ class NewUniqueIdTest extends DatabaseTestCase
 }
 
 #[Table('unique_id_items')]
-#[PrimaryKey('id', incrementing: false, type: 'string')]
+#[PrimaryKey('id', incrementing: false)]
 #[Fillable(['name'])]
 class UniqueIdItem extends Model
 {
@@ -104,7 +104,7 @@ class UniqueIdItem extends Model
 }
 
 #[Table('plain_string_items')]
-#[PrimaryKey('id', incrementing: false, type: 'string')]
+#[PrimaryKey('id', incrementing: false)]
 #[Fillable(['name'])]
 class PlainStringItem extends Model
 {

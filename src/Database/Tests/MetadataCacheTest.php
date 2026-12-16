@@ -49,7 +49,6 @@ class MetadataCacheTest extends TestCase
         $this->assertSame('analytics', $meta->connection);
         $this->assertSame('uuid', $meta->primaryKey);
         $this->assertFalse($meta->incrementing);
-        $this->assertSame('string', $meta->keyType);
         $this->assertTrue($meta->timestamps);
         $this->assertSame('created_on', $meta->createdAt);
         $this->assertSame('updated_on', $meta->updatedAt);
@@ -91,7 +90,6 @@ class MetadataCacheTest extends TestCase
         $this->assertNull($meta->connection);
         $this->assertSame('id', $meta->primaryKey);
         $this->assertTrue($meta->incrementing);
-        $this->assertSame('int', $meta->keyType);
         $this->assertFalse($meta->timestamps);
         $this->assertFalse($meta->softDeletes);
         $this->assertSame([], $meta->casts);
@@ -147,7 +145,7 @@ class MetadataCacheTest extends TestCase
 }
 
 #[Table('metadata_models', connection: 'analytics')]
-#[PrimaryKey('uuid', incrementing: false, type: 'string')]
+#[PrimaryKey('uuid', incrementing: false)]
 #[Timestamps(createdAt: 'created_on', updatedAt: 'updated_on')]
 #[SoftDeletes('removed_at')]
 #[Casts(['a' => 'int'])]

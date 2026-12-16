@@ -24,8 +24,6 @@ final class Metadata
 
     public bool $incrementing = true;
 
-    public string $keyType = 'int';
-
     /** @var array<string, string> attribute => cast type */
     public array $casts = [];
 

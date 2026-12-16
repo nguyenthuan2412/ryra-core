@@ -10,7 +10,9 @@ use Attribute;
  * Declares the primary key column and whether it is auto-incrementing.
  *
  * #[PrimaryKey('id')]
- * #[PrimaryKey('uuid', incrementing: false, type: 'string')]
+ * #[PrimaryKey('uuid', incrementing: false)]
+ *
+ * Casting the key value is done with #[Casts], like any other column.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final class PrimaryKey
@@ -18,7 +20,6 @@ final class PrimaryKey
     public function __construct(
         public readonly string $column = 'id',
         public readonly bool $incrementing = true,
-        public readonly string $type = 'int',
     ) {
     }
 }

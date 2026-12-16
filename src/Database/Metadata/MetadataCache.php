@@ -105,7 +105,6 @@ final class MetadataCache
             $key = $attribute->newInstance();
             $meta->primaryKey = $key->column;
             $meta->incrementing = $key->incrementing;
-            $meta->keyType = $key->type;
 
             return;
         }
