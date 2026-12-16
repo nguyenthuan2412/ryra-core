@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ryra\Core\Database\Tests;
 
+use Ryra\Core\Database\Casts\AsBoolean;
+use Ryra\Core\Database\Casts\AsInteger;
 use PHPUnit\Framework\TestCase;
 use Ryra\Core\Database\Attributes\Accessor;
 use Ryra\Core\Database\Attributes\Appends;
@@ -54,7 +56,7 @@ class MetadataCacheTest extends TestCase
         $this->assertSame('updated_on', $meta->updatedAt);
         $this->assertTrue($meta->softDeletes);
         $this->assertSame('removed_at', $meta->deletedAt);
-        $this->assertSame(['a' => 'int', 'b' => 'bool'], $meta->casts);
+        $this->assertSame(['a' => AsInteger::class, 'b' => AsBoolean::class], $meta->casts);
         $this->assertSame(['name', 'email'], $meta->fillable);
         $this->assertSame(['secret'], $meta->guarded);
         $this->assertTrue(isset($meta->fillableSet['name']));
@@ -148,8 +150,8 @@ class MetadataCacheTest extends TestCase
 #[PrimaryKey('uuid', incrementing: false)]
 #[Timestamps(createdAt: 'created_on', updatedAt: 'updated_on')]
 #[SoftDeletes('removed_at')]
-#[Casts(['a' => 'int'])]
-#[Casts(['b' => 'bool'])]
+#[Casts(['a' => AsInteger::class])]
+#[Casts(['b' => AsBoolean::class])]
 #[Fillable(['name'])]
 #[Fillable(['email'])]
 #[Guarded(['secret'])]

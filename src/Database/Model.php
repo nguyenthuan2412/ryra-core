@@ -38,7 +38,7 @@ use Ryra\Core\Database\Support\Str;
  * #[Table('users')]
  * #[PrimaryKey('id')]
  * #[Timestamps]
- * #[Casts(['id' => 'int', 'is_active' => 'bool', 'settings' => 'json'])]
+ * #[Casts(['id' => AsInteger::class, 'is_active' => AsBoolean::class, 'settings' => AsArray::class])]
  * #[Fillable(['name', 'email'])]
  * #[Hidden(['password'])]
  * final class User extends Model {}
@@ -82,6 +82,9 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     /** @var array<class-string, array<string, Scope|Closure>> */
     protected static array $globalScopes = [];
+
+    /** @var array<class-string, CastsAttributes|null> */
+    private static array $casters = [];
 
     /**
      * @param array<string, mixed> $attributes
@@ -597,27 +600,14 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     protected function castAttributeValue(string $cast, string $key, mixed $value): mixed
     {
-        return match ($cast) {
-            'int', 'integer' => (int) $value,
-            'float', 'double', 'real' => (float) $value,
-            'string' => (string) $value,
-            'bool', 'boolean' => (bool) $value,
-            'array', 'json' => is_array($value) ? $value : (json_decode((string) $value, true) ?? []),
-            'object' => is_array($value) ? (object) $value : (json_decode((string) $value) ?? null),
-            'datetime', 'date' => new \DateTimeImmutable((string) $value),
-            default => enum_exists($cast)
-                ? ($value instanceof $cast ? $value : $cast::from($value))
-                : $this->castWithClass($cast, $key, $value),
-        };
-    }
+        $caster = self::caster($cast);
 
-    protected function castWithClass(string $class, string $key, mixed $value): mixed
-    {
-        if (class_exists($class) && is_subclass_of($class, CastsAttributes::class)) {
-            return (new $class())->get($this, $key, $value, $this->attributes);
+        if ($caster === null) {
+            // Enum cast.
+            return $value instanceof $cast ? $value : $cast::from($value);
         }
 
-        return $value;
+        return $caster->get($this, $key, $value, $this->attributes);
     }
 
     protected function castForStorage(string $key, mixed $value): mixed
@@ -636,25 +626,22 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
             return $value;
         }
 
-        return match ($cast) {
-            'array', 'json', 'object' => is_string($value)
-                ? $value
-                : json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'datetime', 'date' => $value instanceof \DateTimeInterface
-                ? $value->format('Y-m-d H:i:s')
-                : $value,
-            'bool', 'boolean' => is_bool($value) ? (int) $value : $value,
-            default => $this->castWithClassForStorage($cast, $key, $value),
-        };
+        $caster = self::caster($cast);
+
+        return $caster === null ? $value : $caster->set($this, $key, $value, $this->attributes);
     }
 
-    protected function castWithClassForStorage(string $class, string $key, mixed $value): mixed
+    /**
+     * Shared cast instance for a cast class (null for enum casts). Cast
+     * classes are validated when the model metadata is built.
+     */
+    protected static function caster(string $cast): ?CastsAttributes
     {
-        if (class_exists($class) && is_subclass_of($class, CastsAttributes::class)) {
-            return (new $class())->set($this, $key, $value, $this->attributes);
+        if (array_key_exists($cast, self::$casters)) {
+            return self::$casters[$cast];
         }
 
-        return $value;
+        return self::$casters[$cast] = enum_exists($cast) ? null : new $cast();
     }
 
     /* ---------------------------------------------------------------------

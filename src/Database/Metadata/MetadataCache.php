@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ryra\Core\Database\Metadata;
 
+use InvalidArgumentException;
 use ReflectionClass;
 use WeakMap;
 use Ryra\Core\Contracts\Event\EventDispatcher;
@@ -19,6 +20,14 @@ use Ryra\Core\Database\Attributes\PrimaryKey;
 use Ryra\Core\Database\Attributes\SoftDeletes;
 use Ryra\Core\Database\Attributes\Table;
 use Ryra\Core\Database\Attributes\Timestamps;
+use Ryra\Core\Database\Casts\AsArray;
+use Ryra\Core\Database\Casts\AsBoolean;
+use Ryra\Core\Database\Casts\AsDateTime;
+use Ryra\Core\Database\Casts\AsFloat;
+use Ryra\Core\Database\Casts\AsInteger;
+use Ryra\Core\Database\Casts\AsObject;
+use Ryra\Core\Database\Casts\AsString;
+use Ryra\Core\Database\Casts\CastsAttributes;
 use Ryra\Core\Database\Model;
 use Ryra\Core\Database\Support\Str;
 
@@ -142,9 +151,52 @@ final class MetadataCache
             $casts = $attribute->newInstance();
 
             foreach ($casts->map as $attributeName => $cast) {
-                $meta->casts[$attributeName] = $cast;
+                $meta->casts[$attributeName] = self::validateCast($ref->getName(), (string) $attributeName, $cast);
             }
         }
+    }
+
+    /**
+     * Legacy string names ('int', 'json', ...) are rejected so every cast is a
+     * class reference the IDE can complete.
+     */
+    private const LEGACY_CASTS = [
+        'int' => AsInteger::class,
+        'integer' => AsInteger::class,
+        'float' => AsFloat::class,
+        'double' => AsFloat::class,
+        'real' => AsFloat::class,
+        'string' => AsString::class,
+        'bool' => AsBoolean::class,
+        'boolean' => AsBoolean::class,
+        'array' => AsArray::class,
+        'json' => AsArray::class,
+        'object' => AsObject::class,
+        'datetime' => AsDateTime::class,
+        'date' => AsDateTime::class,
+    ];
+
+    private static function validateCast(string $model, string $attribute, mixed $cast): string
+    {
+        if (is_string($cast) && (enum_exists($cast) || is_subclass_of($cast, CastsAttributes::class))) {
+            return $cast;
+        }
+
+        $shown = is_string($cast) ? "'".$cast."'" : get_debug_type($cast);
+        $hint = is_string($cast) && isset(self::LEGACY_CASTS[strtolower($cast)])
+            ? ' Use '.self::shortName(self::LEGACY_CASTS[strtolower($cast)]).'::class instead.'
+            : ' A cast must be a class implementing CastsAttributes (e.g. AsInteger::class) or an enum class.';
+
+        throw new InvalidArgumentException(
+            'Invalid cast '.$shown.' for '.$model.'::$'.$attribute.'.'.$hint
+        );
+    }
+
+    private static function shortName(string $class): string
+    {
+        $pos = strrpos($class, '\\');
+
+        return $pos === false ? $class : substr($class, $pos + 1);
     }
 
     private static function applyMassAssignment(ReflectionClass $ref, Metadata $meta): void

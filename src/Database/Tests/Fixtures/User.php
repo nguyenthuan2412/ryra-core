@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Ryra\Core\Database\Tests\Fixtures;
 
+use Ryra\Core\Database\Casts\AsArray;
+use Ryra\Core\Database\Casts\AsBoolean;
+use Ryra\Core\Database\Casts\AsDateTime;
+use Ryra\Core\Database\Casts\AsInteger;
 use Ryra\Core\Database\Attributes\Accessor;
 use Ryra\Core\Database\Attributes\Appends;
 use Ryra\Core\Database\Attributes\Casts;
@@ -24,10 +28,10 @@ use Ryra\Core\Database\Relations\MorphMany;
 #[Timestamps]
 #[SoftDeletes]
 #[Casts([
-    'id' => 'int',
-    'is_active' => 'bool',
-    'settings' => 'json',
-    'joined_at' => 'datetime',
+    'id' => AsInteger::class,
+    'is_active' => AsBoolean::class,
+    'settings' => AsArray::class,
+    'joined_at' => AsDateTime::class,
 ])]
 #[Fillable(['name', 'email', 'password', 'is_active', 'score', 'settings', 'joined_at'])]
 #[Hidden(['password'])]
