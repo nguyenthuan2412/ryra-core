@@ -1,6 +1,6 @@
 # Ghi log
 
-Ryra uses [Monolog](https://github.com/Seldaek/monolog) to log. By default log is written to `storage/vietiso/logs/vietiso.log`.
+Ryra uses [Monolog](https://github.com/Seldaek/monolog) to log. By default log is written to `storage/ryra/logs/ryra.log`.
 
 ## 1. Ghi log
 
@@ -51,7 +51,7 @@ return [
             [
                 'class' => RotatingFileHandler::class,
                 'constructor' => [
-                    'filename' => storage_path(join_paths('vietiso', 'logs', 'payment.log')),
+                    'filename' => storage_path(join_paths('ryra', 'logs', 'payment.log')),
                     'maxFiles' => 30,
                     'level' => Level::Info,
                 ],
@@ -68,4 +68,4 @@ return [
 
 - Uncaught errors in requests are automatically logged by `HandleException`.
 - Do not record passwords, tokens or card numbers in the log.
-- The Swoole server's own log is located separately at `storage/vietiso/logs/swoole.log`.
+- The Swoole server's own log is located separately at `storage/ryra/logs/swoole.log`.

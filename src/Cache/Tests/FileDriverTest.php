@@ -14,7 +14,7 @@ class FileDriverTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->cacheDir = sys_get_temp_dir() . '/vietiso_cache_test_' . uniqid();
+        $this->cacheDir = sys_get_temp_dir() . '/ryra_cache_test_' . uniqid();
         $this->cache = new FileDriver(
             $this->cacheDir,
             new SerializeMarshaller(),

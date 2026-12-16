@@ -37,7 +37,7 @@ SESSION_SAME_SITE=lax
 
 | Driver | Where to save |
 |--------|-----------|
-| `file` | `storage/vietiso/sessions/` |
+| `file` | `storage/ryra/sessions/` |
 | `database` | Table `sessions` (changed to `SESSION_TABLE`) |
 | `null` | Do not save (used when testing) |
 

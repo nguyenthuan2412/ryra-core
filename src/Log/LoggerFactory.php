@@ -21,7 +21,7 @@ class LoggerFactory
     {
     }
 
-    public function make($name = 'vietiso', $group = 'default'): Logger
+    public function make($name = 'ryra', $group = 'default'): Logger
     {
         $config = $this->config->get('logger');
         if (!isset($config[$group])) {
@@ -39,7 +39,7 @@ class LoggerFactory
         ]);
     }
 
-    public function get($name = 'vietiso', $group = 'default'): Logger
+    public function get($name = 'ryra', $group = 'default'): Logger
     {
         if (isset($this->loggers[$group][$name]) && $this->loggers[$group][$name] instanceof Logger) {
             return $this->loggers[$group][$name];
@@ -63,7 +63,7 @@ class LoggerFactory
     {
         $handlerClass = Arr::get($config, 'handler.class', StreamHandler::class);
         $handlerConstructor = Arr::get($config, 'handler.constructor', [
-            'stream' => \storage_path(\join_paths('vietiso', 'logs', 'vietiso.log')),
+            'stream' => \storage_path(\join_paths('ryra', 'logs', 'ryra.log')),
             'level' => Level::Debug,
         ]);
 

@@ -73,7 +73,7 @@ class Log extends Facade
      */
     public const EMERGENCY = \Monolog\Level::Emergency->value;
 
-    public static function get($name = 'vietiso', $group = 'default'): Logger
+    public static function get($name = 'ryra', $group = 'default'): Logger
     {
         return App::service('log')->get($name, $group);
     }

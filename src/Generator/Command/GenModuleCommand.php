@@ -25,7 +25,7 @@ class GenModuleCommand extends Command
         $this->title('Gen Module');
 
         if (empty($name)) {
-            $this->error('Name is required. Usage: php vietiso gen:module <name>');
+            $this->error('Name is required. Usage: php ryra gen:module <name>');
             return;
         }
 
