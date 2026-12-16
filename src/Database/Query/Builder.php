@@ -2081,7 +2081,7 @@ class Builder
     public function exists(): bool
     {
         $clone = clone $this;
-        $clone->columns = ['1'];
+        $clone->columns = [new Expression('1')];
         $clone->orders = [];
         $clone->limit = 1;
         $clone->offset = null;

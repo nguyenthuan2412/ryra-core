@@ -26,6 +26,13 @@ use Ryra\Core\Console\Command;
 )]
 class ConsumeMessagesCommand extends Command
 {
+    /**
+     * handle() manages coroutines itself: Swoole refuses to create a
+     * Process\Pool from inside a coroutine (--workers > 1 would deadlock),
+     * so the single-worker branch opens its own coroutine scheduler instead.
+     */
+    public bool $runInCoroutine = false;
+
     #[Inject()]
     private Repository $config;
 
@@ -73,7 +80,7 @@ class ConsumeMessagesCommand extends Command
         };
 
         if ($workers === 1) {
-            $consume();
+            \Co\run($consume);
             return;
         }
 

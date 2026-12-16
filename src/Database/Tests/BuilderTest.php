@@ -168,6 +168,28 @@ class BuilderTest extends DatabaseTestCase
         $this->assertTrue(DB::table('users')->where('id', 999)->doesntExistOr(fn () => false));
     }
 
+    public function test_exists_selects_a_raw_literal_not_a_quoted_column(): void
+    {
+        // SQLite silently treats an unknown "1" identifier as a string, so
+        // check the executed SQL: MySQL/Postgres reject `1` / "1" as a column.
+        $this->seed();
+
+        DB::table('users')->where('id', 1)->orderBy('name')->offset(5)->exists();
+
+        $sql = array_keys((new \ReflectionProperty(DB::connection(), 'statements'))->getValue(DB::connection()));
+
+        $this->assertContains('select 1 from "users" where "id" = ? limit 1', $sql);
+    }
+
+    public function test_exists_on_model_query(): void
+    {
+        $this->seed();
+
+        $this->assertTrue(User::query()->where('name', 'Alice')->exists());
+        $this->assertFalse(User::query()->where('name', 'Nobody')->exists());
+        $this->assertTrue(User::query()->where('name', 'Nobody')->doesntExist());
+    }
+
     public function test_first_or_fail_find_or_fail_get_or_fail(): void
     {
         $this->seed();
