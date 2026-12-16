@@ -72,7 +72,6 @@ class DatabaseServiceProviderTest extends TestCase
 
         foreach (['bindings', 'singletionInstances', 'scopedInstances', 'aliases'] as $propertyName) {
             $property = $reflection->getProperty($propertyName);
-            $property->setAccessible(true);
             $property->setValue($app, []);
         }
     }

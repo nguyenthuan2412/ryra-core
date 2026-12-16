@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ryra\Core\Database\Metadata;
 
 use ReflectionClass;
+use WeakMap;
 use Ryra\Core\Contracts\Event\EventDispatcher;
 use Ryra\Core\Database\Attributes\Accessor;
 use Ryra\Core\Database\Attributes\Appends;
@@ -33,11 +34,13 @@ final class MetadataCache
     /** @var array<class-string, Metadata> */
     private static array $cache = [];
 
-    /** @var array<string, true> dispatcherId#class => registered */
-    private static array $registeredEvents = [];
-
-    /** @var array<string, true> keys whose listeners must be cleared before re-registering */
-    private static array $staleEvents = [];
+    /**
+     * Model events already wired on each dispatcher, keyed by the dispatcher
+     * object itself (not spl_object_id, which PHP reuses after GC).
+     *
+     * @var WeakMap<EventDispatcher, array<string, true>>|null "class|event" => registered
+     */
+    private static ?WeakMap $registeredEvents = null;
 
     /**
      * @param class-string $class
@@ -49,13 +52,9 @@ final class MetadataCache
 
     public static function flush(): void
     {
-        self::$staleEvents = array_merge(
-            self::$staleEvents,
-            array_fill_keys(array_keys(self::$registeredEvents), true),
-        );
-
+        // Registered listeners stay valid: they resolve the handler methods
+        // from the (rebuilt) metadata at dispatch time.
         self::$cache = [];
-        self::$registeredEvents = [];
     }
 
     /**
@@ -262,6 +261,11 @@ final class MetadataCache
 
     /**
      * Register the model-declared #[Event] methods on the given dispatcher.
+     *
+     * One listener is added per (dispatcher, model class, event). The listener
+     * looks the handler methods up in the current metadata when it fires, so
+     * flushing/rebuilding metadata never requires removing listeners (and
+     * never touches listeners registered by user code).
      */
     public static function registerEvents(Metadata $meta, ?EventDispatcher $dispatcher = null): void
     {
@@ -275,36 +279,33 @@ final class MetadataCache
             return;
         }
 
-        $key = \spl_object_id($dispatcher).'#'.$meta->class;
+        self::$registeredEvents ??= new WeakMap();
 
-        if (isset(self::$registeredEvents[$key])) {
-            return;
-        }
+        $registered = self::$registeredEvents[$dispatcher] ?? [];
+        $class = $meta->class;
 
-        $clearExisting = isset(self::$staleEvents[$key]);
+        foreach (\array_keys($meta->events) as $event) {
+            $key = $class.'|'.$event;
 
-        foreach ($meta->events as $event => $methods) {
-            $eventName = $meta->class::eventName($event);
-
-            if ($clearExisting) {
-                $dispatcher->clearListeners($eventName);
+            if (isset($registered[$key])) {
+                continue;
             }
 
-            foreach ($methods as $methodName) {
-                $dispatcher->listen(
-                    $eventName,
-                    static function (object $model) use ($methodName): void {
-                        if (method_exists($model, $methodName)) {
+            $dispatcher->listen(
+                $class::eventName($event),
+                static function (object $model) use ($class, $event): void {
+                    foreach (self::get($class)->events[$event] ?? [] as $methodName) {
+                        if (\method_exists($model, $methodName)) {
                             $model->{$methodName}();
                         }
-                    },
-                );
-            }
+                    }
+                },
+            );
+
+            $registered[$key] = true;
         }
 
-        unset(self::$staleEvents[$key]);
-
-        self::$registeredEvents[$key] = true;
+        self::$registeredEvents[$dispatcher] = $registered;
     }
 
     /**

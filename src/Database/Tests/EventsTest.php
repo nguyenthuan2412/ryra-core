@@ -140,6 +140,66 @@ class EventsTest extends DatabaseTestCase
         );
     }
 
+    public function test_flushing_metadata_does_not_remove_user_listeners_on_a_new_dispatcher(): void
+    {
+        // Wire model events on a first dispatcher, then flush and drop it so
+        // PHP is free to reuse its object id for the next dispatcher.
+        Model::setEventDispatcher(new EventDispatcher());
+        (new EventQuietModel())->fire('saving');
+        Model::flushMetadata();
+        Model::unsetEventDispatcher();
+        gc_collect_cycles();
+
+        $dispatcher = new EventDispatcher();
+        $userHits = 0;
+        $dispatcher->listen(
+            EventQuietModel::eventName('saving'),
+            static function () use (&$userHits): void {
+                $userHits++;
+            },
+        );
+        Model::setEventDispatcher($dispatcher);
+
+        $model = new EventQuietModel();
+        $model->fire('saving');
+
+        $this->assertSame(1, $userHits);
+        $this->assertSame(1, $model->attributeHits);
+    }
+
+    public function test_flushing_metadata_does_not_duplicate_model_listeners(): void
+    {
+        $dispatcher = new EventDispatcher();
+        Model::setEventDispatcher($dispatcher);
+
+        (new EventQuietModel())->fire('saving');
+        Model::flushMetadata();
+        Model::setEventDispatcher($dispatcher);
+
+        $model = new EventQuietModel();
+        $model->fire('saving');
+
+        $this->assertSame(1, $model->attributeHits);
+        $this->assertCount(1, $dispatcher->getListenersForEvent(EventQuietModel::eventName('saving')));
+    }
+
+    public function test_each_dispatcher_gets_its_own_model_listeners(): void
+    {
+        $first = new EventDispatcher();
+        $second = new EventDispatcher();
+
+        Model::setEventDispatcher($first);
+        (new EventQuietModel())->fire('saving');
+        Model::setEventDispatcher($second);
+
+        $model = new EventQuietModel();
+        $model->fire('saving');
+
+        $this->assertSame(1, $model->attributeHits);
+        $this->assertCount(1, $first->getListenersForEvent(EventQuietModel::eventName('saving')));
+        $this->assertCount(1, $second->getListenersForEvent(EventQuietModel::eventName('saving')));
+    }
+
     public function test_without_events_is_per_instance_and_restores_dispatcher(): void
     {
         Model::setEventDispatcher(new EventDispatcher());

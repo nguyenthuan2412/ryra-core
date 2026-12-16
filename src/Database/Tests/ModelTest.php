@@ -222,7 +222,6 @@ class ModelTest extends DatabaseTestCase
     {
         $user = new User(['name' => 'Broken']);
         $reflection = new \ReflectionProperty(Model::class, 'exists');
-        $reflection->setAccessible(true);
         $reflection->setValue($user, true);
 
         $this->assertFalse($user->save());

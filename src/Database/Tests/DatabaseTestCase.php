@@ -72,7 +72,6 @@ abstract class DatabaseTestCase extends TestCase
             }
 
             $propertyReflection = $reflection->getProperty($property);
-            $propertyReflection->setAccessible(true);
 
             $defaults = $propertyReflection->getDefaultValue();
 

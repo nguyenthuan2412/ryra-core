@@ -338,7 +338,6 @@ class ConnectionPoolTest extends DatabaseTestCase
     {
         $reflection = new ReflectionClass($app);
         $property = $reflection->getProperty('singletionInstances');
-        $property->setAccessible(true);
         $instances = $property->getValue($app);
         unset($instances[$id]);
         $property->setValue($app, $instances);

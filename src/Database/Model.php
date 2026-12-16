@@ -1166,12 +1166,32 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
                 $this->attributes[$meta->primaryKey] = $id;
             }
         } else {
+            if (!isset($this->attributes[$meta->primaryKey])) {
+                $id = $this->newUniqueId();
+
+                if ($id !== null) {
+                    $this->attributes[$meta->primaryKey] = $id;
+                }
+            }
+
             $query->insert($this->attributes);
         }
 
         $this->exists = true;
 
         return true;
+    }
+
+    /**
+     * Generate the primary key for a non-incrementing model on insert.
+     *
+     * Called only when #[PrimaryKey(..., incrementing: false)] and the key has
+     * not been set. Override to return a UUID/ULID/etc.; returning null leaves
+     * the key untouched.
+     */
+    public function newUniqueId(): mixed
+    {
+        return null;
     }
 
     protected function performUpdate(): bool
