@@ -6,18 +6,19 @@ use Ryra\Core\Database\DB;
 
 trait HasPermission
 {
-    protected $hasPermission = -1;
+    /**
+     * Results per permission for this model instance.
+     *
+     * @var array<string, bool>
+     */
+    protected array $permissionCache = [];
 
     public function can(string $permission): bool
     {
-        if ($this->hasPermission === -1) {
-            $this->hasPermission = DB::query()->table('admin_roles')
-                ->join('role_permissions', 'admin_roles.role_id', 'role_permissions.id')
-                ->where('admin_id', $this->getKey())
-                ->where('role_permissions.permission_id', $permission)
-                ->exists();
-        }
-
-        return $this->hasPermission;
+        return $this->permissionCache[$permission] ??= DB::table('admin_roles')
+            ->join('role_permissions', 'admin_roles.role_id', '=', 'role_permissions.id')
+            ->where('admin_id', $this->getKey())
+            ->where('role_permissions.permission_id', $permission)
+            ->exists();
     }
 }

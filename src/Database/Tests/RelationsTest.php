@@ -23,12 +23,12 @@ class RelationsTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
-        DB::statement('CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, body TEXT, created_at TEXT, updated_at TEXT)');
-        DB::statement('CREATE TABLE profiles (id INTEGER PRIMARY KEY, user_id INTEGER, bio TEXT)');
-        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)');
-        DB::statement('CREATE TABLE role_user (user_id INTEGER, role_id INTEGER, created_at TEXT)');
-        DB::statement('CREATE TABLE comments (id INTEGER PRIMARY KEY, commentable_id INTEGER, commentable_type TEXT, body TEXT)');
+        $this->createTable('users', ['id' => 'id', 'name' => 'string', 'created_at' => 'datetime', 'updated_at' => 'datetime', 'deleted_at' => 'datetime']);
+        $this->createTable('posts', ['id' => 'id', 'user_id' => 'int', 'title' => 'string', 'body' => 'text', 'created_at' => 'datetime', 'updated_at' => 'datetime']);
+        $this->createTable('profiles', ['id' => 'id', 'user_id' => 'int', 'bio' => 'text']);
+        $this->createTable('roles', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('role_user', ['user_id' => 'int', 'role_id' => 'int', 'created_at' => 'datetime']);
+        $this->createTable('comments', ['id' => 'id', 'commentable_id' => 'int', 'commentable_type' => 'string', 'body' => 'text']);
     }
 
     private function seed(): void

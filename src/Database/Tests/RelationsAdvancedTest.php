@@ -22,19 +22,13 @@ class RelationsAdvancedTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)');
-        DB::statement('CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)');
-        DB::statement('CREATE TABLE reviews (id INTEGER PRIMARY KEY, book_id INTEGER, body TEXT)');
-        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-        DB::statement(
-            'CREATE TABLE avatars ('
-            .'id INTEGER PRIMARY KEY, imageable_id INTEGER, imageable_type TEXT, url TEXT)'
-        );
-        DB::statement('CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT)');
-        DB::statement(
-            'CREATE TABLE taggables ('
-            .'tag_id INTEGER, taggable_id INTEGER, taggable_type TEXT)'
-        );
+        $this->createTable('authors', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('books', ['id' => 'id', 'author_id' => 'int', 'title' => 'string']);
+        $this->createTable('reviews', ['id' => 'id', 'book_id' => 'int', 'body' => 'text']);
+        $this->createTable('users', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('avatars', ['id' => 'id', 'imageable_id' => 'int', 'imageable_type' => 'string', 'url' => 'string']);
+        $this->createTable('tags', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('taggables', ['tag_id' => 'int', 'taggable_id' => 'int', 'taggable_type' => 'string']);
     }
 
     private function seed(): void

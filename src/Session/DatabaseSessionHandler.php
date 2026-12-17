@@ -2,18 +2,15 @@
 
 namespace Ryra\Core\Session;
 
-use Ryra\Core\Database\Query\QueryException;
 use Ryra\Core\Database\Query\Builder;
 use Ryra\Core\Database\Connection;
+use Ryra\Core\Database\Support\PortableTable;
 use Ryra\Core\Date\Date;
 use Ryra\Core\App;
 
 class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHandler
 {
     protected bool $exists = false;
-
-    /** Is the table guaranteed to exist in this worker (only CREATE TABLE once/worker). */
-    protected static array $ensured = [];
 
     public function __construct(
         protected Connection $connection,
@@ -40,18 +37,10 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
             return '';
         }
 
-        if ($this->expired($session)) {
-            $this->exists = true;
+        $this->exists = true;
 
-            return '';
-        }
-
-        if (isset($session['payload'])) {
-            $this->exists = true;
-            return $session['payload'];
-        }
-
-        return '';
+        // "payload" is NOT NULL in the table this handler creates.
+        return $this->expired($session) ? '' : (string) $session['payload'];
     }
 
     /**
@@ -65,40 +54,16 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
 
     public function write(string $sessionId, string $data): bool
     {
+        $this->ensureTable();
+
+        // One atomic insert-or-update: no read first, and no failed INSERT
+        // (which would abort an open PostgreSQL transaction).
         $payload = $this->getDefaultPayload($data);
+        $payload['id'] = $sessionId;
 
-        if (!$this->exists) {
-            $this->read($sessionId);
-        }
-
-        if ($this->exists) {
-            $this->performUpdate($sessionId, $payload);
-        } else {
-            $this->performInsert($sessionId, $payload);
-        }
+        $this->getQuery()->upsert($payload, ['id'], ['payload', 'last_activity', 'ip_address', 'user_agent']);
 
         return $this->exists = true;
-    }
-
-    /**
-     * Perform an insert operation on the session ID.
-     */
-    protected function performInsert($sessionId, $payload)
-    {
-        try {
-            $payload['id'] = $sessionId;
-            return $this->getQuery()->insert($payload);
-        } catch (QueryException $e) {
-            $this->performUpdate($sessionId, $payload);
-        }
-    }
-
-    /**
-     * Perform an update operation on the session ID.
-     */
-    protected function performUpdate(string $sessionId, array $payload): int
-    {
-        return $this->getQuery()->where('id', $sessionId)->update($payload);
     }
 
     /**
@@ -130,8 +95,11 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
 
     public function gc(int $lifetime): int
     {
+        $this->ensureTable();
+
         return $this->getQuery()
-            ->where('last_activity', $this->currentTime() - $lifetime, '<=')->delete();
+            ->where('last_activity', '<=', $this->currentTime() - $lifetime)
+            ->delete();
     }
 
     /**
@@ -151,39 +119,19 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     }
 
     /**
-     * Create your own session table if you don't have one (like Installer's CREATE TABLE IF NOT EXISTS) for the DB driver
-     * Can be used even without running builder:install. Runs only once/worker/table.
+     * Create the session table when it is missing (once per worker), on
+     * MySQL, PostgreSQL or SQLite.
      */
     protected function ensureTable(): void
     {
-        $table = $this->tableName();
-        $key = ($this->connection->getPrefix() ?? '') . '|' . $table;
-        if (isset(self::$ensured[$key])) {
-            return;
-        }
-
-        $this->connection->statement(
-            "CREATE TABLE IF NOT EXISTS `{$table}` (
-                `id` VARCHAR(191) NOT NULL,
-                `payload` LONGTEXT NOT NULL,
-                `last_activity` INT NOT NULL,
-                `ip_address` VARCHAR(45) NOT NULL,
-                `user_agent` VARCHAR(500) NOT NULL,
-                PRIMARY KEY (`id`),
-                KEY `idx_sessions_last_activity` (`last_activity`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-        );
-        self::$ensured[$key] = true;
+        PortableTable::ensure($this->connection, $this->table, [
+            'id' => 'string:191',
+            'payload' => 'text',
+            'last_activity' => 'int',
+            'ip_address' => 'string:45',
+            'user_agent' => 'string:500',
+        ], primary: ['id'], indexes: [['last_activity']]);
     }
-
-    /** Table name to which the connection prefix is ​​applied; only for safe characters (trusted config). */
-    protected function tableName(): string
-    {
-        $table = ($this->connection->getPrefix() ?? '') . $this->table;
-
-        return preg_match('/^[A-Za-z0-9_]+$/', $table) ? $table : 'sessions';
-    }
-
     protected function getQuery(): Builder
     {
         return $this->connection->query()->from($this->table);

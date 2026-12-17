@@ -20,25 +20,19 @@ class BuilderTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement(
-            'CREATE TABLE users ('
-            .'id INTEGER PRIMARY KEY, name TEXT, email TEXT, password TEXT, '
-            .'is_active INTEGER DEFAULT 1, score INTEGER DEFAULT 0, settings TEXT, '
-            .'joined_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT)'
-        );
-        DB::statement(
-            'CREATE TABLE posts ('
-            .'id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, body TEXT, '
-            .'created_at TEXT, updated_at TEXT)'
-        );
-        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)');
-        DB::statement('CREATE TABLE role_user (user_id INTEGER, role_id INTEGER, created_at TEXT)');
-        DB::statement(
-            'CREATE TABLE comments ('
-            .'id INTEGER PRIMARY KEY, commentable_id INTEGER, commentable_type TEXT, body TEXT)'
-        );
-        DB::statement('CREATE TABLE uniq (id INTEGER PRIMARY KEY, code TEXT UNIQUE, label TEXT)');
-        DB::statement('CREATE TABLE copied (id INTEGER PRIMARY KEY, name TEXT)');
+        $this->createTable('users', ['id' => 'id', 'name' => 'string', 'email' => 'string', 'password' => 'string', 'is_active' => 'int|default:1', 'score' => 'int|default:0', 'settings' => 'json', 'joined_at' => 'datetime', 'created_at' => 'datetime', 'updated_at' => 'datetime', 'deleted_at' => 'datetime']);
+        $this->createTable('posts', ['id' => 'id', 'user_id' => 'int', 'title' => 'string', 'body' => 'text', 'created_at' => 'datetime', 'updated_at' => 'datetime']);
+        $this->createTable('roles', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('role_user', ['user_id' => 'int', 'role_id' => 'int', 'created_at' => 'datetime']);
+        $this->createTable('comments', ['id' => 'id', 'commentable_id' => 'int', 'commentable_type' => 'string', 'body' => 'text']);
+        $this->createTable('uniq', ['id' => 'id', 'code' => 'string|unique', 'label' => 'string']);
+        $this->createTable('copied', ['id' => 'id', 'name' => 'string']);
+
+        if ($this->driver() === 'mysql') {
+            DB::statement('ALTER TABLE `users` ADD FULLTEXT `users_fulltext` (`name`, `email`)');
+            DB::statement('ALTER TABLE `users` ADD FULLTEXT `users_name_fulltext` (`name`)');
+        }
+
     }
 
     private function seed(): void
@@ -194,11 +188,19 @@ class BuilderTest extends DatabaseTestCase
         // check the executed SQL: MySQL/Postgres reject `1` / "1" as a column.
         $this->seed();
 
-        DB::table('users')->where('id', 1)->orderBy('name')->offset(5)->exists();
+        DB::connection()->enableQueryLog();
 
-        $sql = array_keys((new \ReflectionProperty(DB::connection(), 'statements'))->getValue(DB::connection()));
+        // Ordering is dropped (irrelevant to existence); an offset is kept so
+        // exists() agrees with get().
+        $this->assertFalse(DB::table('users')->where('id', 1)->orderBy('name')->offset(5)->exists());
+        $this->assertTrue(DB::table('users')->where('id', 1)->orderBy('name')->exists());
 
-        $this->assertContains('select 1 from "users" where "id" = ? limit 1', $sql);
+        $sql = array_column(DB::connection()->getQueryLog(), 'query');
+
+        $this->assertSame([
+            $this->quoted('select 1 as found from "users" where "id" = ? limit 1 offset 5'),
+            $this->quoted('select 1 as found from "users" where "id" = ? limit 1'),
+        ], $sql);
     }
 
     public function test_exists_on_model_query(): void
@@ -382,8 +384,17 @@ class BuilderTest extends DatabaseTestCase
     {
         $this->seed();
 
-        $this->assertSame(1, DB::table('users')->whereFullText('name', 'ali')->count());
-        $this->assertSame(2, DB::table('users')->whereFullText(['name', 'email'], 'x')->count());
+        // Whole words only: MySQL/PostgreSQL match words, the SQLite fallback
+        // matches substrings, so prefixes like "ali" are engine-dependent.
+        $this->assertSame(1, DB::table('users')->whereFullText('name', 'Alice')->count());
+        $this->assertSame(0, DB::table('users')->whereFullText('name', 'Zed')->count());
+        $this->assertSame(1, DB::table('users')->whereFullText(['name', 'email'], 'Bob')->count());
+        // Carol's email is NULL: the row must still match on name.
+        $this->assertSame(1, DB::table('users')->whereFullText(['name', 'email'], 'Carol')->count());
+        $this->assertSame(
+            2,
+            DB::table('users')->whereFullText('name', 'Alice')->orWhereFullText('name', 'Bob')->count(),
+        );
     }
 
     public function test_first_where(): void
@@ -465,7 +476,10 @@ class BuilderTest extends DatabaseTestCase
         $this->assertSame(1, (int) $fromRaw[0]['value']);
 
         $this->assertSame(3, DB::table('users')->distinct('name')->get()->count());
-        $this->assertSame(3, DB::table('users')->distinct()->get()->count());
+        // PostgreSQL cannot compare json values, so DISTINCT must not include
+        // the json "settings" column.
+        $this->assertSame(3, DB::table('users')->select('name', 'email', 'score')->distinct()->get()->count());
+        $this->assertSame(2, DB::table('posts')->select('user_id')->distinct()->get()->count());
     }
 
     // ---------------------------------------------------------------------
@@ -524,13 +538,22 @@ class BuilderTest extends DatabaseTestCase
         $this->assertCount(5, DB::table('users')->select('id')->unionAll(DB::table('roles')->select('id'))->get());
     }
 
-    public function test_lock_methods_only_change_sql(): void
+    public function test_lock_queries_execute_inside_a_transaction(): void
     {
         $this->seed();
 
-        $this->assertStringContainsString('for update', DB::table('users')->lockForUpdate()->toSql());
-        $this->assertStringContainsString('for share', DB::table('users')->sharedLock()->toSql());
-        $this->assertStringContainsString('custom lock', DB::table('users')->lock('custom lock')->toSql());
+        // SQLite has no row locks, so the clause is dropped there; the query
+        // must run on every driver either way.
+        $suffix = $this->driver() === 'sqlite' ? '' : ' for update';
+        $this->assertSame($this->quoted('select * from "users"').$suffix, DB::table('users')->lockForUpdate()->toSql());
+
+        DB::transaction(function (): void {
+            $this->assertSame('Alice', DB::table('users')->where('id', 1)->lockForUpdate()->value('name'));
+            $this->assertCount(3, DB::table('users')->sharedLock()->get());
+            $this->assertSame(1, DB::table('users')->where('id', 1)->lockForUpdate()->update(['score' => 99]));
+        });
+
+        $this->assertSame(99, DB::table('users')->where('id', 1)->value('score'));
     }
 
     // ---------------------------------------------------------------------
@@ -586,7 +609,9 @@ class BuilderTest extends DatabaseTestCase
             ['label'],
         );
 
-        $this->assertSame(2, $affected);
+        // MySQL reports 2 affected rows for a row updated by
+        // "on duplicate key update" (1 per inserted row).
+        $this->assertSame($this->driver() === 'mysql' ? 3 : 2, $affected);
         $this->assertSame('new', DB::table('uniq')->where('code', 'a')->value('label'));
         $this->assertSame('two', DB::table('uniq')->where('code', 'b')->value('label'));
     }
@@ -659,7 +684,7 @@ class BuilderTest extends DatabaseTestCase
         $this->seed();
 
         $pages = [];
-        DB::table('users')->chunk(2, function (Collection $rows, int $page) use (&$pages): void {
+        DB::table('users')->orderBy('id')->chunk(2, function (Collection $rows, int $page) use (&$pages): void {
             $pages[$page] = $rows->count();
         });
         $this->assertSame([1 => 2, 2 => 1], $pages);
@@ -692,7 +717,7 @@ class BuilderTest extends DatabaseTestCase
         $this->seed();
 
         $this->assertSame(3, iterator_count(DB::table('users')->cursor()));
-        $this->assertSame(3, iterator_count(DB::table('users')->lazy()));
+        $this->assertSame(3, iterator_count(DB::table('users')->orderBy('id')->lazy()));
         $this->assertSame(3, iterator_count(DB::table('users')->lazyById(2)));
         $this->assertSame(3, iterator_count(DB::table('users')->lazyByIdDesc(2)));
     }
@@ -746,9 +771,9 @@ class BuilderTest extends DatabaseTestCase
 
         $builder = DB::table('users')->where('id', 1)->where('name', 'Alice');
 
-        $this->assertSame('select * from "users" where "id" = ? and "name" = ?', $builder->toSql());
+        $this->assertSame($this->quoted('select * from "users" where "id" = ? and "name" = ?'), $builder->toSql());
         $this->assertSame(
-            'select * from "users" where "id" = 1 and "name" = \'Alice\'',
+            $this->quoted('select * from "users" where "id" = 1 and "name" = \'Alice\''),
             $builder->toRawSql(),
         );
 

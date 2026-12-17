@@ -3,58 +3,29 @@
 namespace Ryra\Core\RateLimit\Drivers;
 
 use Ryra\Core\Database\Connection;
-use Ryra\Core\Database\DB;
+use Ryra\Core\Database\Query\Builder;
+use Ryra\Core\Database\Support\PortableTable;
 use Ryra\Core\RateLimit\Contracts\RateLimiterDriverInterface;
 
 /**
- * Database driver — works with any SQL database.
+ * Database driver — works on MySQL, PostgreSQL and SQLite.
  * Best for: projects without Redis, persistence across restarts.
- * Note: slower than Redis; recommend adding index on `key` column.
+ *
+ * Counters are updated under a row lock (SELECT ... FOR UPDATE; SQLite
+ * serializes writers itself), so concurrent requests never lose increments.
  */
 class DatabaseDriver implements RateLimiterDriverInterface
 {
-    protected static bool $booted = false;
-
     public function __construct(
         private Connection $connection,
         private string $table = 'rate_limits',
         private string $prefix = 'rl:',
     ) {
-        $this->ensureTableExists();
-    }
-
-    private function ensureTableExists(): void
-    {
-        if (static::$booted) {
-            return;
-        }
-
-        $hasTable = $this->connection
-            ->query()
-            ->from(DB::raw('information_schema.tables'))
-            ->whereRaw('table_schema = DATABASE()')
-            ->where('table_name', $this->connection->getPrefix() . $this->table)
-            ->exists();
-
-        if (!$hasTable) {
-            $this->createTable();
-        }
-
-        static::$booted = true;
-    }
-
-    private function createTable(): void
-    {
-        $table = $this->connection->getPrefix() . $this->table;
-
-        $this->connection->statement("
-            CREATE TABLE `{$table}` (
-                `key`        VARCHAR(255) NOT NULL PRIMARY KEY,
-                `value`      LONGTEXT     NOT NULL,
-                `expires_at` INT UNSIGNED NOT NULL DEFAULT 0,
-                INDEX `idx_expires_at` (`expires_at`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-        ");
+        PortableTable::ensure($connection, $table, [
+            'key' => 'string:255',
+            'value' => 'text',
+            'expires_at' => 'bigint|default:0',
+        ], primary: ['key'], indexes: [['expires_at']]);
     }
 
     private function key(string $key): string
@@ -62,42 +33,64 @@ class DatabaseDriver implements RateLimiterDriverInterface
         return $this->prefix . $key;
     }
 
+    private function query(): Builder
+    {
+        return $this->connection->table($this->table);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function expired(array $row, int $now): bool
+    {
+        $expiresAt = (int) $row['expires_at'];
+
+        return $expiresAt > 0 && $expiresAt <= $now;
+    }
+
     /**
      * {@inheritdoc}
-     * Uses DB transaction for atomicity.
      */
     public function increment(string $key, int $ttl): int
     {
-        return $this->connection->transaction(function () use ($key, $ttl) {
-            $fullKey = $this->key($key);
-            $now     = time();
+        $fullKey = $this->key($key);
 
-            $row = $this->connection->query()
-                ->table($this->table)
-                ->where('key', $fullKey)
-                ->first();
+        return $this->connection->transaction(function () use ($fullKey, $ttl): int {
+            $now = time();
 
-            // No row or expired → reset to 1
-            if ($row === null || ($row['expires_at'] > 0 && $row['expires_at'] <= $now)) {
-                $this->connection->query()
-                    ->table($this->table)
-                    ->updateOrInsert(
-                        ['key' => $fullKey],
-                        ['value' => '1', 'expires_at' => $now + $ttl],
-                    );
+            // Two passes at most: if another request creates the row between
+            // our read and our insert, the second pass locks and increments it.
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                $row = $this->query()->where('key', $fullKey)->lockForUpdate()->first();
 
-                return 1;
+                if ($row === null) {
+                    $inserted = $this->query()->insertOrIgnore([
+                        'key' => $fullKey,
+                        'value' => '1',
+                        'expires_at' => $now + $ttl,
+                    ]);
+
+                    if ($inserted === 1) {
+                        return 1;
+                    }
+
+                    continue;
+                }
+
+                if ($this->expired($row, $now)) {
+                    $this->query()->where('key', $fullKey)->update(['value' => '1', 'expires_at' => $now + $ttl]);
+
+                    return 1;
+                }
+
+                $count = (int) $row['value'] + 1;
+                $this->query()->where('key', $fullKey)->update(['value' => (string) $count]);
+
+                return $count;
             }
 
-            $newCount = (int) $row['value'] + 1;
-
-            $this->connection->query()
-                ->table($this->table)
-                ->where('key', $fullKey)
-                ->update(['value' => (string) $newCount]);
-
-            return $newCount;
-        });
+            throw new \RuntimeException('Unable to increment the rate limit counter for ['.$fullKey.'].');
+        }, 3);
     }
 
     /**
@@ -105,21 +98,21 @@ class DatabaseDriver implements RateLimiterDriverInterface
      */
     public function getData(string $key): ?array
     {
-        $row = $this->connection->query()
-            ->table($this->table)
-            ->where('key', $this->key($key))
-            ->first();
+        $row = $this->query()->where('key', $this->key($key))->first();
 
         if ($row === null) {
             return null;
         }
 
-        if ($row['expires_at'] > 0 && $row['expires_at'] <= time()) {
+        if ($this->expired($row, time())) {
             $this->reset($key);
+
             return null;
         }
 
-        return json_decode($row['value'], true);
+        $data = json_decode((string) $row['value'], true);
+
+        return is_array($data) ? $data : null;
     }
 
     /**
@@ -127,12 +120,13 @@ class DatabaseDriver implements RateLimiterDriverInterface
      */
     public function setData(string $key, array $data, int $ttl): bool
     {
-        return $this->connection->query()
-            ->table($this->table)
-            ->updateOrInsert(
-                ['key' => $this->key($key)],
-                ['value' => json_encode($data), 'expires_at' => time() + $ttl],
-            );
+        $this->query()->upsert(
+            ['key' => $this->key($key), 'value' => json_encode($data, JSON_THROW_ON_ERROR), 'expires_at' => time() + $ttl],
+            ['key'],
+            ['value', 'expires_at'],
+        );
+
+        return true;
     }
 
     /**
@@ -140,10 +134,7 @@ class DatabaseDriver implements RateLimiterDriverInterface
      */
     public function reset(string $key): bool
     {
-        return (bool) $this->connection->query()
-            ->table($this->table)
-            ->where('key', $this->key($key))
-            ->delete();
+        return (bool) $this->query()->where('key', $this->key($key))->delete();
     }
 
     /**
@@ -151,21 +142,31 @@ class DatabaseDriver implements RateLimiterDriverInterface
      */
     public function ttl(string $key): int
     {
-        $row = $this->connection->query()
-            ->table($this->table)
-            ->where('key', $this->key($key))
-            ->first();
+        $row = $this->query()->select(['expires_at'])->where('key', $this->key($key))->first();
 
         if ($row === null) {
             return -2;
         }
 
-        if ($row['expires_at'] === 0) {
+        $expiresAt = (int) $row['expires_at'];
+
+        if ($expiresAt === 0) {
             return -1;
         }
 
-        $remaining = $row['expires_at'] - time();
+        $remaining = $expiresAt - time();
 
         return $remaining > 0 ? $remaining : -2;
+    }
+
+    /**
+     * Delete expired counters (run periodically from a scheduled task).
+     */
+    public function prune(): int
+    {
+        return $this->query()
+            ->where('expires_at', '>', 0)
+            ->where('expires_at', '<=', time())
+            ->delete();
     }
 }

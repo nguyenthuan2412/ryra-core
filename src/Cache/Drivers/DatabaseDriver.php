@@ -2,15 +2,21 @@
 
 namespace Ryra\Core\Cache\Drivers;
 
+use DateInterval;
 use Ryra\Core\Cache\Marshallers\MarshallerInterface;
 use Ryra\Core\Database\Connection;
-use Ryra\Core\Database\DB;
-use DateInterval;
+use Ryra\Core\Database\Query\Builder;
+use Ryra\Core\Database\Support\PortableTable;
 
+/**
+ * Cache store backed by a table (key, item, lifetime, time), portable across
+ * MySQL, PostgreSQL and SQLite.
+ *
+ * "lifetime" is the TTL in seconds (0 = forever) and "time" the write time,
+ * so an item is fresh while time() < time + lifetime.
+ */
 class DatabaseDriver extends AbstractDriver
 {
-    protected static bool $booted = false;
-
     public function __construct(
         protected Connection $connection,
         protected string $table,
@@ -18,151 +24,148 @@ class DatabaseDriver extends AbstractDriver
         ?string $prefix = null,
     ) {
         parent::__construct($marshaller, $prefix);
-        $this->ensureCacheTableExists();
+
+        PortableTable::ensure($connection, $table, [
+            'key' => 'string:255',
+            'item' => 'binary',
+            'lifetime' => 'int|default:0',
+            'time' => 'int|default:0',
+        ], primary: ['key']);
     }
 
-    protected function ensureCacheTableExists(): void
+    protected function newQuery(): Builder
     {
-        if (static::$booted) {
-            return;
-        }
-
-        $hasTable = $this->connection
-            ->query()
-            ->from(DB::raw('information_schema.tables'))
-            ->whereRaw('table_schema = DATABASE()')
-            ->where('table_name', $this->connection->getPrefix() . $this->table)
-            ->exists();
-
-        if (!$hasTable) {
-            $this->createCacheTable();
-        }
-
-        static::$booted = true;
+        return $this->connection->table($this->table);
     }
 
-    protected function createCacheTable(): void
+    /**
+     * Binary payloads: PostgreSQL BYTEA cannot take raw bytes as a text
+     * parameter (NUL bytes, backslashes), so send its hex input format.
+     */
+    protected function encodePayload(string $payload): string
     {
-        $driver = $this->connection->getAttribute(\PDO::ATTR_DRIVER_NAME);
-        $table = $this->connection->getPrefix() . $this->table;
+        return $this->connection->driver() === 'pgsql' ? '\\x'.bin2hex($payload) : $payload;
+    }
 
-        $sql = match ($driver) {
-            'mysql' => "
-                CREATE TABLE `{$table}` (
-                    `key` VARCHAR(255) NOT NULL PRIMARY KEY,
-                    `item` LONGBLOB NOT NULL,
-                    `lifetime` INT NOT NULL DEFAULT 0,
-                    `time` INT NOT NULL DEFAULT 0
-                ) ENGINE=InnoDB
-            ",
-            'pgsql' => "
-                CREATE TABLE \"{$table}\" (
-                    \"key\" VARCHAR(255) NOT NULL PRIMARY KEY,
-                    \"item\" BYTEA NOT NULL,
-                    \"lifetime\" INT NOT NULL DEFAULT 0,
-                    \"time\" INT NOT NULL DEFAULT 0
-                )
-            ",
-            'sqlite' => "
-                CREATE TABLE \"{$table}\" (
-                    \"key\" VARCHAR(255) NOT NULL PRIMARY KEY,
-                    \"item\" BLOB NOT NULL,
-                    \"lifetime\" INT NOT NULL DEFAULT 0,
-                    \"time\" INT NOT NULL DEFAULT 0
-                )
-            ",
-            default => throw new \RuntimeException("Unsupported database driver: {$driver}"),
-        };
+    /**
+     * pdo_pgsql returns BYTEA columns as streams.
+     */
+    protected function decodePayload(mixed $payload): string
+    {
+        if (is_resource($payload)) {
+            return (string) stream_get_contents($payload);
+        }
 
-        $this->connection->statement($sql);
+        return (string) $payload;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    protected function isFresh(array $row): bool
+    {
+        $lifetime = (int) $row['lifetime'];
+
+        return $lifetime === 0 || \time() < (int) $row['time'] + $lifetime;
     }
 
     public function get(string $key, mixed $default = null): mixed
     {
-        $item = $this->connection
-            ->query()
-            ->table($this->table)
-            ->where('key', $this->getKey($key))
-            ->first();
+        $row = $this->newQuery()->where('key', $this->getKey($key))->first();
 
-        if (!empty($item)) {
-            // lifetime = 0 means forever, no need to check expiry
-            if ($item['lifetime'] === 0 || \time() < $item['lifetime'] + $item['time']) {
-                return $this->marshaller->unmarshall($item['item']);
-            }
-            $this->delete($key);
+        if ($row === null) {
+            return $default;
         }
 
-        return $default;
+        if (!$this->isFresh($row)) {
+            $this->delete($key);
+
+            return $default;
+        }
+
+        return $this->marshaller->unmarshall($this->decodePayload($row['item']));
     }
 
     public function set(string $key, mixed $value, null|int|DateInterval $ttl = null): bool
     {
-        return $this->connection
-            ->query()
-            ->table($this->table)
-            ->updateOrInsert(
-                ['key' => $this->getKey($key)],
-                [
-                    'item' => $this->marshaller->marshall($value),
-                    'lifetime' => $this->ttlToInt($ttl),
-                    'time' => \time(),
-                ]
-            );
+        // One atomic statement instead of select-then-insert/update, which
+        // races between concurrent writers of the same key.
+        $this->newQuery()->upsert(
+            [
+                'key' => $this->getKey($key),
+                'item' => $this->encodePayload($this->marshaller->marshall($value)),
+                'lifetime' => $this->ttlToInt($ttl),
+                'time' => \time(),
+            ],
+            ['key'],
+            ['item', 'lifetime', 'time'],
+        );
+
+        return true;
     }
 
     public function delete(string $key): bool
     {
-        return (bool) $this->connection
-            ->query()
-            ->table($this->table)
-            ->where('key', $this->getKey($key))
-            ->delete();
+        $this->newQuery()->where('key', $this->getKey($key))->delete();
+
+        // PSR-16: deleting a missing key is still a success.
+        return true;
     }
 
     public function clear(): bool
     {
-        return (bool) $this->connection
-            ->query()
-            ->table($this->table)
-            ->truncate();
+        if ($this->prefix === null || $this->prefix === '') {
+            $this->newQuery()->truncate();
+
+            return true;
+        }
+
+        // Only this store's keys: the table may be shared between prefixes.
+        // substr() (same on every engine) avoids LIKE escaping differences.
+        $column = $this->connection->getQueryGrammar()->wrap('key');
+        $this->newQuery()
+            ->whereRaw('substr('.$column.', 1, ?) = ?', [mb_strlen($this->prefix), $this->prefix])
+            ->delete();
+
+        return true;
     }
 
     public function getMultiple(iterable $keys, mixed $default = null): iterable
     {
         $keysList = iterator_to_list($keys);
-        $prefixedKeys = \array_map([$this, 'getKey'], $keysList);
 
-        $items = $this->connection
-            ->query()
-            ->table($this->table)
-            ->whereIn('key', $prefixedKeys)
+        if ($keysList === []) {
+            return [];
+        }
+
+        $rows = $this->newQuery()
+            ->whereIn('key', \array_map([$this, 'getKey'], $keysList))
             ->get();
 
-        // Map prefixed key → item
-        $itemMap = [];
-        foreach ($items as $item) {
-            $itemMap[$item['key']] = $item;
+        $byKey = [];
+
+        foreach ($rows as $row) {
+            $byKey[$row['key']] = $row;
         }
 
         $results = [];
+        $expired = [];
+
         foreach ($keysList as $key) {
-            $prefixedKey = $this->getKey($key);
+            $row = $byKey[$this->getKey($key)] ?? null;
 
-            if (!isset($itemMap[$prefixedKey])) {
+            if ($row === null) {
                 $results[$key] = $default;
-                continue;
-            }
-
-            $item = $itemMap[$prefixedKey];
-
-            // Check TTL: lifetime = 0 means forever
-            if ($item['lifetime'] === 0 || \time() < $item['lifetime'] + $item['time']) {
-                $results[$key] = $this->marshaller->unmarshall($item['item']);
+            } elseif (!$this->isFresh($row)) {
+                $expired[] = $key;
+                $results[$key] = $default;
             } else {
-                $this->delete($key);
-                $results[$key] = $default;
+                $results[$key] = $this->marshaller->unmarshall($this->decodePayload($row['item']));
             }
+        }
+
+        if ($expired !== []) {
+            $this->deleteMultiple($expired);
         }
 
         return $results;
@@ -170,40 +173,51 @@ class DatabaseDriver extends AbstractDriver
 
     public function setMultiple(iterable $values, null|int|\DateInterval $ttl = null): bool
     {
-        return $this->connection->transaction(function () use (&$values, $ttl) {
-            foreach ($values as $key => $value) {
-                $this->set($key, $value, $ttl);
-            }
-            return true;
-        });
+        $rows = [];
+        $now = \time();
+        $lifetime = $this->ttlToInt($ttl);
+
+        foreach ($values as $key => $value) {
+            $rows[$this->getKey((string) $key)] = [
+                'key' => $this->getKey((string) $key),
+                'item' => $this->encodePayload($this->marshaller->marshall($value)),
+                'lifetime' => $lifetime,
+                'time' => $now,
+            ];
+        }
+
+        if ($rows !== []) {
+            $this->newQuery()->upsert(array_values($rows), ['key'], ['item', 'lifetime', 'time']);
+        }
+
+        return true;
     }
 
     public function deleteMultiple(iterable $keys): bool
     {
         $keys = \array_map([$this, 'getKey'], iterator_to_list($keys));
 
-        return (bool) $this->connection
-            ->query()
-            ->table($this->table)
-            ->whereIn('key', $keys)
-            ->delete();
+        if ($keys !== []) {
+            $this->newQuery()->whereIn('key', $keys)->delete();
+        }
+
+        return true;
     }
 
     public function has(string $key): bool
     {
-        $item = $this->connection
-            ->query()
-            ->table($this->table)
+        $row = $this->newQuery()
+            ->select(['lifetime', 'time'])
             ->where('key', $this->getKey($key))
             ->first();
 
-        if (empty($item)) {
+        if ($row === null) {
             return false;
         }
 
-        // Check TTL: expired then delete and return false
-        if ($item['lifetime'] !== 0 && \time() >= $item['lifetime'] + $item['time']) {
+        if (!$this->isFresh($row)) {
             $this->delete($key);
+
             return false;
         }
 

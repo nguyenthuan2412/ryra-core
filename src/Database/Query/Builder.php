@@ -16,6 +16,8 @@ use Ryra\Core\Database\Exceptions\ModelNotFoundException;
 use Ryra\Core\Database\Exceptions\MultipleRecordsFoundException;
 use Ryra\Core\Database\Model;
 use Ryra\Core\Database\Paginator;
+use Ryra\Core\Pagination\Cursor;
+use Ryra\Core\Pagination\CursorPaginator;
 use Ryra\Core\Database\Relations\BelongsTo;
 use Ryra\Core\Database\Relations\BelongsToMany;
 use Ryra\Core\Database\Relations\HasManyThrough;
@@ -101,6 +103,9 @@ class Builder
     protected array $removedGlobalScopes = [];
 
     protected bool $scopesApplied = false;
+
+    /** When true, delete() removes soft-deleted models instead of trashing them. */
+    protected bool $forceDeleting = false;
 
     protected ?Model $model = null;
 
@@ -296,23 +301,33 @@ class Builder
             $operator = '=';
         }
 
-        $operator = strtolower((string) $operator);
+        if (is_string($operator)) {
+            $lower = strtolower(trim($operator));
 
-        if ($operator === 'in' && is_array($value)) {
-            return $this->whereIn($column, $value, $boolean);
-        }
+            if ($lower === 'in' && is_array($value)) {
+                return $this->whereIn($column, $value, $boolean);
+            }
 
-        if (($operator === 'not in' || $operator === 'notin') && is_array($value)) {
-            return $this->whereNotIn($column, $value, $boolean);
-        }
+            if (($lower === 'not in' || $lower === 'notin') && is_array($value)) {
+                return $this->whereNotIn($column, $value, $boolean);
+            }
 
-        if ($operator === 'between' && is_array($value) && count($value) === 2) {
-            return $this->whereBetween($column, $value, $boolean);
+            if ($lower === 'between' && is_array($value) && count($value) === 2) {
+                return $this->whereBetween($column, $value, $boolean);
+            }
         }
 
         if ($value === null) {
-            return $this->whereNull($column, $boolean, in_array($operator, ['!=', '<>', 'not'], true));
+            $lower = is_string($operator) ? strtolower(trim($operator)) : null;
+
+            return match ($lower) {
+                '=', 'is' => $this->whereNull($column, $boolean),
+                '!=', '<>', 'not', 'is not' => $this->whereNull($column, $boolean, true),
+                default => throw new \InvalidArgumentException('Illegal operator and value combination.'),
+            };
         }
+
+        $operator = Operators::validate($operator);
 
         $this->wheres[] = [
             'type' => 'basic',
@@ -417,7 +432,7 @@ class Builder
         $this->wheres[] = [
             'type' => 'column',
             'first' => $first,
-            'operator' => $operator,
+            'operator' => Operators::validate($operator),
             'second' => $second,
             'boolean' => $boolean,
             'bindings' => [],
@@ -478,21 +493,14 @@ class Builder
         return $this;
     }
 
-    protected function resolveQuery(Builder|Closure|string $query): Builder
+    protected function resolveQuery(Builder|Closure $query): Builder
     {
         if ($query instanceof Builder) {
             return $query;
         }
 
-        if ($query instanceof Closure) {
-            $builder = new static($this->connection);
-            $query($builder);
-
-            return $builder;
-        }
-
         $builder = new static($this->connection);
-        $builder->columns = [new Expression($query)];
+        $query($builder);
 
         return $builder;
     }
@@ -629,6 +637,8 @@ class Builder
 
     public function whereLike(string $column, string $value, bool $caseSensitive = false, string $boolean = 'and', bool $not = false): static
     {
+        $binding = $this->getGrammar()->prepareLikeBinding($value, $caseSensitive);
+
         $this->wheres[] = [
             'type' => 'like',
             'column' => $column,
@@ -636,11 +646,12 @@ class Builder
             'case_sensitive' => $caseSensitive,
             'boolean' => $boolean,
             'not' => $not,
-            'bindings' => [$value],
+            'bindings' => [$binding],
         ];
 
         return $this;
     }
+
 
     public function orWhereLike(string $column, string $value, bool $caseSensitive = false): static
     {
@@ -719,7 +730,7 @@ class Builder
         $this->wheres[] = [
             'type' => $type,
             'column' => $column,
-            'operator' => (string) $operator,
+            'operator' => Operators::validate($operator),
             'value' => $value,
             'boolean' => $boolean,
             'bindings' => [$value],
@@ -777,21 +788,14 @@ class Builder
 
     public function whereJsonContains(string $column, mixed $value, string $boolean = 'and', bool $not = false, ?string $path = null): static
     {
-        $driver = $this->getConnection()->driver();
-        $bindings = $this->jsonContainsBindings($value, $path);
-        $values = $driver !== 'mysql' && $driver !== 'pgsql' && is_array($value) && array_is_list($value)
-            ? array_values($value)
-            : null;
-
         $this->wheres[] = [
             'type' => 'json_contains',
             'column' => $column,
             'value' => $value,
-            'values' => $values,
             'path' => $path,
             'boolean' => $boolean,
             'not' => $not,
-            'bindings' => $bindings,
+            'bindings' => $this->getGrammar()->prepareJsonContainsBindings($value, $path),
         ];
 
         return $this;
@@ -812,31 +816,6 @@ class Builder
         return $this->whereJsonContains($column, $value, 'or', true, $path);
     }
 
-    protected function jsonContainsBindings(mixed $value, ?string $path): array
-    {
-        $driver = $this->getConnection()->driver();
-
-        if ($driver === 'mysql') {
-            $bindings = [json_encode($value)];
-
-            if ($path !== null) {
-                $bindings[] = '$.'.$path;
-            }
-
-            return $bindings;
-        }
-
-        if ($driver === 'pgsql') {
-            return [json_encode($value)];
-        }
-
-        if (is_array($value) && array_is_list($value)) {
-            return array_values($value);
-        }
-
-        return [is_scalar($value) ? $value : json_encode($value)];
-    }
-
     public function whereJsonLength(string $column, mixed $operator, mixed $value = null, string $boolean = 'and', ?string $path = null): static
     {
         return $this->addJsonLength($column, $operator, $value, $boolean, $path, func_num_args());
@@ -849,7 +828,10 @@ class Builder
 
     protected function addJsonLength(string $column, mixed $operator, mixed $value, string $boolean, ?string $path, int $argc): static
     {
-        if ($argc === 2) {
+        // Two-argument form: whereJsonLength('col', 3). With named arguments
+        // (whereJsonLength('col', 3, path: 'a')) func_num_args() also counts
+        // the skipped parameters, so fall back to checking for a missing value.
+        if ($argc === 2 || ($value === null && !in_array($operator, ['=', '<', '>', '<=', '>=', '<>', '!='], true))) {
             $value = $operator;
             $operator = '=';
         }
@@ -857,7 +839,7 @@ class Builder
         $this->wheres[] = [
             'type' => 'json_length',
             'column' => $column,
-            'operator' => (string) $operator,
+            'operator' => Operators::validate($operator),
             'value' => $value,
             'path' => $path,
             'boolean' => $boolean,
@@ -869,7 +851,7 @@ class Builder
 
     public function whereJsonOverlaps(string $column, mixed $value, string $boolean = 'and', bool $not = false): static
     {
-        $values = $this->jsonOverlapsBindings($value);
+        $values = $this->getGrammar()->prepareJsonOverlapsBindings($value);
 
         $this->wheres[] = [
             'type' => 'json_overlaps',
@@ -898,24 +880,10 @@ class Builder
         return $this->whereJsonOverlaps($column, $value, 'or', true);
     }
 
-    protected function jsonOverlapsBindings(mixed $value): array
-    {
-        $driver = $this->getConnection()->driver();
-
-        if ($driver === 'mysql' || $driver === 'pgsql') {
-            return [json_encode($value)];
-        }
-
-        return is_array($value) ? array_values($value) : [$value];
-    }
-
     public function whereFullText(array|string $columns, string $value, ?array $options = null, string $boolean = 'and'): static
     {
-        $columns = (array) $columns;
-        $driver = $this->getConnection()->driver();
-        $bindings = $driver === 'sqlite'
-            ? array_fill(0, count($columns), '%'.$value.'%')
-            : [$value];
+        $columns = array_values((array) $columns);
+        $bindings = $this->getGrammar()->prepareFullTextBindings($columns, $value, $options ?? []);
 
         $this->wheres[] = [
             'type' => 'fulltext',
@@ -953,7 +921,7 @@ class Builder
         $this->wheres[] = [
             'type' => 'sub',
             'column' => $column,
-            'operator' => $operator,
+            'operator' => Operators::validate($operator),
             'sub' => $sql,
             'boolean' => $boolean,
             'bindings' => $bindings,
@@ -977,6 +945,19 @@ class Builder
         return $this;
     }
 
+    /**
+     * Apply the model's global scopes (once, right before compiling).
+     *
+     * Scope constraints must hold for every row, so they can never be
+     * bypassed by an "or" in the caller's wheres: when the caller's wheres
+     * contain a top-level "or", they are wrapped in parentheses, and so are
+     * the wheres each global scope adds. The result is
+     *
+     *     <scoped wheres (soft deletes)> and (<caller wheres>) and (<scope wheres>)...
+     *
+     * Binding order is preserved because every where carries its own bindings
+     * and the relative order of caller and scope wheres does not change.
+     */
     public function applyScopes(): static
     {
         if ($this->scopesApplied) {
@@ -985,23 +966,90 @@ class Builder
 
         $this->scopesApplied = true;
 
-        if ($this->model === null) {
-            return $this;
-        }
+        $scoped = [];
+        $user = [];
 
-        foreach ($this->globalScopes as $name => $scope) {
-            if (isset($this->removedGlobalScopes[$name])) {
-                continue;
-            }
-
-            if ($scope instanceof Scope) {
-                $scope->apply($this, $this->model);
+        foreach ($this->wheres as $where) {
+            if (($where['scope'] ?? null) !== null) {
+                $scoped[] = $where;
             } else {
-                $scope($this);
+                $user[] = $where;
             }
         }
+
+        $this->wheres = [];
+
+        if ($this->model !== null) {
+            foreach ($this->globalScopes as $name => $scope) {
+                if (isset($this->removedGlobalScopes[$name])) {
+                    continue;
+                }
+
+                $before = count($this->wheres);
+
+                if ($scope instanceof Scope) {
+                    $scope->apply($this, $this->model);
+                } else {
+                    $scope($this);
+                }
+
+                $added = array_splice($this->wheres, $before);
+                array_push($this->wheres, ...$this->groupWheresIfNeeded($added));
+            }
+        }
+
+        $scopeWheres = $this->wheres;
+        $hasConstraints = $scoped !== [] || $scopeWheres !== [];
+
+        $this->wheres = array_merge(
+            $scoped,
+            $hasConstraints ? $this->groupWheresIfNeeded($user) : $user,
+            $scopeWheres,
+        );
 
         return $this;
+    }
+
+    /**
+     * Wrap a list of wheres in one nested "(...)" group when it contains a
+     * top-level "or", so it can be safely and-ed with other constraints.
+     *
+     * @param list<array<string, mixed>> $wheres
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function groupWheresIfNeeded(array $wheres): array
+    {
+        $hasOr = false;
+
+        foreach ($wheres as $index => $where) {
+            if ($index > 0 && ($where['boolean'] ?? 'and') === 'or') {
+                $hasOr = true;
+                break;
+            }
+        }
+
+        if (!$hasOr) {
+            return $wheres;
+        }
+
+        $group = new static($this->connection);
+        $group->wheres = $wheres;
+        $bindings = [];
+
+        foreach ($wheres as $where) {
+            if (!empty($where['bindings'])) {
+                array_push($bindings, ...$where['bindings']);
+            }
+        }
+
+        return [[
+            'type' => 'nested',
+            'query' => $group,
+            'boolean' => 'and',
+            'not' => false,
+            'bindings' => $bindings,
+        ]];
     }
 
     public function withoutGlobalScope(string $scope): static
@@ -1068,22 +1116,34 @@ class Builder
      * JOIN
      * ------------------------------------------------------------------ */
 
-    public function join(string $table, string|Closure $first, ?string $operator = null, ?string $second = null, string $type = 'inner'): static
+    public function join(string|Expression $table, string|Closure $first, ?string $operator = null, ?string $second = null, string $type = 'inner'): static
     {
         if ($first instanceof Closure) {
-            $clause = new JoinClause($table, $type);
+            $clause = new JoinClause($table instanceof Expression ? $table->value : $table, $type);
             $first($clause);
-            $this->joins[] = $clause->toArray();
+            $join = $clause->toArray();
+            $join['table'] = $table;
+            $this->joins[] = $join;
 
             return $this;
         }
 
+        // join('posts', 'posts.user_id', 'users.id')
+        if ($second === null) {
+            $second = $operator;
+            $operator = '=';
+        }
+
+        if ($second === null) {
+            throw new \InvalidArgumentException('join() needs the column to join on.');
+        }
+
         $this->joins[] = [
             'table' => $table,
-            'type' => $type,
+            'type' => JoinClause::validateType($type),
             'wheres' => [[
                 'first' => $first,
-                'operator' => $operator ?? '=',
+                'operator' => Operators::validate($operator ?? '='),
                 'second' => $second,
                 'boolean' => 'and',
             ]],
@@ -1103,14 +1163,14 @@ class Builder
         return $this->join($table, $first, $operator, $second, 'right');
     }
 
-    public function joinWhere(string $table, string $first, string $operator, mixed $second, string $type = 'inner'): static
+    public function joinWhere(string|Expression $table, string $first, string $operator, mixed $second, string $type = 'inner'): static
     {
         $this->joins[] = [
             'table' => $table,
-            'type' => $type,
+            'type' => JoinClause::validateType($type),
             'wheres' => [[
                 'first' => $first,
-                'operator' => $operator,
+                'operator' => Operators::validate($operator),
                 'second' => '?',
                 'boolean' => 'and',
                 'value' => $second,
@@ -1147,7 +1207,8 @@ class Builder
             $bindings = [];
         }
 
-        $table = new Expression('('.$sql.') as '.$this->getGrammar()->wrap($as));
+        $table = new Expression('('.$sql.') as '.$this->getGrammar()->wrapTable($as));
+        $type = JoinClause::validateType($type);
 
         if ($first instanceof Closure) {
             $clause = new JoinClause($as, $type);
@@ -1160,9 +1221,14 @@ class Builder
             return $this;
         }
 
+        if ($second === null && !$where) {
+            $second = $operator;
+            $operator = '=';
+        }
+
         $wheres = [[
             'first' => $first,
-            'operator' => $operator ?? '=',
+            'operator' => Operators::validate($operator ?? '='),
             'second' => $where ? '?' : (string) $second,
             'boolean' => 'and',
         ]];
@@ -1258,7 +1324,7 @@ class Builder
         $this->havings[] = [
             'type' => 'basic',
             'column' => $column,
-            'operator' => $operator,
+            'operator' => Operators::validate($operator),
             'value' => $value,
             'boolean' => $boolean,
             'bindings' => [$value],
@@ -1318,10 +1384,21 @@ class Builder
 
         $this->orders[] = [
             'column' => $column,
-            'direction' => strtolower($direction) === 'desc' ? 'desc' : 'asc',
+            'direction' => self::validateDirection($direction),
         ];
 
         return $this;
+    }
+
+    protected static function validateDirection(string $direction): string
+    {
+        $direction = strtolower(trim($direction));
+
+        if ($direction !== 'asc' && $direction !== 'desc') {
+            throw new \InvalidArgumentException('Order direction must be "asc" or "desc".');
+        }
+
+        return $direction;
     }
 
     public function orderByRaw(string $sql, array $bindings = []): static
@@ -1493,17 +1570,33 @@ class Builder
         return $this->whereRaw('not exists ('.$query->toSql().')', $query->getBindings(), $boolean);
     }
 
-    public function has(string $relation, string $operator = '>=', int $count = 1, string $boolean = 'and'): static
+    /**
+     * Constrain to parents that have a number of related rows. The common
+     * cases ("at least one", "none") compile to EXISTS / NOT EXISTS, which
+     * stops at the first match instead of counting every related row.
+     */
+    public function has(string $relation, string $operator = '>=', int $count = 1, string $boolean = 'and', ?Closure $callback = null): static
     {
-        $allowed = ['>=', '>', '=', '!=', '<', '<='];
+        $operator = Operators::validate($operator);
 
-        if (!in_array($operator, $allowed, true)) {
+        if (!in_array($operator, ['>=', '>', '=', '!=', '<>', '<', '<='], true)) {
             throw new \InvalidArgumentException('Invalid has() operator ['.$operator.'].');
         }
 
-        $query = $this->relationExistenceQuery($relation);
-        $query->columns = [];
-        $query->selectRaw('count(*)');
+        $query = $this->relationExistenceQuery($relation, $callback);
+
+        $exists = ($operator === '>=' && $count === 1) || ($operator === '>' && $count === 0);
+        $notExists = ($operator === '<' && $count === 1) || ($operator === '<=' && $count === 0) || ($operator === '=' && $count === 0);
+
+        if ($exists || $notExists) {
+            return $this->whereRaw(
+                ($notExists ? 'not exists (' : 'exists (').$query->toSql().')',
+                $query->getBindings(),
+                $boolean,
+            );
+        }
+
+        $query->columns = [new Expression('count(*)')];
 
         return $this->whereRaw(
             '('.$query->toSql().') '.$operator.' ?',
@@ -1519,11 +1612,7 @@ class Builder
 
     public function doesntHave(string $relation, ?Closure $callback = null, string $boolean = 'and'): static
     {
-        $query = $this->relationExistenceQuery($relation, $callback);
-        $query->columns = [];
-        $query->selectRaw('count(*)');
-
-        return $this->whereRaw('('.$query->toSql().') = 0', $query->getBindings(), $boolean);
+        return $this->has($relation, '<', 1, $boolean, $callback);
     }
 
     public function orDoesntHave(string $relation, ?Closure $callback = null): static
@@ -1642,42 +1731,119 @@ class Builder
             throw new \RuntimeException('Unable to resolve the related model for ['.$relationName.'].');
         }
 
-        $parentTable = $this->model->getTable();
+        $parentTable = $this->parentReference();
         $relatedTable = $relatedModel->getTable();
 
-        $query->select($relatedTable.'.'.$relatedModel->getKeyName());
+        // A self-referencing relation (parent/children on one table) needs an
+        // alias, otherwise "docs.id = docs.parent_id" compares a row with
+        // itself instead of correlating the subquery with the outer row.
+        $relatedRef = $relatedTable;
 
-        if ($relation instanceof BelongsToMany) {
-            $query->whereColumn(
-                $relation->getPivotTable().'.'.$relation->getForeignPivotKey(),
-                '=',
-                $parentTable.'.'.Str::unqualify($relation->getParentKey()),
-            );
-        } elseif ($relation instanceof HasManyThrough) {
-            $query->whereColumn(
-                $relation->getThroughTable().'.'.$relation->getFirstKey(),
-                '=',
-                $parentTable.'.'.Str::unqualify($relation->getLocalKey()),
-            );
-        } elseif ($relation instanceof BelongsTo) {
-            $query->whereColumn(
-                $relatedTable.'.'.Str::unqualify($relation->getLocalKey()),
-                '=',
-                $parentTable.'.'.Str::unqualify($relation->getForeignKey()),
-            );
-        } else {
-            $query->whereColumn(
-                $relatedTable.'.'.Str::unqualify($relation->getForeignKey()),
-                '=',
-                $parentTable.'.'.Str::unqualify($relation->getLocalKey()),
-            );
+        if ($relatedTable === $parentTable) {
+            $relatedRef = 'ryra_reserved_'.self::$aliasCounter++;
+            $query->from($relatedTable.' as '.$relatedRef);
         }
+
+        $query->select($relatedRef.'.'.$relatedModel->getKeyName());
 
         if ($callback !== null) {
             $callback($query);
         }
 
+        // Resolve scopes, then parenthesize the relation's own wheres so an
+        // "or" in the callback cannot escape the correlation added below.
+        $query->applyScopes();
+        $query->wheres = $query->groupWheresIfNeeded($query->wheres);
+
+        if ($relatedRef !== $relatedTable) {
+            // Scopes (soft deletes, tenant filters) are written against the
+            // table name: point them at the alias.
+            $query->aliasTableReferences($relatedTable, $relatedRef);
+        }
+
+        [$first, $second] = match (true) {
+            $relation instanceof BelongsToMany => [
+                $relation->getPivotTable().'.'.$relation->getForeignPivotKey(),
+                Str::unqualify($relation->getParentKey()),
+            ],
+            $relation instanceof HasManyThrough => [
+                $relation->getThroughTable().'.'.$relation->getFirstKey(),
+                Str::unqualify($relation->getLocalKey()),
+            ],
+            $relation instanceof BelongsTo => [
+                $relatedRef.'.'.Str::unqualify($relation->getLocalKey()),
+                Str::unqualify($relation->getForeignKey()),
+            ],
+            default => [
+                $relatedRef.'.'.Str::unqualify($relation->getForeignKey()),
+                Str::unqualify($relation->getLocalKey()),
+            ],
+        };
+
+        $query->whereColumn($first, '=', $parentTable.'.'.$second);
+
         return $query;
+    }
+
+    private static int $aliasCounter = 0;
+
+    /**
+     * The name the outer query's rows are referenced by (its alias, if any).
+     */
+    protected function parentReference(): string
+    {
+        if (is_string($this->table) && preg_match('/\s+as\s+(.+)$/i', $this->table, $match) === 1) {
+            return trim($match[1]);
+        }
+
+        return $this->model?->getTable() ?? (string) $this->table;
+    }
+
+    /**
+     * Rewrite "table.column" references to "alias.column" in the selected
+     * columns, wheres (recursively) and joins.
+     */
+    protected function aliasTableReferences(string $table, string $alias): void
+    {
+        $prefix = $table.'.';
+        $swap = static function (mixed $column) use ($prefix, $alias): mixed {
+            return is_string($column) && str_starts_with($column, $prefix)
+                ? $alias.'.'.substr($column, strlen($prefix))
+                : $column;
+        };
+
+        $this->columns = array_map($swap, $this->columns);
+
+        foreach ($this->wheres as $index => $where) {
+            if (isset($where['column'])) {
+                $where['column'] = $swap($where['column']);
+            }
+
+            if (($where['type'] ?? null) === 'column') {
+                $where['first'] = $swap($where['first']);
+                $where['second'] = $swap($where['second']);
+            }
+
+            if (($where['type'] ?? null) === 'nested') {
+                $nested = clone $where['query'];
+                $nested->aliasTableReferences($table, $alias);
+                $where['query'] = $nested;
+            }
+
+            $this->wheres[$index] = $where;
+        }
+
+        foreach ($this->joins as $index => $join) {
+            foreach ($join['wheres'] as $i => $clause) {
+                $join['wheres'][$i]['first'] = $swap($clause['first']);
+
+                if (!array_key_exists('value', $clause)) {
+                    $join['wheres'][$i]['second'] = $swap($clause['second']);
+                }
+            }
+
+            $this->joins[$index] = $join;
+        }
     }
 
     /**
@@ -1709,6 +1875,10 @@ class Builder
      */
     public function asClass(string $className, array $relations = []): static
     {
+        if (!class_exists($className)) {
+            throw new \InvalidArgumentException('asClass() target class ['.$className.'] does not exist.');
+        }
+
         $this->mapClass = $className;
         $this->dtoRelations = $relations;
         $this->hydrate = true;
@@ -1773,6 +1943,12 @@ class Builder
 
     public function getBindings(): array
     {
+        $scoped = $this->scopedQuery();
+
+        if ($scoped !== $this) {
+            return $scoped->getBindings();
+        }
+
         return array_merge(
             $this->bindings['select'],
             $this->bindings['from'],
@@ -1847,9 +2023,25 @@ class Builder
 
     public function toSql(): string
     {
-        $this->applyScopes();
+        return $this->getGrammar()->compileSelect($this->scopedQuery());
+    }
 
-        return $this->getGrammar()->compileSelect($this);
+    /**
+     * The query with its scopes applied, as a copy: toSql()/getBindings() must
+     * not change the builder. Applying in place would mark the scopes as done,
+     * and an orWhere() added afterwards would then escape them
+     * ("deleted_at is null and a = ? or b = ?").
+     */
+    protected function scopedQuery(): static
+    {
+        if ($this->scopesApplied) {
+            return $this;
+        }
+
+        $query = clone $this;
+        $query->applyScopes();
+
+        return $query;
     }
 
     public function runSelect(): array
@@ -1859,8 +2051,10 @@ class Builder
 
     public function get(array|string|null $columns = null): Collection
     {
+        // The columns apply to this call only (pluck(), value(), find() must
+        // not leave the builder selecting their columns).
         if ($columns !== null) {
-            $this->select($columns);
+            return (clone $this)->select($columns)->get();
         }
 
         if ($this->mapClass !== null) {
@@ -1885,7 +2079,7 @@ class Builder
     public function first(array|string|null $columns = null): mixed
     {
         if ($columns !== null) {
-            $this->select($columns);
+            return (clone $this)->select($columns)->first();
         }
 
         $this->take(1);
@@ -2032,34 +2226,81 @@ class Builder
         return new BaseCollection($out);
     }
 
-    public function aggregate(string $function, string $column = '*'): mixed
+    /**
+     * Run an aggregate function over the query.
+     *
+     * A plain query aggregates directly. A grouped, HAVING, DISTINCT or UNION
+     * query is first run as a derived table, so the aggregate covers its
+     * result rows: count() of a grouped query is the number of groups, a
+     * union's sum() covers every member, and so on.
+     */
+    public function aggregate(string $function, string|Expression $column = '*'): mixed
     {
-        $clone = clone $this;
-        $clone->orders = [];
-        $clone->limit = null;
-        $clone->offset = null;
-        $clone->bindings['select'] = [];
+        $function = strtolower($function);
 
-        $grammar = $clone->getGrammar();
-        $expression = $function === 'count' && $column === '*'
-            ? 'count(*)'
-            : $function.'('.$grammar->wrap($column).')';
-
-        $clone->columns = [$expression];
-
-        $row = $clone->runSelect()[0] ?? null;
-
-        if ($row === null) {
-            return $function === 'count' ? 0 : null;
+        if (!in_array($function, ['count', 'sum', 'avg', 'min', 'max'], true)) {
+            throw new \InvalidArgumentException('Unsupported aggregate function ['.$function.'].');
         }
 
-        $value = array_values($row)[0];
+        $query = clone $this;
+        $query->applyScopes();
+        $query->lock = null;
+        $query->eagerLoad = [];
 
+        $grammar = $query->getGrammar();
+
+        if ($query->groups === [] && $query->havings === [] && !$query->distinct && $query->unions === []) {
+            $query->columns = [new Expression($function.'('.($column === '*' ? '*' : $grammar->wrap($column)).') as aggregate')];
+            $query->bindings['select'] = [];
+            $query->orders = [];
+            $query->bindings['order'] = [];
+            $query->limit = null;
+            $query->offset = null;
+
+            return $this->normalizeAggregate($function, $query->asArray()->runSelect()[0]['aggregate'] ?? null);
+        }
+
+        if ($query->unions === []) {
+            // Ordering and paging do not change which rows are aggregated.
+            $query->orders = [];
+            $query->bindings['order'] = [];
+            $query->limit = null;
+            $query->offset = null;
+        }
+
+        if ($query->columns === ['*'] && $query->groups !== []) {
+            // "select *" with GROUP BY is rejected by PostgreSQL and strict
+            // MySQL: select the group keys, plus the per-group aggregate that
+            // the outer query combines (sum of sums, max of maxes, ...).
+            $query->columns = $query->groups;
+            $query->bindings['select'] = [];
+
+            if ($function === 'count') {
+                $column = '*';
+            } elseif ($column !== '*') {
+                $name = $column instanceof Expression ? 'aggregate_value' : Str::unqualify($column);
+                $query->columns[] = new Expression($function.'('.$grammar->wrap($column).') as '.$grammar->wrap($name));
+                $column = $name;
+            }
+        } elseif ($column !== '*' && $query->columns !== ['*']) {
+            // count('col') on "select distinct a, b": aggregate over the rows.
+            $column = $function === 'count' ? '*' : $column;
+        }
+
+        $outer = (new static($query->getConnection()))->asArray()->fromSub($query, 'aggregate_table');
+        $target = $column === '*' ? '*' : $grammar->wrap($column instanceof Expression ? $column : Str::unqualify($column));
+        $outer->columns = [new Expression($function.'('.$target.') as aggregate')];
+
+        return $this->normalizeAggregate($function, $outer->runSelect()[0]['aggregate'] ?? null);
+    }
+
+    protected function normalizeAggregate(string $function, mixed $value): mixed
+    {
         if ($function === 'count') {
             return (int) $value;
         }
 
-        if (is_int($value) || is_float($value) || !is_numeric($value)) {
+        if ($value === null || is_int($value) || is_float($value) || !is_numeric($value)) {
             return $value;
         }
 
@@ -2095,13 +2336,26 @@ class Builder
 
     public function exists(): bool
     {
-        $clone = clone $this;
-        $clone->columns = [new Expression('1')];
-        $clone->orders = [];
-        $clone->limit = 1;
-        $clone->offset = null;
+        $query = clone $this;
+        $query->applyScopes();
+        $query->lock = null;
 
-        return $clone->runSelect() !== [];
+        if ($query->unions !== []) {
+            // Keep the union intact and ask whether it yields any row.
+            $outer = (new static($query->getConnection()))->asArray()->fromSub($query, 'exists_table');
+            $outer->columns = [new Expression('1 as found')];
+
+            return $outer->limit(1)->runSelect() !== [];
+        }
+
+        $query->columns = [new Expression('1 as found')];
+        $query->bindings['select'] = [];
+        $query->distinct = false;
+        $query->orders = [];
+        $query->bindings['order'] = [];
+        $query->limit = 1;
+
+        return $query->runSelect() !== [];
     }
 
     public function doesntExist(): bool
@@ -2165,88 +2419,93 @@ class Builder
      * Write operations
      * ------------------------------------------------------------------ */
 
+    /**
+     * Insert one row (associative array) or many rows (list of arrays).
+     */
     public function insert(array $values): bool
     {
-        if ($values === []) {
+        $rows = $this->normalizeRows($values);
+
+        if ($rows === []) {
             return true;
         }
 
-        [$sql, $bindings] = $this->compileInsert($values);
+        [$sql, $bindings] = $this->getGrammar()->compileInsert($this, $rows);
         $this->getConnection()->affectingStatement($sql, $bindings);
 
         return true;
     }
 
     /**
-     * @return array{0: string, 1: list<mixed>}
+     * Rows of a multi-row insert must share one column list. Rows with
+     * different keys are aligned on the union of all keys (missing cells
+     * become NULL) instead of silently dropping the extra columns.
+     *
+     * @return list<array<string, mixed>>
      */
-    protected function compileInsert(array $values): array
+    protected function normalizeRows(array $values): array
     {
+        if ($values === []) {
+            return [];
+        }
+
         if (!array_is_list($values) || !is_array($values[0] ?? null)) {
             $values = [$values];
         }
 
-        $columns = array_keys($values[0]);
-        $grammar = $this->getGrammar();
-        $rows = [];
-        $bindings = [];
+        $columns = [];
+        $uniform = true;
+        $first = array_keys($values[0]);
 
         foreach ($values as $row) {
-            $cells = [];
-
-            foreach ($columns as $column) {
-                $value = $row[$column] ?? null;
-
-                if ($value instanceof Expression) {
-                    $cells[] = $value->value;
-                } else {
-                    $cells[] = '?';
-                    $bindings[] = $value;
-                }
+            if (!is_array($row)) {
+                throw new \InvalidArgumentException('Every inserted row must be an array of column => value.');
             }
 
-            $rows[] = '('.implode(', ', $cells).')';
+            if ($uniform && array_keys($row) !== $first) {
+                $uniform = false;
+            }
+
+            foreach ($row as $column => $_) {
+                $columns[$column] = true;
+            }
         }
 
-        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
-            .' ('.$grammar->columnize($columns).') values '.implode(', ', $rows);
+        if ($uniform) {
+            return $values;
+        }
 
-        return [$sql, $bindings];
+        $template = array_fill_keys(array_keys($columns), null);
+        $rows = [];
+
+        foreach ($values as $row) {
+            $rows[] = array_replace($template, $row);
+        }
+
+        return $rows;
     }
 
+    /**
+     * Insert, skipping rows that violate a unique constraint. Returns the
+     * number of rows actually inserted.
+     */
     public function insertOrIgnore(array $values): int
     {
-        if ($values === []) {
+        $rows = $this->normalizeRows($values);
+
+        if ($rows === []) {
             return 0;
         }
 
-        [$sql, $bindings] = $this->compileInsert($values);
-        $sql = $this->compileInsertIgnoreSql($sql);
+        [$sql, $bindings] = $this->getGrammar()->compileInsertOrIgnore($this, $rows);
 
         return $this->getConnection()->affectingStatement($sql, $bindings);
-    }
-
-    protected function compileInsertIgnoreSql(string $sql): string
-    {
-        $driver = $this->getConnection()->driver();
-
-        if ($driver === 'mysql' || $driver === 'sqlite') {
-            return preg_replace('/^insert\s+/i', 'insert or ignore ', $sql, 1) ?? $sql;
-        }
-
-        if ($driver === 'pgsql') {
-            return $sql.' on conflict do nothing';
-        }
-
-        return $sql;
     }
 
     public function insertUsing(array $columns, Builder|Closure $query): int
     {
         $sub = $this->resolveSubQuery($query);
-        $grammar = $this->getGrammar();
-        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
-            .' ('.$grammar->columnize($columns).') '.$sub->toSql();
+        $sql = $this->getGrammar()->compileInsertUsing($this, $columns, $sub->toSql());
 
         return $this->getConnection()->affectingStatement($sql, $sub->getBindings());
     }
@@ -2254,11 +2513,9 @@ class Builder
     public function insertOrIgnoreUsing(array $columns, Builder|Closure $query): int
     {
         $sub = $this->resolveSubQuery($query);
-        $grammar = $this->getGrammar();
-        $sql = 'insert into '.$grammar->wrapTable($this->table ?? '')
-            .' ('.$grammar->columnize($columns).') '.$sub->toSql();
+        $sql = $this->getGrammar()->compileInsertOrIgnoreUsing($this, $columns, $sub->toSql());
 
-        return $this->getConnection()->affectingStatement($this->compileInsertIgnoreSql($sql), $sub->getBindings());
+        return $this->getConnection()->affectingStatement($sql, $sub->getBindings());
     }
 
     protected function resolveSubQuery(Builder|Closure $query): Builder
@@ -2273,167 +2530,196 @@ class Builder
         return $builder;
     }
 
-    public function upsert(array $values, array $uniqueBy, ?array $update = null): int
+    /**
+     * Insert rows, updating the given columns of rows that conflict on
+     * $uniqueBy. $update defaults to every inserted column not in $uniqueBy;
+     * an empty array only inserts missing rows. Entries may also be
+     * column => value or column => Expression.
+     *
+     * The affected-row count follows the driver: MySQL counts an updated row
+     * twice, PostgreSQL and SQLite once.
+     */
+    public function upsert(array $values, array|string $uniqueBy, ?array $update = null): int
     {
-        if ($values === []) {
+        $rows = $this->normalizeRows($values);
+
+        if ($rows === []) {
             return 0;
         }
 
-        if (!array_is_list($values) || !is_array($values[0] ?? null)) {
-            $values = [$values];
-        }
+        $uniqueBy = (array) $uniqueBy;
+        $update ??= array_values(array_diff(array_keys($rows[0]), $uniqueBy));
 
-        $columns = array_keys($values[0]);
-        $update ??= array_values(array_diff($columns, $uniqueBy));
-
-        $grammar = $this->getGrammar();
-        $rowPlaceholder = '('.implode(', ', array_fill(0, count($columns), '?')).')';
-        $rows = [];
-        $bindings = [];
-
-        foreach ($values as $row) {
-            $rows[] = $rowPlaceholder;
-
-            foreach ($columns as $column) {
-                $bindings[] = $row[$column] ?? null;
-            }
-        }
-
-        $table = $grammar->wrapTable($this->table ?? '');
-        $columnList = $grammar->columnize($columns);
-        $insert = 'insert into '.$table.' ('.$columnList.') values '.implode(', ', $rows);
-
-        if ($this->getConnection()->driver() === 'mysql') {
-            $sets = [];
-
-            foreach ($update as $column) {
-                $sets[] = $grammar->wrap($column).' = values('.$grammar->wrap($column).')';
-            }
-
-            $sql = $insert.' on duplicate key update '.implode(', ', $sets);
-        } else {
-            $sets = [];
-
-            foreach ($update as $column) {
-                $sets[] = $grammar->wrap($column).' = excluded.'.$grammar->wrap($column);
-            }
-
-            $sql = $insert.' on conflict ('.$grammar->columnize($uniqueBy).') '
-                .($update === [] ? 'do nothing' : 'do update set '.implode(', ', $sets));
-        }
-
-        return $this->getConnection()->affectingStatement($sql, $bindings);
-    }
-
-    public function insertGetId(array $values, ?string $sequence = null): mixed
-    {
-        $this->insert($values);
-
-        $id = $this->getConnection()->lastInsertId($sequence);
-
-        if ($id === '' || $id === null) {
-            return null;
-        }
-
-        return ctype_digit($id) ? (int) $id : $id;
-    }
-
-    public function update(array $values): int
-    {
-        $this->applyScopes();
-
-        $grammar = $this->getGrammar();
-        $sets = [];
-        $bindings = [];
-
-        foreach ($values as $column => $value) {
-            if ($value instanceof Expression) {
-                $sets[] = $grammar->wrap($column).' = '.$value->value;
-            } else {
-                $sets[] = $grammar->wrap($column).' = ?';
-                $bindings[] = $value;
-            }
-        }
-
-        $sql = 'update '.$grammar->wrapTable($this->table ?? '')
-            .' set '.implode(', ', $sets)
-            .$grammar->compileWheres($this->wheres);
-
-        $bindings = array_merge($bindings, $this->getWhereBindings());
+        [$sql, $bindings] = $this->getGrammar()->compileUpsert($this, $rows, $uniqueBy, $update);
 
         return $this->getConnection()->affectingStatement($sql, $bindings);
     }
 
     /**
-     * Delete matching records; like Laravel, a given $id restricts the delete
-     * to that primary key instead of being silently ignored.
+     * Insert a row and return its auto-generated key. $sequence names the
+     * key column (PostgreSQL "returning" column; defaults to "id"), as in
+     * Laravel.
+     */
+    public function insertGetId(array $values, ?string $sequence = null): mixed
+    {
+        $grammar = $this->getGrammar();
+        $connection = $this->getConnection();
+
+        [$sql, $bindings] = $grammar->compileInsertGetId($this, $values, $sequence);
+
+        if ($grammar->returnsInsertedId()) {
+            $row = $connection->selectOne($sql, $bindings);
+            $id = $row === null ? null : reset($row);
+        } else {
+            $connection->affectingStatement($sql, $bindings);
+            $id = $connection->lastInsertId();
+        }
+
+        if ($id === '' || $id === null || $id === false) {
+            return null;
+        }
+
+        return is_string($id) && ctype_digit($id) ? (int) $id : $id;
+    }
+
+    /**
+     * Update matching rows. Joins, orderBy() and limit() are honored on every
+     * driver (PostgreSQL and SQLite through a row-id subquery).
+     */
+    public function update(array $values): int
+    {
+        if ($values === []) {
+            return 0;
+        }
+
+        $query = clone $this;
+        $query->applyScopes();
+
+        [$sql, $bindings] = $query->getGrammar()->compileUpdate($query, $values);
+
+        return $query->getConnection()->affectingStatement($sql, $bindings);
+    }
+
+    /**
+     * Delete matching rows; a given $id restricts the delete to that primary
+     * key (like Laravel). On a soft-deleting model this sets the deleted-at
+     * column instead; use forceDelete() to remove the rows.
      */
     public function delete(mixed $id = null): int
     {
         if ($id !== null) {
-            $key = $this->model?->getKeyName() ?? 'id';
-            $qualifier = is_string($this->table)
-                ? (preg_split('/\s+as\s+/i', $this->table)[1] ?? $this->table).'.'
-                : '';
-            $this->where($qualifier.$key, '=', $id);
+            $this->where($this->qualifyColumn($this->model?->getKeyName() ?? 'id'), '=', $id);
         }
 
-        $this->applyScopes();
+        if ($this->model !== null && $this->model::metadata()->softDeletes && !$this->forceDeleting) {
+            return $this->softDeleteRows();
+        }
 
-        $grammar = $this->getGrammar();
-        $sql = 'delete from '.$grammar->wrapTable($this->table ?? '')
-            .$grammar->compileWheres($this->wheres);
+        $query = clone $this;
+        $query->applyScopes();
 
-        return $this->getConnection()->affectingStatement($sql, $this->getWhereBindings());
+        [$sql, $bindings] = $query->getGrammar()->compileDelete($query);
+
+        return $query->getConnection()->affectingStatement($sql, $bindings);
+    }
+
+    /**
+     * Permanently delete matching rows, even for soft-deleting models.
+     */
+    public function forceDelete(mixed $id = null): int
+    {
+        $query = clone $this;
+        $query->forceDeleting = true;
+
+        return $query->delete($id);
+    }
+
+    protected function softDeleteRows(): int
+    {
+        $meta = $this->model::metadata();
+        $now = $this->model->freshTimestampString();
+        $values = [$meta->deletedAt => $now];
+
+        if ($meta->timestamps) {
+            $values[$meta->updatedAt] = $now;
+        }
+
+        return $this->update($values);
+    }
+
+    /**
+     * Qualify a column with the query's table (or its alias).
+     */
+    public function qualifyColumn(string $column): string
+    {
+        if (str_contains($column, '.') || !is_string($this->table)) {
+            return $column;
+        }
+
+        $parts = preg_split('/\s+as\s+/i', $this->table);
+
+        return trim((string) ($parts[1] ?? $parts[0])).'.'.$column;
     }
 
     public function increment(string $column, int|float $amount = 1, array $extra = []): int
     {
-        $expression = new Expression(
-            $this->getGrammar()->wrap($column).' + '.$this->getConnection()->quote($amount)
-        );
-
-        return $this->update(array_merge($extra, [$column => $expression]));
+        return $this->incrementEach([$column => $amount], $extra);
     }
 
     public function decrement(string $column, int|float $amount = 1, array $extra = []): int
     {
-        $expression = new Expression(
-            $this->getGrammar()->wrap($column).' - '.$this->getConnection()->quote($amount)
-        );
-
-        return $this->update(array_merge($extra, [$column => $expression]));
+        return $this->decrementEach([$column => $amount], $extra);
     }
 
     public function incrementEach(array $columns, array $extra = []): int
     {
-        $grammar = $this->getGrammar();
-        $connection = $this->getConnection();
-        $updates = [];
-
-        foreach ($columns as $column => $amount) {
-            $updates[$column] = new Expression($grammar->wrap($column).' + '.$connection->quote($amount));
-        }
-
-        return $this->update(array_merge($extra, $updates));
+        return $this->update(array_merge($extra, $this->stepExpressions($columns, '+')));
     }
 
     public function decrementEach(array $columns, array $extra = []): int
     {
+        return $this->update(array_merge($extra, $this->stepExpressions($columns, '-')));
+    }
+
+    /**
+     * "column = column +/- amount" expressions. The amount is validated as a
+     * number and inlined (it is not user SQL), keeping the column's type.
+     *
+     * @param array<string, int|float> $columns
+     *
+     * @return array<string, Expression>
+     */
+    protected function stepExpressions(array $columns, string $sign): array
+    {
         $grammar = $this->getGrammar();
-        $connection = $this->getConnection();
         $updates = [];
 
         foreach ($columns as $column => $amount) {
-            $updates[$column] = new Expression($grammar->wrap($column).' - '.$connection->quote($amount));
+            if (!is_int($amount) && !is_float($amount)) {
+                throw new \InvalidArgumentException('Non-numeric value passed to increment/decrement for ['.$column.'].');
+            }
+
+            if (is_float($amount) && !is_finite($amount)) {
+                throw new \InvalidArgumentException('Increment/decrement amount must be finite.');
+            }
+
+            $literal = is_int($amount) ? (string) $amount : $this->floatLiteral($amount);
+            $updates[$column] = new Expression($grammar->wrap($column).' '.$sign.' '.$literal);
         }
 
-        return $this->update(array_merge($extra, $updates));
+        return $updates;
+    }
+
+    protected function floatLiteral(float $value): string
+    {
+        $literal = var_export($value, true);
+
+        return str_contains($literal, '.') || str_contains($literal, 'E') ? $literal : $literal.'.0';
     }
 
     public function deleteById(mixed $id): int
     {
-        $key = $this->model?->getKeyName() ?? 'id';
+        $key = $this->qualifyColumn($this->model?->getKeyName() ?? 'id');
 
         if (is_array($id)) {
             return $this->whereIn($key, $id)->delete();
@@ -2442,14 +2728,16 @@ class Builder
         return $this->where($key, '=', $id)->delete();
     }
 
+    /**
+     * Remove every row and reset the auto-increment counter.
+     */
     public function truncate(): void
     {
-        $this->getConnection()->statement($this->getGrammar()->compileTruncate($this));
-    }
+        $connection = $this->getConnection();
 
-    public function forceDelete(): int
-    {
-        return $this->delete();
+        foreach ($this->getGrammar()->compileTruncate($this) as $sql => $bindings) {
+            $connection->statement($sql, $bindings);
+        }
     }
 
     public function updateOrInsert(array $attributes, array $values = []): bool
@@ -2471,87 +2759,291 @@ class Builder
 
     public function paginate(int $perPage = 15, ?int $page = null): Paginator
     {
-        $page = $page ?? 1;
+        $page = max(1, $page ?? 1);
+        $perPage = max(1, $perPage);
         $total = $this->count();
-        $items = $this->forPage($page, $perPage)->get();
+        $items = $total === 0 ? new Collection() : $this->forPage($page, $perPage)->get();
 
         return new Paginator($items, $total, $perPage, $page);
     }
 
-    public function chunkById(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
+    /**
+     * Keyset ("cursor") pagination: "where (a, b) > (last a, last b) order by
+     * a, b limit n+1". No COUNT(*) and no OFFSET, so every page costs the same
+     * however deep it is. The ordering must be unique (end it with the key).
+     *
+     * $cursor is the encoded cursor (from next_cursor / prev_cursor); when
+     * null it is read from the request's ?{$cursorName}=. $column is the
+     * ordering used when the query has none (default: the model key or "id").
+     */
+    public function cursorPaginate(int $perPage = 15, string $cursorName = 'cursor', Cursor|string|null $cursor = null, ?string $column = null): CursorPaginator
     {
-        $column ??= $this->model?->getKeyName() ?? 'id';
-        $alias ??= $column;
-        $lastId = null;
+        $perPage = max(1, $perPage);
+
+        if ($cursor === null) {
+            $cursor = self::cursorFromRequest($cursorName);
+        }
+
+        if (is_string($cursor)) {
+            $cursor = Cursor::fromEncoded($cursor);
+        }
+
+        $query = clone $this;
+
+        if ($query->orders === []) {
+            $query->orderBy($column ?? ($query->model !== null ? $query->qualifyColumn($query->model->getKeyName()) : 'id'));
+        }
+
+        $orders = [];
+
+        foreach ($query->orders as $order) {
+            if (($order['type'] ?? 'basic') === 'raw' || !is_string($order['column'] ?? null)) {
+                throw new \RuntimeException('cursorPaginate() only supports orderBy() on columns, not raw orderings.');
+            }
+
+            $orders[] = ['column' => $order['column'], 'alias' => Str::unqualify($order['column']), 'direction' => $order['direction']];
+        }
+
+        $backwards = $cursor !== null && $cursor->pointsToPreviousItems();
+
+        if ($cursor !== null) {
+            $parameters = $cursor->parameters();
+
+            foreach ($orders as $order) {
+                if (!array_key_exists($order['alias'], $parameters)) {
+                    throw new \InvalidArgumentException('The cursor does not match the query ordering.');
+                }
+
+                // NULL breaks keyset comparison ("col > NULL" is never true):
+                // the page would silently come back empty.
+                if ($parameters[$order['alias']] === null) {
+                    throw new \InvalidArgumentException(
+                        'Cursor pagination cannot continue from a NULL value in ['.$order['column'].']; '
+                        .'order by non-null columns (append the primary key) instead.'
+                    );
+                }
+            }
+
+            $query->where(function (Builder $where) use ($orders, $parameters, $backwards): void {
+                self::addKeysetCondition($where, $orders, $parameters, $backwards, 0);
+            });
+        }
+
+        if ($backwards) {
+            // Read the previous page backwards; the paginator flips it back.
+            foreach ($query->orders as $index => $order) {
+                $query->orders[$index]['direction'] = $order['direction'] === 'asc' ? 'desc' : 'asc';
+            }
+        }
+
+        $items = $query->limit($perPage + 1)->get();
+
+        return new CursorPaginator($items, $perPage, array_column($orders, 'alias'), $cursor, $cursorName);
+    }
+
+    /**
+     * (c1 > ? or (c1 = ? and (c2 > ? or (c2 = ? and (...)))))
+     *
+     * @param list<array{column: string, alias: string, direction: string}> $orders
+     * @param array<string, mixed> $parameters
+     */
+    private static function addKeysetCondition(Builder $query, array $orders, array $parameters, bool $backwards, int $index): void
+    {
+        $order = $orders[$index];
+        $value = $parameters[$order['alias']];
+        $ascending = ($order['direction'] === 'asc') !== $backwards;
+
+        $query->where($order['column'], $ascending ? '>' : '<', $value);
+
+        if (isset($orders[$index + 1])) {
+            $query->orWhere(function (Builder $tie) use ($orders, $parameters, $backwards, $index, $order, $value): void {
+                $tie->where($order['column'], '=', $value)
+                    ->where(function (Builder $next) use ($orders, $parameters, $backwards, $index): void {
+                        self::addKeysetCondition($next, $orders, $parameters, $backwards, $index + 1);
+                    });
+            });
+        }
+    }
+
+    private static function cursorFromRequest(string $cursorName): ?string
+    {
+        if (!\Ryra\Core\App::hasService('request')) {
+            return null;
+        }
+
+        try {
+            $value = \Ryra\Core\App::service('request')->query($cursorName);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * Offset-based chunking needs a deterministic order, otherwise rows can be
+     * skipped or repeated between pages. Model queries fall back to the
+     * primary key (like Laravel); plain table queries must specify one.
+     */
+    protected function enforceOrderBy(): void
+    {
+        if ($this->orders !== []) {
+            return;
+        }
+
+        if ($this->model !== null) {
+            $this->orderBy($this->qualifyColumn($this->model->getKeyName()));
+
+            return;
+        }
+
+        throw new \RuntimeException('You must specify an orderBy clause when using this function.');
+    }
+
+    /**
+     * Process the query in pages of $count rows (LIMIT/OFFSET). The
+     * callback's results must not change which rows match the query; use
+     * chunkById() when the callback updates or deletes them.
+     */
+    public function chunk(int $count, callable $callback): bool
+    {
+        if ($count < 1) {
+            throw new \InvalidArgumentException('The chunk size must be at least 1.');
+        }
+
+        $base = clone $this;
+        $base->enforceOrderBy();
+
+        // Honor an existing limit/offset: chunk only inside that window.
+        $skip = $base->offset ?? 0;
+        $remaining = $base->limit;
         $page = 1;
 
         do {
-            $query = clone $this;
+            $size = $remaining === null ? $count : min($count, $remaining);
 
-            if ($lastId !== null) {
-                $query->where($column, '>', $lastId);
+            if ($size <= 0) {
+                break;
             }
 
-            $results = $query->orderBy($column)->limit($count)->get();
+            $query = clone $base;
+            $results = $query->offset($skip + ($page - 1) * $count)->limit($size)->get();
+            $fetched = $results->count();
 
-            if ($results->isEmpty()) {
-                return true;
+            if ($fetched === 0) {
+                break;
+            }
+
+            if ($remaining !== null) {
+                $remaining -= $fetched;
             }
 
             if ($callback($results, $page) === false) {
                 return false;
             }
 
-            $lastId = $this->resultAttribute($results->last(), $alias, $column);
-
-            if ($lastId === null) {
-                return true;
-            }
-
             $page++;
-        } while ($results->count() === $count);
+        } while ($fetched === $size);
 
         return true;
     }
 
-    protected function resultAttribute(mixed $item, string $alias, string $column): mixed
+    /**
+     * Keyset ("seek") chunking: each page is "where column > last seen value
+     * order by column limit n", so it stays O(n) per page on an index and is
+     * safe when the callback modifies the rows.
+     *
+     * Other orderings are dropped (the key order is required), and the
+     * query's own wheres are parenthesized so an "or" cannot escape the key
+     * condition.
+     */
+    public function orderedChunkById(int $count, callable $callback, ?string $column = null, ?string $alias = null, bool $descending = false): bool
     {
-        $key = Str::unqualify($alias);
+        if ($count < 1) {
+            throw new \InvalidArgumentException('The chunk size must be at least 1.');
+        }
 
+        $page = 1;
+
+        foreach ($this->keysetPages($count, $column, $alias, $descending) as $results) {
+            if ($callback($results, $page) === false) {
+                return false;
+            }
+
+            $page++;
+        }
+
+        return true;
+    }
+
+    public function chunkById(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
+    {
+        return $this->orderedChunkById($count, $callback, $column, $alias);
+    }
+
+    public function chunkByIdDesc(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
+    {
+        return $this->orderedChunkById($count, $callback, $column, $alias, true);
+    }
+
+    /**
+     * @return \Generator<int, Collection>
+     */
+    protected function keysetPages(int $count, ?string $column, ?string $alias, bool $descending): \Generator
+    {
+        $column ??= $this->model !== null ? $this->qualifyColumn($this->model->getKeyName()) : 'id';
+        $alias ??= Str::unqualify($column);
+
+        $base = clone $this;
+        $base->applyScopes();
+        $base->wheres = $base->groupWheresIfNeeded($base->wheres);
+        $base->orders = [];
+        $base->bindings['order'] = [];
+        $base->offset = null;
+
+        $lastId = null;
+
+        do {
+            $query = clone $base;
+
+            if ($lastId !== null) {
+                $query->where($column, $descending ? '<' : '>', $lastId);
+            }
+
+            $results = $query->orderBy($column, $descending ? 'desc' : 'asc')->limit($count)->get();
+            $fetched = $results->count();
+
+            if ($fetched === 0) {
+                return;
+            }
+
+            yield $results;
+
+            $lastId = $this->resultAttribute($results->last(), $alias);
+
+            if ($lastId === null) {
+                throw new \RuntimeException(
+                    'The chunkById operation was aborted because the ['.$alias.'] column is not present in the query result.'
+                );
+            }
+        } while ($fetched === $count);
+    }
+
+    protected function resultAttribute(mixed $item, string $alias): mixed
+    {
         if ($item instanceof Model) {
-            return $item->getAttribute($key);
+            return $item->getAttribute($alias);
         }
 
         if (is_array($item)) {
-            return $item[$key] ?? $item[Str::unqualify($column)] ?? null;
+            return $item[$alias] ?? null;
         }
 
-        if (is_object($item) && property_exists($item, $key)) {
-            return $item->{$key};
+        if (is_object($item) && isset($item->{$alias})) {
+            return $item->{$alias};
         }
 
         return null;
-    }
-
-    public function chunk(int $count, callable $callback): bool
-    {
-        $page = 1;
-
-        do {
-            $results = (clone $this)->forPage($page, $count)->get();
-
-            if ($results->isEmpty()) {
-                return true;
-            }
-
-            if ($callback($results, $page) === false) {
-                return false;
-            }
-
-            $page++;
-        } while ($results->count() === $count);
-
-        return true;
     }
 
     /**
@@ -2576,11 +3068,30 @@ class Builder
     }
 
     /**
+     * Stream results, fetching $chunkSize rows per query, so memory stays
+     * bounded by one chunk and eager loads run once per chunk.
+     *
      * @return LazyCollection<int, Model|array>
      */
     public function lazy(int $chunkSize = 1000): LazyCollection
     {
-        return $this->cursor();
+        if ($chunkSize < 1) {
+            throw new \InvalidArgumentException('The chunk size must be at least 1.');
+        }
+
+        return new LazyCollection(function () use ($chunkSize): \Generator {
+            $query = clone $this;
+            $query->enforceOrderBy();
+            $page = 1;
+
+            do {
+                $results = (clone $query)->forPage($page++, $chunkSize)->get();
+
+                foreach ($results as $item) {
+                    yield $item;
+                }
+            } while ($results->count() === $chunkSize);
+        });
     }
 
     /**
@@ -2588,31 +3099,7 @@ class Builder
      */
     public function lazyById(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): LazyCollection
     {
-        return new LazyCollection(function () use ($chunkSize, $column, $alias): \Generator {
-            $column ??= $this->model?->getKeyName() ?? 'id';
-            $alias ??= $column;
-            $lastId = null;
-
-            do {
-                $query = clone $this;
-
-                if ($lastId !== null) {
-                    $query->where($column, '>', $lastId);
-                }
-
-                $results = $query->orderBy($column)->limit($chunkSize)->get();
-
-                if ($results->isEmpty()) {
-                    return;
-                }
-
-                foreach ($results as $item) {
-                    yield $item;
-                }
-
-                $lastId = $this->resultAttribute($results->last(), $alias, $column);
-            } while ($results->count() === $chunkSize && $lastId !== null);
-        });
+        return $this->lazyByKey($chunkSize, $column, $alias, false);
     }
 
     /**
@@ -2620,74 +3107,25 @@ class Builder
      */
     public function lazyByIdDesc(int $chunkSize = 1000, ?string $column = null, ?string $alias = null): LazyCollection
     {
-        return new LazyCollection(function () use ($chunkSize, $column, $alias): \Generator {
-            $column ??= $this->model?->getKeyName() ?? 'id';
-            $alias ??= $column;
-            $lastId = null;
+        return $this->lazyByKey($chunkSize, $column, $alias, true);
+    }
 
-            do {
-                $query = clone $this;
+    /**
+     * @return LazyCollection<int, Model|array>
+     */
+    protected function lazyByKey(int $chunkSize, ?string $column, ?string $alias, bool $descending): LazyCollection
+    {
+        if ($chunkSize < 1) {
+            throw new \InvalidArgumentException('The chunk size must be at least 1.');
+        }
 
-                if ($lastId !== null) {
-                    $query->where($column, '<', $lastId);
-                }
-
-                $results = $query->orderByDesc($column)->limit($chunkSize)->get();
-
-                if ($results->isEmpty()) {
-                    return;
-                }
-
+        return new LazyCollection(function () use ($chunkSize, $column, $alias, $descending): \Generator {
+            foreach ($this->keysetPages($chunkSize, $column, $alias, $descending) as $results) {
                 foreach ($results as $item) {
                     yield $item;
                 }
-
-                $lastId = $this->resultAttribute($results->last(), $alias, $column);
-            } while ($results->count() === $chunkSize && $lastId !== null);
+            }
         });
-    }
-
-    public function chunkByIdDesc(int $count, callable $callback, ?string $column = null, ?string $alias = null): bool
-    {
-        $column ??= $this->model?->getKeyName() ?? 'id';
-        $alias ??= $column;
-        $lastId = null;
-        $page = 1;
-
-        do {
-            $query = clone $this;
-
-            if ($lastId !== null) {
-                $query->where($column, '<', $lastId);
-            }
-
-            $results = $query->orderByDesc($column)->limit($count)->get();
-
-            if ($results->isEmpty()) {
-                return true;
-            }
-
-            if ($callback($results, $page) === false) {
-                return false;
-            }
-
-            $lastId = $this->resultAttribute($results->last(), $alias, $column);
-
-            if ($lastId === null) {
-                return true;
-            }
-
-            $page++;
-        } while ($results->count() === $count);
-
-        return true;
-    }
-
-    public function orderedChunkById(int $count, callable $callback, ?string $column = null, ?string $alias = null, bool $descending = false): bool
-    {
-        return $descending
-            ? $this->chunkByIdDesc($count, $callback, $column, $alias)
-            : $this->chunkById($count, $callback, $column, $alias);
     }
 
     public function each(callable $callback, int $count = 1000): bool
@@ -2705,15 +3143,15 @@ class Builder
 
     public function chunkMap(callable $callback, int $count = 1000): Collection
     {
-        $results = new Collection();
+        $results = [];
 
-        $this->chunk($count, static function ($items) use ($results, $callback): void {
-            foreach ($items->map($callback) as $item) {
-                $results->push($item);
+        $this->chunk($count, static function ($items) use (&$results, $callback): void {
+            foreach ($items as $item) {
+                $results[] = $callback($item);
             }
         });
 
-        return $results;
+        return new Collection($results);
     }
 
     public function raw(mixed $value): Expression
@@ -2779,7 +3217,9 @@ class Builder
                 'limit', 'offset', 'lock', 'table' => null,
                 'bindings' => ['select' => [], 'from' => [], 'group' => [], 'order' => []],
                 'whereBindingsOverride' => null,
-                default => $clone->{$property} ?? null,
+                default => property_exists($clone, $property)
+                    ? (new \ReflectionProperty($clone, $property))->getDefaultValue()
+                    : throw new \InvalidArgumentException('Unknown query builder property ['.$property.'].'),
             };
         }
 
@@ -2835,15 +3275,18 @@ class Builder
             return $cache[$cacheKey];
         }
 
-        if (!class_exists($className)) {
-            return $cache[$cacheKey] = [];
-        }
-
         $reflection = new \ReflectionClass($className);
         $columns = [];
 
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             if ($property->isStatic() || isset($relationProperties[$property->getName()])) {
+                continue;
+            }
+
+            // Array / object properties hold relations, never a column value:
+            // selecting them would fail on MySQL/PostgreSQL ("unknown column")
+            // and silently select the string literal on SQLite.
+            if (!self::holdsScalar($property->getType())) {
                 continue;
             }
 
@@ -2853,19 +3296,36 @@ class Builder
         return $cache[$cacheKey] = $columns;
     }
 
+    private static function holdsScalar(?\ReflectionType $type): bool
+    {
+        if ($type === null) {
+            return true;
+        }
+
+        $types = $type instanceof \ReflectionUnionType ? $type->getTypes() : [$type];
+
+        foreach ($types as $named) {
+            if ($named instanceof \ReflectionNamedType && in_array($named->getName(), ['int', 'float', 'string', 'bool', 'mixed'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param list<object> $objects
      */
     protected function loadDtoRelations(array $objects): void
     {
-        if ($this->model === null) {
-            throw new \RuntimeException('asClass() relations require a model query, not DB::table().');
-        }
-
         $relations = $this->eagerLoad !== [] ? $this->eagerLoad : array_keys($this->dtoRelations);
 
         if ($relations === []) {
             return;
+        }
+
+        if ($this->model === null) {
+            throw new \RuntimeException('asClass() relations require a model query, not DB::table().');
         }
 
         Model::eagerLoadDtoRelations($objects, $relations, $this->dtoRelations, $this->model);

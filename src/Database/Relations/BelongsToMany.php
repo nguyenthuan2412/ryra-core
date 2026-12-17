@@ -130,12 +130,12 @@ final class BelongsToMany extends Relation
 
     public function addEagerConstraints(array $models): void
     {
-        $this->query->whereIn($this->pivotTable.'.'.$this->foreignPivotKey, $this->getKeys($models));
+        $this->whereInKeys($this->pivotTable.'.'.$this->foreignPivotKey, $this->getKeys($models));
     }
 
     public function getEager(): Collection
     {
-        return $this->hydratePivot($this->query->get());
+        return $this->hydratePivot(parent::getEager());
     }
 
     public function match(array $models, Collection $results, string $relation): void
@@ -155,7 +155,7 @@ final class BelongsToMany extends Relation
         foreach ($models as $model) {
             $model->setRelation(
                 $relation,
-                new Collection($dictionary[$model->getAttribute($parentKey)] ?? []),
+                new Collection($this->fromDictionary($dictionary, $model->getAttribute($parentKey)) ?? []),
             );
         }
     }
@@ -165,11 +165,9 @@ final class BelongsToMany extends Relation
      */
     private function hydratePivot(Collection $results): Collection
     {
+        // Results always come from the related model query (asClass() does not
+        // support this relation), so every row is a Model.
         foreach ($results as $result) {
-            if (!$result instanceof Model) {
-                continue;
-            }
-
             $attributes = $result->getAttributes();
             $pivot = [];
 
@@ -252,47 +250,118 @@ final class BelongsToMany extends Relation
     }
 
     /**
+     * Make the given ids the only related ids: detach the others, attach the
+     * missing ones and update the pivot attributes of the ones kept. Runs in
+     * one transaction.
+     *
+     *     $relation->sync([1, 2]);
+     *     $relation->sync([1 => ['role' => 'admin'], 2]);
+     *
      * @param array<int|string, mixed> $ids
      *
-     * @return array{attached: list<mixed>, detached: list<mixed>, updated: list<mixed>}
+     * @return array{attached: list<int|string>, detached: list<int|string>, updated: list<int|string>}
      */
     public function sync(array $ids): array
     {
+        // Same rules as Laravel: an array value means "key => attributes",
+        // anything else is an id.
         $desired = [];
 
         foreach ($ids as $key => $value) {
-            if (is_int($key)) {
-                $desired[(string) $value] = [];
+            if (is_array($value)) {
+                $desired[(string) $key] = $value;
             } else {
-                $desired[(string) $key] = is_array($value) ? $value : [];
+                $desired[(string) $value] = [];
             }
         }
 
-        $current = $this->newPivotQuery()->pluck($this->relatedPivotKey)->all();
+        return $this->query->getConnection()->transaction(function () use ($desired): array {
+            $current = [];
 
-        $current = array_map(static fn (mixed $value): string => (string) $value, $current);
-
-        $detach = array_values(array_diff($current, array_keys($desired)));
-        $attach = array_values(array_diff(array_keys($desired), $current));
-
-        if ($detach !== []) {
-            $this->detach($detach);
-        }
-
-        if ($attach !== []) {
-            $records = [];
-
-            foreach ($attach as $id) {
-                $records[$id] = $desired[$id] ?? [];
+            foreach ($this->newPivotQuery()->get() as $row) {
+                $current[(string) $row[$this->relatedPivotKey]] = $row;
             }
 
-            $this->attach($records);
+            $detach = array_keys(array_diff_key($current, $desired));
+            $attach = array_keys(array_diff_key($desired, $current));
+            $updated = [];
+
+            if ($detach !== []) {
+                $this->detach(array_map(self::normalizeId(...), $detach));
+            }
+
+            foreach (array_intersect_key($desired, $current) as $id => $attributes) {
+                $changes = [];
+
+                foreach ($attributes as $column => $value) {
+                    $stored = $current[$id][$column] ?? null;
+
+                    if (!self::sameValue($stored, $value)) {
+                        $changes[$column] = $value;
+                    }
+                }
+
+                if ($changes !== []) {
+                    $this->newPivotQuery()->where($this->relatedPivotKey, '=', self::normalizeId($id))->update($changes);
+                    $updated[] = $id;
+                }
+            }
+
+            if ($attach !== []) {
+                $records = [];
+
+                foreach ($attach as $id) {
+                    $records[] = array_merge($desired[(string) $id], [$this->relatedPivotKey => self::normalizeId($id)]);
+                }
+
+                $this->insertPivotRecords($records);
+            }
+
+            return [
+                'attached' => array_map(self::normalizeId(...), $attach),
+                'detached' => array_map(self::normalizeId(...), $detach),
+                'updated' => array_map(self::normalizeId(...), $updated),
+            ];
+        });
+    }
+
+    /**
+     * @param list<array<string, mixed>> $records rows holding the related key and pivot attributes
+     */
+    private function insertPivotRecords(array $records): void
+    {
+        $parentId = $this->parent->getAttribute(Str::unqualify($this->localKey));
+        $morph = $this->morphType !== null ? [$this->morphType => $this->morphClass] : [];
+
+        foreach ($records as $index => $record) {
+            $records[$index] = array_merge($record, $morph, [$this->foreignPivotKey => $parentId]);
         }
 
-        return [
-            'attached' => $attach,
-            'detached' => $detach,
-            'updated' => [],
-        ];
+        $this->query->getConnection()->table($this->pivotTable)->insert($records);
+    }
+
+    private static function normalizeId(int|string $id): int|string
+    {
+        return is_string($id) && preg_match('/^(0|-?[1-9]\d{0,17})$/', $id) === 1 ? (int) $id : $id;
+    }
+
+    private static function sameValue(mixed $stored, mixed $value): bool
+    {
+        if ($stored === $value) {
+            return true;
+        }
+
+        if ($stored === null || $value === null) {
+            return false;
+        }
+
+        $stored = is_bool($stored) ? (int) $stored : $stored;
+        $value = is_bool($value) ? (int) $value : $value;
+
+        if (is_numeric($stored) && is_numeric($value)) {
+            return $stored == $value;
+        }
+
+        return is_scalar($stored) && is_scalar($value) && (string) $stored === (string) $value;
     }
 }

@@ -13,23 +13,30 @@ use Ryra\Core\Database\Query\MySqlGrammar;
 use Ryra\Core\Database\Query\PostgresGrammar;
 use Ryra\Core\Database\Query\SqliteGrammar;
 
+/**
+ * Runs against the driver selected by DB_TEST_DRIVER (see DatabaseTestCase).
+ */
 class ConnectionTest extends TestCase
 {
     private Connection $connection;
+
+    private string $driver;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->connection = new Connection([
-            'name' => 'test',
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-        ]);
-
-        $this->connection->statement(
-            'CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty INTEGER)'
+        $this->driver = DatabaseTestCase::driverUnderTest();
+        $this->connection = new Connection(
+            ['name' => 'test'] + DatabaseTestCase::connectionConfigFor($this->driver),
         );
+
+        DatabaseTestCase::wipeDatabase($this->connection);
+        DatabaseTestCase::createTableOn($this->connection, 'items', [
+            'id' => 'id',
+            'name' => 'string|unique',
+            'qty' => 'int',
+        ]);
     }
 
     protected function tearDown(): void
@@ -41,9 +48,9 @@ class ConnectionTest extends TestCase
 
     public function test_driver_name_and_config(): void
     {
-        $this->assertSame('sqlite', $this->connection->driver());
+        $this->assertSame($this->driver, $this->connection->driver());
         $this->assertSame('test', $this->connection->getName());
-        $this->assertSame('sqlite', $this->connection->getConfig()['driver']);
+        $this->assertSame($this->driver, $this->connection->getConfig()['driver']);
     }
 
     public function test_query_grammar_for_each_driver(): void
@@ -65,7 +72,7 @@ class ConnectionTest extends TestCase
         $query = $this->connection->query();
 
         $this->assertInstanceOf(Builder::class, $query);
-        $this->assertStringContainsString('from ""', $query->toSql());
+        $this->assertStringStartsWith('select * from ', $query->toSql());
 
         $table = $this->connection->table('items');
         $this->assertInstanceOf(Builder::class, $table);
@@ -139,7 +146,62 @@ class ConnectionTest extends TestCase
     {
         $this->assertSame('1', $this->connection->quote(1));
         $this->assertSame('1.5', $this->connection->quote(1.5));
-        $this->assertSame("'a''b'", $this->connection->quote("a'b"));
+        // MySQL escapes with a backslash, the others double the quote.
+        $this->assertSame(
+            $this->driver === 'mysql' ? "'a\\'b'" : "'a''b'",
+            $this->connection->quote("a'b"),
+        );
+
+        // Whatever the escaping, the quoted literal must round-trip.
+        $value = "it's \\ \"x\"";
+        $row = $this->connection->selectOne('SELECT '.$this->connection->quote($value).' AS v');
+        $this->assertSame($value, $row['v']);
+    }
+
+    public function test_boolean_bindings_are_sent_as_integers(): void
+    {
+        $this->connection->statement('INSERT INTO items (name, qty) VALUES (?, ?)', ['t', true]);
+        $this->connection->statement('INSERT INTO items (name, qty) VALUES (?, ?)', ['f', false]);
+
+        $this->assertSame(1, $this->connection->selectOne('SELECT qty FROM items WHERE name = ?', ['t'])['qty']);
+        $this->assertSame('f', $this->connection->selectOne('SELECT name FROM items WHERE qty = ?', [false])['name']);
+    }
+
+    public function test_a_failed_statement_can_be_run_again(): void
+    {
+        $sql = 'INSERT INTO items (name, qty) VALUES (?, ?)';
+        $this->connection->statement($sql, ['dup', 1]);
+
+        try {
+            $this->connection->statement($sql, ['dup', 2]);
+            $this->fail('Duplicate key should throw.');
+        } catch (QueryException) {
+        }
+
+        $this->assertTrue($this->connection->statement($sql, ['other', 3]));
+        $this->assertCount(2, $this->connection->select('SELECT * FROM items'));
+    }
+
+    public function test_rolled_back_savepoint_keeps_outer_transaction_usable(): void
+    {
+        $this->connection->transaction(function (Connection $connection): void {
+            $connection->statement('INSERT INTO items (name, qty) VALUES (?, ?)', ['outer', 1]);
+
+            try {
+                $connection->transaction(function (Connection $connection): void {
+                    $connection->statement('INSERT INTO items (name, qty) VALUES (?, ?)', ['outer', 2]);
+                });
+            } catch (QueryException) {
+            }
+
+            $this->assertSame(1, $connection->transactionLevel());
+            $connection->statement('INSERT INTO items (name, qty) VALUES (?, ?)', ['after', 3]);
+        });
+
+        $this->assertSame(['after', 'outer'], array_column(
+            $this->connection->select('SELECT name FROM items ORDER BY name'),
+            'name',
+        ));
     }
 
     public function test_transaction_commit(): void

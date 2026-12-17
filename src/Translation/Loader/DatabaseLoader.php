@@ -4,15 +4,10 @@ namespace Ryra\Core\Translation\Loader;
 
 use Ryra\Core\Contracts\Translation\Loader;
 use Ryra\Core\Database\Connection;
-use Ryra\Core\Database\DB;
+use Ryra\Core\Database\Support\PortableTable;
 
 class DatabaseLoader implements Loader
 {
-    /**
-     * Whether the table has been checked/created.
-     */
-    protected static bool $tableChecked = false;
-
     /**
      * Loaded translations cache.
      *
@@ -44,7 +39,6 @@ class DatabaseLoader implements Loader
         $this->ensureTableExists();
 
         $rows = $this->connection
-            ->query()
             ->table($this->table)
             ->where('locale', $locale)
             ->where('namespace', $namespace)
@@ -70,7 +64,6 @@ class DatabaseLoader implements Loader
         $this->ensureTableExists();
 
         return $this->connection
-            ->query()
             ->table($this->table)
             ->where('locale', $locale)
             ->distinct()
@@ -99,18 +92,18 @@ class DatabaseLoader implements Loader
     {
         $this->ensureTableExists();
 
-        $result = $this->connection
-            ->query()
+        $this->connection
             ->table($this->table)
-            ->updateOrInsert(
-                ['locale' => $locale, 'namespace' => $namespace, 'key' => $key],
-                ['value' => $value]
+            ->upsert(
+                ['locale' => $locale, 'namespace' => $namespace, 'key' => $key, 'value' => $value],
+                ['locale', 'namespace', 'key'],
+                ['value'],
             );
 
         // Invalidate cache
         unset($this->loaded[$locale][$namespace]);
 
-        return $result;
+        return true;
     }
 
     /**
@@ -125,24 +118,26 @@ class DatabaseLoader implements Loader
     {
         $this->ensureTableExists();
 
-        return $this->connection->transaction(function () use ($locale, $namespace, $translations) {
-            foreach ($translations as $key => $value) {
-                $this->connection
-                    ->query()
-                    ->table($this->table)
-                    ->updateOrInsert(
-                        ['locale' => $locale, 'namespace' => $namespace, 'key' => $key],
-                        ['value' => $value]
-                    );
-            }
+        $rows = [];
 
-            // Invalidate cache
-            unset($this->loaded[$locale][$namespace]);
+        foreach ($translations as $key => $value) {
+            $rows[] = ['locale' => $locale, 'namespace' => $namespace, 'key' => (string) $key, 'value' => $value];
+        }
 
-            return true;
-        });
+        if ($rows !== []) {
+            // One statement per 500 rows instead of a select + write per key.
+            $this->connection->transaction(function () use ($rows): void {
+                foreach (array_chunk($rows, 500) as $chunk) {
+                    $this->connection->table($this->table)->upsert($chunk, ['locale', 'namespace', 'key'], ['value']);
+                }
+            });
+        }
+
+        // Invalidate cache
+        unset($this->loaded[$locale][$namespace]);
+
+        return true;
     }
-
     /**
      * Delete a translation from the database.
      *
@@ -156,7 +151,6 @@ class DatabaseLoader implements Loader
         $this->ensureTableExists();
 
         $result = (bool) $this->connection
-            ->query()
             ->table($this->table)
             ->where('locale', $locale)
             ->where('namespace', $namespace)
@@ -181,7 +175,6 @@ class DatabaseLoader implements Loader
         $this->ensureTableExists();
 
         $result = (bool) $this->connection
-            ->query()
             ->table($this->table)
             ->where('locale', $locale)
             ->where('namespace', $namespace)
@@ -206,36 +199,41 @@ class DatabaseLoader implements Loader
     {
         $this->ensureTableExists();
 
-        $count = 0;
+        $rows = [];
 
-        $this->connection->transaction(function () use ($locale, $namespace, $translations, $overwrite, &$count) {
-            foreach ($translations as $key => $value) {
-                if (!is_string($value)) {
-                    continue;
-                }
-
-                $exists = $this->connection
-                    ->query()
-                    ->table($this->table)
-                    ->where('locale', $locale)
-                    ->where('namespace', $namespace)
-                    ->where('key', $key)
-                    ->exists();
-
-                if ($exists && !$overwrite) {
-                    continue;
-                }
-
-                $this->connection
-                    ->query()
-                    ->table($this->table)
-                    ->updateOrInsert(
-                        ['locale' => $locale, 'namespace' => $namespace, 'key' => $key],
-                        ['value' => $value]
-                    );
-
-                $count++;
+        foreach ($translations as $key => $value) {
+            if (is_string($value)) {
+                $rows[(string) $key] = ['locale' => $locale, 'namespace' => $namespace, 'key' => (string) $key, 'value' => $value];
             }
+        }
+
+        if ($rows === []) {
+            return 0;
+        }
+
+        $count = $this->connection->transaction(function () use ($rows, $overwrite, $locale, $namespace): int {
+            if ($overwrite) {
+                foreach (array_chunk(array_values($rows), 500) as $chunk) {
+                    $this->connection->table($this->table)->upsert($chunk, ['locale', 'namespace', 'key'], ['value']);
+                }
+
+                return count($rows);
+            }
+
+            // Keep existing keys: count only the rows actually inserted.
+            $existing = $this->connection->table($this->table)
+                ->where('locale', $locale)
+                ->where('namespace', $namespace)
+                ->pluck('key')
+                ->all();
+
+            $new = array_values(array_diff_key($rows, array_flip(array_map('strval', $existing))));
+
+            foreach (array_chunk($new, 500) as $chunk) {
+                $this->connection->table($this->table)->insert($chunk);
+            }
+
+            return count($new);
         });
 
         // Invalidate cache
@@ -243,7 +241,6 @@ class DatabaseLoader implements Loader
 
         return $count;
     }
-
     /**
      * Clear the loaded translations cache.
      *
@@ -267,51 +264,18 @@ class DatabaseLoader implements Loader
     }
 
     /**
-     * Ensure the translations table exists.
-     *
-     * @return void
+     * Ensure the translations table exists (once per worker).
      */
     protected function ensureTableExists(): void
     {
-        if (static::$tableChecked) {
-            return;
-        }
-
-        $hasTable = $this->connection
-            ->query()
-            ->from(DB::raw('information_schema.tables'))
-            ->whereRaw('table_schema = DATABASE()')
-            ->where('table_name', $this->connection->getPrefix() . $this->table)
-            ->exists();
-
-        if (!$hasTable) {
-            $this->createTable();
-        }
-
-        static::$tableChecked = true;
-    }
-
-    /**
-     * Create the translations table.
-     *
-     * @return void
-     */
-    protected function createTable(): void
-    {
-        $table = $this->connection->getPrefix() . $this->table;
-
-        $this->connection->statement("
-            CREATE TABLE `{$table}` (
-                `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                `locale` VARCHAR(10) NOT NULL,
-                `namespace` VARCHAR(100) NOT NULL,
-                `key` VARCHAR(255) NOT NULL,
-                `value` TEXT NOT NULL,
-                `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-                `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY `unique_translation` (`locale`, `namespace`, `key`),
-                INDEX `idx_locale_namespace` (`locale`, `namespace`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
+        PortableTable::ensure($this->connection, $this->table, [
+            'id' => 'id',
+            'locale' => 'string:10',
+            'namespace' => 'string:100',
+            'key' => 'string:255',
+            'value' => 'text',
+            'created_at' => 'timestamp|nullable',
+            'updated_at' => 'timestamp|nullable',
+        ], unique: [['locale', 'namespace', 'key']], indexes: [['locale', 'namespace']]);
     }
 }

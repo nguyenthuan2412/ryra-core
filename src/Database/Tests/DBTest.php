@@ -20,24 +20,24 @@ class DBTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+        $this->createTable('items', ['id' => 'id', 'name' => 'string']);
     }
 
     public function test_configure_and_connection_lifecycle(): void
     {
-        $this->assertSame('sqlite', DB::getDefault());
+        $this->assertSame($this->driver(), DB::getDefault());
 
         $first = DB::connection();
         $this->assertInstanceOf(Connection::class, $first);
         $this->assertSame($first, DB::connection());
-        $this->assertSame($first, DB::connection('sqlite'));
+        $this->assertSame($first, DB::connection($this->driver()));
 
         DB::purge();
         $second = DB::connection();
 
         $this->assertNotSame($first, $second);
 
-        DB::purge('sqlite');
+        DB::purge($this->driver());
         $this->assertNotSame($second, DB::connection());
     }
 
@@ -94,13 +94,27 @@ class DBTest extends DatabaseTestCase
         $first = DB::connection();
 
         DB::configure([
-            'default' => 'sqlite',
-            'sqlite' => ['driver' => 'sqlite', 'database' => ':memory:'],
+            'default' => $this->driver(),
+            $this->driver() => static::connectionConfigFor(),
         ]);
 
         $second = DB::connection();
 
         $this->assertNotSame($first, $second);
+    }
+
+    public function test_configure_reads_default_key_from_configs(): void
+    {
+        DB::configure([
+            'default' => 'secondary',
+            'secondary' => ['driver' => 'sqlite', 'database' => ':memory:'],
+        ]);
+
+        $this->assertSame('secondary', DB::getDefault());
+        $this->assertSame('sqlite', DB::connection()->driver());
+
+        DB::configure(['tertiary' => ['driver' => 'sqlite', 'database' => ':memory:']], 'tertiary');
+        $this->assertSame('tertiary', DB::getDefault());
     }
 
     public function test_pool_connection_lifecycle(): void

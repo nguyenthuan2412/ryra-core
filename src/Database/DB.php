@@ -273,14 +273,17 @@ final class DB
     }
 
     /**
-     * Configure several connections at once.
+     * Configure several connections at once. The default connection can be
+     * given as $default or as a string "default" entry in $configs.
      *
-     * @param array<string, array<string, mixed>> $configs
+     * @param array<string, array<string, mixed>|string> $configs
      */
     public static function configure(array $configs, ?string $default = null): void
     {
         foreach ($configs as $name => $config) {
             if ($name === 'default' && is_string($config)) {
+                $default ??= $config;
+
                 continue;
             }
 
@@ -290,6 +293,20 @@ final class DB
         if ($default !== null) {
             self::$default = $default;
         }
+    }
+
+    /**
+     * Configuration of a named connection (the default one when null).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function getConfig(?string $name = null): ?array
+    {
+        self::configureFromConfig();
+
+        $name ??= self::$default ?? array_key_first(self::$configs);
+
+        return $name === null ? null : (self::$configs[$name] ?? null);
     }
 
     public static function setDefault(string $name): void

@@ -1,72 +1,32 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ryra\Core\Pagination\Tests;
 
-use PHPUnit\Framework\TestCase;
-use Ryra\Core\Contracts\Database\Connection;
-use Ryra\Core\Database\Query\Builder;
+use Ryra\Core\Database\DB;
+use Ryra\Core\Database\Tests\DatabaseTestCase;
 use Ryra\Core\Pagination\Cursor;
 use Ryra\Core\Pagination\CursorPaginator;
-use PDO;
-use PDOStatement;
 
 /**
- * Fake Connection: captures the last SQL statement and returns a predetermined data set,
- * enough to test pagination keyset without real DB.
+ * Cursor encoding plus keyset pagination against a real database (the
+ * driver chosen by DB_TEST_DRIVER: sqlite, mysql or pgsql).
  */
-class FakeConnection implements Connection
+class CursorPaginationTest extends DatabaseTestCase
 {
-    public string $lastQuery = '';
-    public array $lastBindings = [];
-
-    public function __construct(private array $rows = []) {}
-
-    public function setRows(array $rows): void
+    protected function createSchema(): void
     {
-        $this->rows = $rows;
-    }
+        $this->createTable('posts', ['id' => 'id', 'created_at' => 'string', 'title' => 'string']);
 
-    public function select(string $query, array $bindings = [], int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
-    {
-        $this->lastQuery = $query;
-        $this->lastBindings = $bindings;
-        return $this->rows;
-    }
-
-    public function selectOne(string $query, array $bindings = [], int $mode = PDO::FETCH_DEFAULT, mixed ...$args): mixed { return $this->rows[0] ?? null; }
-    public function insert(string $query, array $bindings = []): int { return 0; }
-    public function insertGetId(string $query, string $name, array $bindings = []): string|false { return false; }
-    public function delete(string $query, array $bindings = []): int { return 0; }
-    public function update(string $query, array $bindings = []): int { return 0; }
-    public function statement(string $query, array $bindings = []): PDOStatement|false { return false; }
-    public function transaction(callable $callback, int $retries = 1): mixed { return $callback(); }
-    public function beginTransaction(): bool { return true; }
-    public function commit(): bool { return true; }
-    public function rollBack(bool $rollbackAll = false): bool { return true; }
-    public function inTransaction(): bool { return false; }
-    public function getAttribute(int $attribute): mixed { return null; }
-    public function setAttribute(int $attribute, mixed $value): static { return $this; }
-    public function lastInsertId(string $name): string|false { return false; }
-    public function ping(): bool { return true; }
-    public function getPrefix(): ?string { return ''; }
-    public function getLastQueryTime(): int { return 0; }
-    public function config(): array { return []; }
-    public function bindValues(PDOStatement $statement, array $bindings): static { return $this; }
-    public function query(): Builder { return new Builder($this); }
-    public function reconnect(): mixed { return null; }
-    public function disconnect(): void {}
-}
-
-class CursorPaginationTest extends TestCase
-{
-    private function rows(int $count, int $startId = 1): array
-    {
         $rows = [];
-        for ($i = 0; $i < $count; $i++) {
-            $id = $startId + $i;
-            $rows[] = ['id' => $id, 'created_at' => '2026-01-' . str_pad((string) $id, 2, '0', STR_PAD_LEFT)];
+
+        // Two posts per day so created_at alone is not unique.
+        for ($id = 1; $id <= 25; $id++) {
+            $rows[] = ['id' => $id, 'created_at' => '2026-01-'.str_pad((string) intdiv($id + 1, 2), 2, '0', STR_PAD_LEFT), 'title' => 'p'.$id];
         }
-        return $rows;
+
+        DB::table('posts')->insert($rows);
     }
 
     // =========================================================================
@@ -98,101 +58,112 @@ class CursorPaginationTest extends TestCase
     }
 
     // =========================================================================
-    // Query Builder: sinh SQL keyset
+    // Generated SQL
     // =========================================================================
 
     public function test_default_order_by_primary_key_when_none_given(): void
     {
-        $conn = new FakeConnection($this->rows(3));
-        $builder = (new Builder($conn))->from('posts');
+        DB::connection()->enableQueryLog();
 
-        $builder->cursorPaginate(10, 'cursor', '', 'id');
+        DB::table('posts')->cursorPaginate(10, 'cursor', '', 'id');
 
-        $this->assertStringContainsString('order by `id` asc', $conn->lastQuery);
-        $this->assertStringContainsString('limit 11', $conn->lastQuery);
+        $sql = DB::connection()->getQueryLog()[0]['query'];
+        $this->assertStringContainsString($this->quoted('order by "id" asc'), $sql);
+        $this->assertStringContainsString('limit 11', $sql);
     }
 
     public function test_next_cursor_builds_keyset_where(): void
     {
-        $conn = new FakeConnection($this->rows(3));
-        $builder = (new Builder($conn))->from('posts')
-            ->orderBy('created_at', 'desc')
-            ->orderBy('id', 'asc');
+        DB::connection()->enableQueryLog();
 
-        $cursor = (new Cursor(['created_at' => '2026-05-05', 'id' => 42], true))->encode();
-        $builder->cursorPaginate(10, 'cursor', $cursor, 'id');
+        $cursor = (new Cursor(['created_at' => '2026-01-05', 'id' => 9], true))->encode();
+        DB::table('posts')->orderBy('created_at', 'desc')->orderBy('id', 'asc')
+            ->cursorPaginate(10, 'cursor', $cursor);
 
-        // (created_at < ?) OR (created_at = ? AND id > ?)
+        $log = DB::connection()->getQueryLog()[0];
         $this->assertStringContainsString(
-            '(`created_at` < ? or (`created_at` = ? and (`id` > ?)))',
-            $conn->lastQuery
+            $this->quoted('("created_at" < ? or ("created_at" = ? and ("id" > ?)))'),
+            $log['query'],
         );
-        $this->assertStringContainsString('order by `created_at` desc, `id` asc', $conn->lastQuery);
-        $this->assertSame(['2026-05-05', '2026-05-05', 42], $conn->lastBindings);
+        $this->assertStringContainsString($this->quoted('order by "created_at" desc, "id" asc'), $log['query']);
+        $this->assertSame(['2026-01-05', '2026-01-05', 9], $log['bindings']);
     }
 
     public function test_previous_cursor_reverses_order_direction(): void
     {
-        $conn = new FakeConnection($this->rows(3));
-        $builder = (new Builder($conn))->from('posts')
-            ->orderBy('created_at', 'desc')
-            ->orderBy('id', 'asc');
+        DB::connection()->enableQueryLog();
 
-        $cursor = (new Cursor(['created_at' => '2026-05-05', 'id' => 42], false))->encode();
-        $builder->cursorPaginate(10, 'cursor', $cursor, 'id');
+        $cursor = (new Cursor(['created_at' => '2026-01-05', 'id' => 9], false))->encode();
+        DB::table('posts')->orderBy('created_at', 'desc')->orderBy('id', 'asc')
+            ->cursorPaginate(10, 'cursor', $cursor);
 
-        // The order direction is reversed: desc->asc, asc->desc; comparison also reverses.
-        $this->assertStringContainsString('order by `created_at` asc, `id` desc', $conn->lastQuery);
-        $this->assertStringContainsString(
-            '(`created_at` > ? or (`created_at` = ? and (`id` < ?)))',
-            $conn->lastQuery
-        );
+        $sql = DB::connection()->getQueryLog()[0]['query'];
+        $this->assertStringContainsString($this->quoted('order by "created_at" asc, "id" desc'), $sql);
+        $this->assertStringContainsString($this->quoted('("created_at" > ? or ("created_at" = ? and ("id" < ?)))'), $sql);
+    }
+
+    public function test_raw_ordering_is_rejected(): void
+    {
+        $this->expectException(\RuntimeException::class);
+
+        DB::table('posts')->orderByRaw('id desc')->cursorPaginate(5, 'cursor', '');
     }
 
     // =========================================================================
-    // CursorPaginator: cut page & generate cursor
+    // Walking the pages
     // =========================================================================
 
     public function test_first_page_detects_more_and_slices(): void
     {
-        // perPage=10, connection returns 11 lines => there is the next page.
-        $conn = new FakeConnection($this->rows(11));
-        $paginator = (new Builder($conn))->from('posts')
-            ->orderBy('id', 'asc')
-            ->cursorPaginate(10, 'cursor', '', 'id');
+        $paginator = DB::table('posts')->orderBy('id')->cursorPaginate(10, 'cursor', '');
 
         $this->assertInstanceOf(CursorPaginator::class, $paginator);
-        $this->assertCount(10, $paginator->getData());          // redundant lines have been trimmed
-        $this->assertNull($paginator->previousCursor());        // first page, no previous page
-        $this->assertNotNull($paginator->nextCursor());         // and the next page
+        $this->assertCount(10, $paginator->getData());
+        $this->assertNull($paginator->previousCursor());
         $this->assertTrue($paginator->nextCursor()->pointsToNextItems());
-        // The next cursor points to the last record of the page (id = 10).
-        $this->assertSame(10, $paginator->nextCursor()->parameter('id'));
+        $this->assertSame(10, (int) $paginator->nextCursor()->parameter('id'));
+    }
+
+    public function test_walks_every_row_forward_and_back_with_a_non_unique_leading_column(): void
+    {
+        $base = fn () => DB::table('posts')->orderBy('created_at', 'desc')->orderBy('id', 'asc');
+
+        $seen = [];
+        $pages = [];
+        $cursor = '';
+
+        do {
+            $page = $base()->cursorPaginate(7, 'cursor', $cursor);
+            $ids = array_map(fn ($row) => (int) $row['id'], $page->getData()->all());
+            $pages[] = $ids;
+            array_push($seen, ...$ids);
+            $cursor = $page->nextCursor()?->encode();
+        } while ($cursor !== null);
+
+        // Every row exactly once, in "created_at desc, id asc" order.
+        $expected = DB::table('posts')->orderBy('created_at', 'desc')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $this->assertSame($expected, $seen);
+        $this->assertCount(4, $pages);
+
+        // Going back from the last page returns the third page unchanged.
+        $previous = $base()->cursorPaginate(7, 'cursor', $page->previousCursor()->encode());
+        $this->assertSame($pages[2], array_map(fn ($row) => (int) $row['id'], $previous->getData()->all()));
+        $this->assertNotNull($previous->nextCursor());
     }
 
     public function test_last_page_has_no_next_cursor(): void
     {
-        // Only 5 lines (< perPage+1) => out of data.
-        $conn = new FakeConnection($this->rows(5));
-        $paginator = (new Builder($conn))->from('posts')
-            ->orderBy('id', 'asc')
-            ->cursorPaginate(10, 'cursor', '', 'id');
+        $paginator = DB::table('posts')->where('id', '<=', 5)->orderBy('id')->cursorPaginate(10, 'cursor', '');
 
         $this->assertCount(5, $paginator->getData());
         $this->assertNull($paginator->nextCursor());
         $this->assertNull($paginator->previousCursor());
     }
 
-    public function test_next_page_has_previous_cursor(): void
+    public function test_cursor_not_matching_the_ordering_is_rejected(): void
     {
-        $conn = new FakeConnection($this->rows(11));
-        $cursor = (new Cursor(['id' => 10], true))->encode();
-        $paginator = (new Builder($conn))->from('posts')
-            ->orderBy('id', 'asc')
-            ->cursorPaginate(10, 'cursor', $cursor, 'id');
+        $this->expectException(\InvalidArgumentException::class);
 
-        $this->assertNotNull($paginator->previousCursor());
-        $this->assertFalse($paginator->previousCursor()->pointsToNextItems());
-        $this->assertNotNull($paginator->nextCursor());
+        DB::table('posts')->orderBy('title')->cursorPaginate(5, 'cursor', (new Cursor(['id' => 3], true))->encode());
     }
 }

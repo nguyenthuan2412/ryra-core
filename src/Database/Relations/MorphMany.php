@@ -44,7 +44,7 @@ class MorphMany extends Relation
 
     public function addEagerConstraints(array $models): void
     {
-        $this->query->whereIn($this->foreignKey, $this->getKeys($models));
+        $this->whereInKeys($this->foreignKey, $this->getKeys($models));
     }
 
     public function match(array $models, Collection $results, string $relation): void
@@ -66,7 +66,7 @@ class MorphMany extends Relation
             $this->setRelationOn(
                 $model,
                 $relation,
-                new Collection($dictionary[$this->attributeOf($model, $local)] ?? []),
+                new Collection($this->fromDictionary($dictionary, $this->attributeOf($model, $local)) ?? []),
             );
         }
     }

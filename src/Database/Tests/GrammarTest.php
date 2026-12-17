@@ -16,9 +16,13 @@ use Ryra\Core\Database\Query\SqliteGrammar;
 
 class GrammarTest extends TestCase
 {
-    private function builder(string $driver = 'sqlite'): Builder
+    private function builder(string $driver = 'sqlite', string $serverVersion = '8.4.0'): Builder
     {
-        return new Builder(new Connection(['driver' => $driver, 'name' => 'test']));
+        return new Builder(new Connection([
+            'driver' => $driver,
+            'name' => 'test',
+            'server_version' => $serverVersion,
+        ]));
     }
 
     private function sql(Builder $builder): string
@@ -37,8 +41,13 @@ class GrammarTest extends TestCase
         $this->assertSame('"users"."id"', $pgsql->wrap('users.id'));
         $this->assertSame('"users".*', $sqlite->wrap('users.*'));
         $this->assertSame('"users" as "u"', $sqlite->wrapTable('users as u'));
-        $this->assertSame('count(*)', $sqlite->wrap('count(*)'));
-        $this->assertSame('RAW SQL', $sqlite->wrap('RAW SQL'));
+        // Strings are always identifiers; raw SQL needs an Expression.
+        $this->assertSame('"count(*)"', $sqlite->wrap('count(*)'));
+        $this->assertSame('"RAW SQL"', $sqlite->wrap('RAW SQL'));
+        $this->assertSame('count(*)', $sqlite->wrap(new Expression('count(*)')));
+        $this->assertSame('"a""b"', $sqlite->wrap('a"b'));
+        $this->assertSame('`a``b`', $mysql->wrap('a`b'));
+        $this->assertSame('"public"."users"', $pgsql->wrapTable('public.users'));
         $this->assertSame('(select 1)', $sqlite->wrapTable(new Expression('(select 1)')));
     }
 
@@ -131,7 +140,7 @@ class GrammarTest extends TestCase
         $pgsql = $this->builder('pgsql')->from('users')->whereLike('name', 'a%', false);
         $sqlite = $this->builder('sqlite')->from('users')->whereNotLike('name', 'a%');
 
-        $this->assertStringContainsString('`name` like binary ?', $this->sql($mysql));
+        $this->assertStringContainsString('`name` like cast(? as binary)', $this->sql($mysql));
         $this->assertStringContainsString('"name" ilike ?', $this->sql($pgsql));
         $this->assertStringContainsString('"name" not like ?', $this->sql($sqlite));
     }
@@ -211,15 +220,30 @@ class GrammarTest extends TestCase
         $this->assertStringContainsString('json_contains(`data`, ?)', $this->sql($mysql));
         $this->assertStringContainsString('json_contains(`data`, ?, ?)', $this->sql($mysqlPath));
         $this->assertSame(['"a"', '$.tags'], $mysqlPath->getBindings());
-        $this->assertStringContainsString('("data" @> ?::jsonb)', $this->sql($pgsql));
+        $this->assertStringContainsString('(("data")::jsonb @> ?::jsonb)', $this->sql($pgsql));
+        $this->assertSame(['["a"]'], $pgsql->getBindings());
+
+        $pgsqlPath = $this->builder('pgsql')->from('users')->whereJsonContains('data', 'a', 'and', false, 'meta.tags');
+        $this->assertStringContainsString(
+            "((\"data\")::jsonb->'meta'->'tags' @> ?::jsonb)",
+            $this->sql($pgsqlPath),
+        );
+
+        $pgsqlIndex = $this->builder('pgsql')->from('users')->whereJsonContains('data', 'a', 'and', false, 'items.0');
+        $this->assertStringContainsString("((\"data\")::jsonb->'items'->0 @> ?::jsonb)", $this->sql($pgsqlIndex));
+
+        $quotedPath = $this->builder('pgsql')->from('users')->whereJsonContains('data', 'a', 'and', false, "it's");
+        $this->assertStringContainsString("->'it''s'", $this->sql($quotedPath));
         $this->assertStringContainsString(
             'exists (select 1 from json_each("data") where json_each.value = ?)',
             $this->sql($sqliteScalar),
         );
         $this->assertStringContainsString(
-            'exists (select 1 from json_each("data") where json_each.value in (?, ?))',
+            '(exists (select 1 from json_each("data") where json_each.value = ?) '
+            .'and exists (select 1 from json_each("data") where json_each.value = ?))',
             $this->sql($sqliteList),
         );
+        $this->assertSame(['a', 'b'], $sqliteList->getBindings());
     }
 
     public function test_json_length_and_overlaps(): void
@@ -229,7 +253,14 @@ class GrammarTest extends TestCase
         $sqliteLength = $this->builder()->from('users')->whereJsonLength('data', 3);
 
         $this->assertStringContainsString('json_length(`data`) = ?', $this->sql($mysqlLength));
-        $this->assertStringContainsString('jsonb_array_length("data"::jsonb) > ?', $this->sql($pgsqlLength));
+        $this->assertStringContainsString('jsonb_array_length(("data")::jsonb) > ?', $this->sql($pgsqlLength));
+
+        $mysqlPathLength = $this->builder('mysql')->from('users')->whereJsonLength('data', 2, path: 'a.b');
+        $pgsqlPathLength = $this->builder('pgsql')->from('users')->whereJsonLength('data', 2, path: 'a.b');
+        $sqlitePathLength = $this->builder()->from('users')->whereJsonLength('data', 2, path: 'a.b');
+        $this->assertStringContainsString("json_length(`data`, '$.a.b') = ?", $this->sql($mysqlPathLength));
+        $this->assertStringContainsString("jsonb_array_length((\"data\")::jsonb->'a'->'b') = ?", $this->sql($pgsqlPathLength));
+        $this->assertStringContainsString("json_array_length(\"data\", '$.a.b') = ?", $this->sql($sqlitePathLength));
         $this->assertStringContainsString('json_array_length("data") = ?', $this->sql($sqliteLength));
 
         $mysqlOverlap = $this->builder('mysql')->from('users')->whereJsonOverlaps('data', [1, 2]);
@@ -237,7 +268,7 @@ class GrammarTest extends TestCase
         $sqliteOverlap = $this->builder()->from('users')->whereJsonOverlaps('data', [1, 2]);
 
         $this->assertStringContainsString('json_overlaps(`data`, ?)', $this->sql($mysqlOverlap));
-        $this->assertStringContainsString('jsonb_array_elements("data"::jsonb)', $this->sql($pgsqlOverlap));
+        $this->assertStringContainsString('jsonb_array_elements(("data")::jsonb)', $this->sql($pgsqlOverlap));
         $this->assertStringContainsString(
             'exists (select 1 from json_each("data") where json_each.value in (?, ?))',
             $this->sql($sqliteOverlap),
@@ -253,7 +284,22 @@ class GrammarTest extends TestCase
 
         $this->assertStringContainsString('match (`title`, `body`) against (?)', $this->sql($mysql));
         $this->assertStringContainsString('against (? in boolean mode)', $this->sql($mysqlBool));
-        $this->assertStringContainsString('to_tsvector("title") @@ plainto_tsquery(?)', $this->sql($pgsql));
+        $this->assertStringContainsString(
+            "(to_tsvector('english', coalesce(\"title\", ''))) @@ plainto_tsquery('english', ?)",
+            $this->sql($pgsql),
+        );
+
+        $pgsqlMulti = $this->builder('pgsql')->from('posts')
+            ->whereFullText(['title', 'body'], 'php', ['language' => 'simple', 'mode' => 'websearch']);
+        $this->assertStringContainsString(
+            "(to_tsvector('simple', coalesce(\"title\", '')) || to_tsvector('simple', coalesce(\"body\", ''))) "
+            ."@@ websearch_to_tsquery('simple', ?)",
+            $this->sql($pgsqlMulti),
+        );
+        $this->assertSame(['php'], $pgsqlMulti->getBindings());
+
+        $pgsqlPhrase = $this->builder('pgsql')->from('posts')->whereFullText('title', 'a b', ['mode' => 'phrase']);
+        $this->assertStringContainsString("phraseto_tsquery('english', ?)", $this->sql($pgsqlPhrase));
         $this->assertStringContainsString('("title" like ? or "body" like ?)', $this->sql($sqlite));
         $this->assertSame(['%php%', '%php%'], $sqlite->getBindings());
     }
@@ -391,18 +437,54 @@ class GrammarTest extends TestCase
 
     public function test_lock_clauses(): void
     {
-        $this->assertStringContainsString(
-            'for update',
-            $this->sql($this->builder()->from('users')->lockForUpdate()),
-        );
-        $this->assertStringContainsString(
-            'for share',
-            $this->sql($this->builder()->from('users')->sharedLock()),
-        );
-        $this->assertStringContainsString(
-            'for update skip locked',
-            $this->sql($this->builder()->from('users')->lock('for update skip locked')),
-        );
+        foreach (['mysql', 'pgsql'] as $driver) {
+            $this->assertStringEndsWith(
+                ' for update',
+                $this->sql($this->builder($driver)->from('users')->lockForUpdate()),
+            );
+            $this->assertStringEndsWith(
+                ' for share',
+                $this->sql($this->builder($driver)->from('users')->sharedLock()),
+            );
+            $this->assertStringEndsWith(
+                ' for update skip locked',
+                $this->sql($this->builder($driver)->from('users')->lock('for update skip locked')),
+            );
+        }
+    }
+
+    public function test_mysql_dialect_differences_follow_the_server_version(): void
+    {
+        $maria = fn () => $this->builder('mysql', '11.4.2-MariaDB-ubu2404');
+        $mysql57 = fn () => $this->builder('mysql', '5.7.44');
+
+        $this->assertSame('select * from `users` lock in share mode', $this->sql($maria()->from('users')->sharedLock()));
+        $this->assertSame('select * from `users` lock in share mode', $this->sql($mysql57()->from('users')->sharedLock()));
+        $this->assertSame('select * from `users` for update', $this->sql($maria()->from('users')->lockForUpdate()));
+        $this->assertSame('select * from `users` for share', $this->sql($this->builder('mysql')->from('users')->sharedLock()));
+
+        // Aliased delete: portable multi-table form on every MySQL flavour.
+        foreach ([$maria(), $mysql57(), $this->builder('mysql')] as $builder) {
+            [$sql, $bindings] = $builder->getGrammar()->compileDelete($builder->from('items as i')->where('i.id', 5));
+            $this->assertSame('delete `i` from `items` as `i` where `i`.`id` = ?', $sql);
+            $this->assertSame([5], $bindings);
+        }
+
+        // Without an alias the single-table form (with ORDER BY / LIMIT) stays.
+        $builder = $maria()->from('items')->where('id', '>', 1)->orderBy('id')->limit(2);
+        [$sql] = $builder->getGrammar()->compileDelete($builder);
+        $this->assertSame('delete from `items` where `id` > ? order by `id` asc limit 2', $sql);
+
+        // Upsert: MySQL >= 8.0.19 uses a row alias, MariaDB uses values().
+        $upsert = fn (Builder $b) => $b->getGrammar()->compileUpsert($b->from('kv'), [['k' => 'a', 'v' => 1]], ['k'], ['v'])[0];
+        $this->assertStringContainsString('values(`v`)', $upsert($maria()));
+        $this->assertStringNotContainsString('values(`v`)', $upsert($this->builder('mysql')));
+    }
+
+    public function test_sqlite_ignores_lock_clauses(): void
+    {
+        $this->assertSame('select * from "users"', $this->sql($this->builder()->from('users')->lockForUpdate()));
+        $this->assertSame('select * from "users"', $this->sql($this->builder()->from('users')->sharedLock()));
     }
 
     public function test_bindings_order_across_clauses(): void
@@ -437,6 +519,42 @@ class GrammarTest extends TestCase
         $grammar->compileWheres([['type' => 'unknown']]);
     }
 
+    public function test_union_members_with_order_or_limit_are_wrapped_per_driver(): void
+    {
+        $make = function (string $driver): Builder {
+            return $this->builder($driver)->from('users')->select('id')->orderBy('id')->limit(1)
+                ->unionAll($this->builder($driver)->from('roles')->select('id')->where('id', 5));
+        };
+
+        $this->assertSame(
+            '(select `id` from `users` order by `id` asc limit 1) union all (select `id` from `roles` where `id` = ?)',
+            $this->sql($make('mysql')),
+        );
+        $this->assertSame(
+            '(select "id" from "users" order by "id" asc limit 1) union all (select "id" from "roles" where "id" = ?)',
+            $this->sql($make('pgsql')),
+        );
+        $this->assertSame(
+            'select * from (select "id" from "users" order by "id" asc limit 1) union all select "id" from "roles" where "id" = ?',
+            $this->sql($make('sqlite')),
+        );
+        $this->assertSame([5], $make('pgsql')->getBindings());
+    }
+
+    public function test_sqlite_case_sensitive_like_uses_glob(): void
+    {
+        $builder = $this->builder()->from('users')->whereLike('name', 'a_b%[*?]', true);
+
+        $this->assertSame('select * from "users" where "name" glob ?', $this->sql($builder));
+        $this->assertSame(['a?b*[[][*][?]]'], $builder->getBindings());
+
+        $notLike = $this->builder()->from('users')->whereNotLike('name', 'a%', true);
+        $this->assertSame('select * from "users" where "name" not glob ?', $this->sql($notLike));
+
+        $insensitive = $this->builder()->from('users')->whereLike('name', 'a%');
+        $this->assertSame(['a%'], $insensitive->getBindings());
+    }
+
     public function test_truncate_per_driver(): void
     {
         $mysql = $this->builder('mysql')->from('users');
@@ -444,16 +562,26 @@ class GrammarTest extends TestCase
         $sqlite = $this->builder()->from('users');
 
         $this->assertSame(
-            'truncate table `users`',
+            ['truncate table `users`' => []],
             $mysql->getGrammar()->compileTruncate($mysql),
         );
         $this->assertSame(
-            'truncate table "users"',
+            ['truncate table "users" restart identity' => []],
             $pgsql->getGrammar()->compileTruncate($pgsql),
         );
+
+        // A fresh in-memory database has no AUTOINCREMENT table, hence no
+        // sqlite_sequence to reset.
         $this->assertSame(
-            'delete from "users"',
+            ['delete from "users"' => []],
             $sqlite->getGrammar()->compileTruncate($sqlite),
+        );
+
+        $sqlite->getConnection()->statement('create table "counted" ("id" integer primary key autoincrement)');
+        $counted = (new Builder($sqlite->getConnection()))->from('counted');
+        $this->assertSame(
+            ['delete from sqlite_sequence where name = ?' => ['counted'], 'delete from "counted"' => []],
+            $counted->getGrammar()->compileTruncate($counted),
         );
     }
 

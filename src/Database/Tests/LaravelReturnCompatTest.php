@@ -19,11 +19,8 @@ class LaravelReturnCompatTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty INTEGER DEFAULT 0, note TEXT)');
-        DB::statement(
-            'CREATE TABLE stamped_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty INTEGER DEFAULT 0, '
-            .'created_at TEXT, updated_at TEXT)'
-        );
+        $this->createTable('items', ['id' => 'id', 'name' => 'string', 'qty' => 'int|default:0', 'note' => 'string']);
+        $this->createTable('stamped_items', ['id' => 'id', 'name' => 'string', 'qty' => 'int|default:0', 'created_at' => 'datetime', 'updated_at' => 'datetime']);
 
         foreach (['a', 'b', 'c'] as $name) {
             CompatItem::create(['name' => $name, 'qty' => 1]);

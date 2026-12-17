@@ -19,29 +19,13 @@ class ModelTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement(
-            'CREATE TABLE users ('
-            .'id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT, password TEXT, '
-            .'is_active INTEGER DEFAULT 1, score INTEGER DEFAULT 0, settings TEXT, '
-            .'joined_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT)'
-        );
-        DB::statement(
-            'CREATE TABLE posts ('
-            .'id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, body TEXT, '
-            .'created_at TEXT, updated_at TEXT)'
-        );
-        DB::statement('CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, bio TEXT)');
-        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
-        DB::statement('CREATE TABLE role_user (user_id INTEGER, role_id INTEGER, created_at TEXT)');
-        DB::statement(
-            'CREATE TABLE comments ('
-            .'id INTEGER PRIMARY KEY AUTOINCREMENT, commentable_id INTEGER, commentable_type TEXT, body TEXT)'
-        );
-        DB::statement(
-            'CREATE TABLE casted_models ('
-            .'id INTEGER PRIMARY KEY AUTOINCREMENT, flag INTEGER, payload TEXT, meta TEXT, '
-            .'status TEXT, amount TEXT, happened_at TEXT)'
-        );
+        $this->createTable('users', ['id' => 'id', 'name' => 'string', 'email' => 'string', 'password' => 'string', 'is_active' => 'int|default:1', 'score' => 'int|default:0', 'settings' => 'text', 'joined_at' => 'datetime', 'created_at' => 'datetime', 'updated_at' => 'datetime', 'deleted_at' => 'datetime']);
+        $this->createTable('posts', ['id' => 'id', 'user_id' => 'int', 'title' => 'string', 'body' => 'text', 'created_at' => 'datetime', 'updated_at' => 'datetime']);
+        $this->createTable('profiles', ['id' => 'id', 'user_id' => 'int', 'bio' => 'text']);
+        $this->createTable('roles', ['id' => 'id', 'name' => 'string']);
+        $this->createTable('role_user', ['user_id' => 'int', 'role_id' => 'int', 'created_at' => 'datetime']);
+        $this->createTable('comments', ['id' => 'id', 'commentable_id' => 'int', 'commentable_type' => 'string', 'body' => 'text']);
+        $this->createTable('casted_models', ['id' => 'id', 'flag' => 'int', 'payload' => 'text', 'meta' => 'text', 'status' => 'string', 'amount' => 'string', 'happened_at' => 'datetime']);
     }
 
     protected function tearDown(): void

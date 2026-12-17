@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Ryra\Core\Database;
 
+use Closure;
 use PDO;
+use PDOException;
 use PDOStatement;
 use RuntimeException;
 use Throwable;
+use Ryra\Core\Contracts\Database\Connection as ConnectionContract;
 use Ryra\Core\Database\Exceptions\QueryException;
 use Ryra\Core\Database\Query\Builder;
 use Ryra\Core\Database\Query\Grammar;
@@ -19,17 +22,23 @@ use Ryra\Core\Database\Query\SqliteGrammar;
  * Thin, high-performance wrapper around PDO.
  *
  * - The PDO handle is created lazily on first use, so booting the app is free.
- * - Prepared statements are cached per SQL string; identical SQL (the norm for
- *   an ORM) is prepared exactly once for the life of the connection.
- * - Bindings are re-bound with correct native types (int/bool/null/string) so
- *   MySQL/SQLite return accurate types instead of everything being a string.
+ * - Prepared statements are cached per SQL string in a bounded LRU cache:
+ *   identical SQL (the norm for an ORM) is prepared once, while a long-running
+ *   worker never accumulates unbounded statements (memory on the client and
+ *   max_prepared_stmt_count on a MySQL server).
+ * - Bindings are bound with native types (int/null/string; bool as 0/1) so
+ *   drivers return accurate types and PostgreSQL accepts booleans everywhere.
  */
-final class Connection
+final class Connection implements ConnectionContract
 {
+    private const DEFAULT_STATEMENT_CACHE_SIZE = 256;
+
     private ?PDO $pdo = null;
 
-    /** @var array<string, PDOStatement> */
+    /** @var array<string, PDOStatement> LRU: least recently used first */
     private array $statements = [];
+
+    private readonly int $statementCacheSize;
 
     private ?Grammar $grammar = null;
 
@@ -37,12 +46,21 @@ final class Connection
 
     private int $lastQueryTime = 0;
 
+    private ?string $serverVersion = null;
+
+    /** @var list<array{query: string, bindings: list<mixed>, time: float}>|null */
+    private ?array $queryLog = null;
+
+    /** @var list<Closure(string, list<mixed>, float): void> */
+    private array $listeners = [];
+
     /**
      * @param array<string, mixed> $config
      */
     public function __construct(private readonly array $config)
     {
         $this->lastQueryTime = \time();
+        $this->statementCacheSize = max(0, (int) ($config['statement_cache_size'] ?? self::DEFAULT_STATEMENT_CACHE_SIZE));
     }
 
     public function driver(): string
@@ -82,13 +100,18 @@ final class Connection
         $driver = $this->driver();
 
         $dsn = match ($driver) {
-            'mysql' => 'mysql:host='.($config['host'] ?? '127.0.0.1')
-                .';port='.($config['port'] ?? 3306)
-                .';dbname='.($config['database'] ?? '')
-                .';charset='.($config['charset'] ?? 'utf8mb4'),
+            'mysql' => isset($config['unix_socket']) && $config['unix_socket'] !== ''
+                ? 'mysql:unix_socket='.$config['unix_socket']
+                    .';dbname='.($config['database'] ?? '')
+                    .';charset='.($config['charset'] ?? 'utf8mb4')
+                : 'mysql:host='.($config['host'] ?? '127.0.0.1')
+                    .';port='.($config['port'] ?? 3306)
+                    .';dbname='.($config['database'] ?? '')
+                    .';charset='.($config['charset'] ?? 'utf8mb4'),
             'pgsql' => 'pgsql:host='.($config['host'] ?? '127.0.0.1')
                 .';port='.($config['port'] ?? 5432)
-                .';dbname='.($config['database'] ?? ''),
+                .';dbname='.($config['database'] ?? '')
+                .(isset($config['sslmode']) && $config['sslmode'] !== '' ? ';sslmode='.$config['sslmode'] : ''),
             'sqlite' => 'sqlite:'.($config['database'] ?? ':memory:'),
             default => throw new RuntimeException('Unsupported database driver ['.$driver.'].'),
         };
@@ -103,22 +126,85 @@ final class Connection
             $options[PDO::ATTR_STRINGIFY_FETCHES] ??= false;
         }
 
-        return new PDO(
-            $dsn,
-            $config['username'] ?? null,
-            $config['password'] ?? null,
-            $options,
-        );
+        $pdo = new PDO($dsn, $config['username'] ?? null, $config['password'] ?? null, $options);
+
+        match ($driver) {
+            'pgsql' => $this->configurePostgres($pdo),
+            'sqlite' => $this->configureSqlite($pdo),
+            default => null,
+        };
+
+        return $pdo;
+    }
+
+    private function configurePostgres(PDO $pdo): void
+    {
+        $schema = $this->config['schema'] ?? null;
+
+        if (is_string($schema) && $schema !== '') {
+            $schemas = array_map(
+                static fn (string $name): string => '"'.str_replace('"', '""', trim($name)).'"',
+                explode(',', $schema),
+            );
+            $pdo->exec('set search_path to '.implode(', ', $schemas));
+        }
+    }
+
+    /**
+     * Apply the SQLite PRAGMAs from the connection config. Values are checked
+     * against a whitelist because PRAGMA arguments cannot be bound.
+     */
+    private function configureSqlite(PDO $pdo): void
+    {
+        $config = $this->config;
+
+        if (array_key_exists('foreign_key_constraints', $config) && $config['foreign_key_constraints'] !== null) {
+            $pdo->exec('PRAGMA foreign_keys = '.($config['foreign_key_constraints'] ? 'ON' : 'OFF'));
+        }
+
+        if (isset($config['busy_timeout'])) {
+            $pdo->exec('PRAGMA busy_timeout = '.max(0, (int) $config['busy_timeout']));
+        }
+
+        $journal = strtoupper((string) ($config['journal_mode'] ?? ''));
+
+        if (in_array($journal, ['DELETE', 'TRUNCATE', 'PERSIST', 'MEMORY', 'WAL', 'OFF'], true)) {
+            $pdo->exec('PRAGMA journal_mode = '.$journal);
+        }
+
+        $synchronous = strtoupper((string) ($config['synchronous'] ?? ''));
+
+        if (in_array($synchronous, ['OFF', 'NORMAL', 'FULL', 'EXTRA'], true)) {
+            $pdo->exec('PRAGMA synchronous = '.$synchronous);
+        }
     }
 
     public function getQueryGrammar(): Grammar
     {
-        return $this->grammar ??= match ($this->driver()) {
-            'mysql' => new MySqlGrammar(),
-            'pgsql' => new PostgresGrammar(),
-            'sqlite' => new SqliteGrammar(),
-            default => new Grammar($this->driver()),
-        };
+        if ($this->grammar === null) {
+            $this->grammar = match ($this->driver()) {
+                'mysql' => new MySqlGrammar(),
+                'pgsql' => new PostgresGrammar(),
+                'sqlite' => new SqliteGrammar(),
+                default => new Grammar($this->driver()),
+            };
+
+            $this->grammar->setTablePrefix($this->getPrefix());
+        }
+
+        return $this->grammar;
+    }
+
+    /**
+     * Server version string as reported by PDO (e.g. "8.4.3", "10.11.6-MariaDB").
+     * The "server_version" config key overrides it (no connection needed to
+     * compile SQL for a known server).
+     */
+    public function serverVersion(): string
+    {
+        return $this->serverVersion ??= isset($this->config['server_version'])
+            ? (string) $this->config['server_version']
+            : (string) $this->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
     }
 
     public function query(): Builder
@@ -132,33 +218,74 @@ final class Connection
     }
 
     /**
+     * Whether a table (name without the connection prefix) exists.
+     */
+    public function hasTable(string $table): bool
+    {
+        [$sql, $bindings] = $this->getQueryGrammar()->compileTableExists($table);
+
+        return $this->selectOne($sql, $bindings) !== null;
+    }
+
+    /* ---------------------------------------------------------------------
+     * Execution
+     * ------------------------------------------------------------------ */
+
+    /**
      * Execute a statement (reusing the cached prepared statement) and return it.
      *
      * @param array<int, mixed> $bindings
      */
     public function run(string $sql, array $bindings = [], bool $fresh = false): PDOStatement
     {
+        $start = $this->isLogging() ? hrtime(true) : 0;
+
         try {
-            $statement = !$fresh && isset($this->statements[$sql])
-                ? $this->statements[$sql]
-                : null;
-
-            if ($statement === null) {
-                $statement = $this->pdo()->prepare($sql);
-
-                if (!$fresh) {
-                    $this->statements[$sql] = $statement;
-                }
-            }
-
+            $statement = $this->prepared($sql, $fresh);
             $this->bind($statement, $bindings);
             $statement->execute();
-            $this->lastQueryTime = \time();
+        } catch (PDOException $exception) {
+            // A statement that failed may be left unusable (SQLite reports
+            // "bad parameter or other API misuse" on reuse): prepare it again.
+            unset($this->statements[$sql]);
 
-            return $statement;
-        } catch (\PDOException $exception) {
-            throw new QueryException($sql, $bindings, $exception);
+            throw new QueryException($sql, array_values($bindings), $exception);
         }
+
+        $this->lastQueryTime = \time();
+
+        if ($start !== 0) {
+            $this->logQuery($sql, $bindings, $start);
+        }
+
+        return $statement;
+    }
+
+    /**
+     * Fetch a prepared statement from the LRU cache, preparing it on a miss.
+     */
+    private function prepared(string $sql, bool $fresh): PDOStatement
+    {
+        if ($fresh || $this->statementCacheSize === 0) {
+            return $this->pdo()->prepare($sql);
+        }
+
+        if (isset($this->statements[$sql])) {
+            $statement = $this->statements[$sql];
+
+            // Move to the most-recently-used end (O(1) with PHP's ordered hash).
+            unset($this->statements[$sql]);
+
+            return $this->statements[$sql] = $statement;
+        }
+
+        $statement = $this->pdo()->prepare($sql);
+
+        if (count($this->statements) >= $this->statementCacheSize) {
+            unset($this->statements[array_key_first($this->statements)]);
+        }
+
+        return $this->statements[$sql] = $statement;
     }
 
     /**
@@ -169,9 +296,19 @@ final class Connection
         $position = 1;
 
         foreach ($bindings as $value) {
+            // Booleans are sent as 1/0: PostgreSQL rejects PARAM_BOOL ("t"/"f")
+            // for integer columns, while 1/0 works for integer and boolean
+            // columns on every driver.
+            if (is_bool($value)) {
+                $value = (int) $value;
+            } elseif ($value instanceof \DateTimeInterface) {
+                $value = $value->format('Y-m-d H:i:s');
+            } elseif ($value instanceof \BackedEnum) {
+                $value = $value->value;
+            }
+
             $type = match (true) {
                 is_int($value) => PDO::PARAM_INT,
-                is_bool($value) => PDO::PARAM_BOOL,
                 $value === null => PDO::PARAM_NULL,
                 default => PDO::PARAM_STR,
             };
@@ -199,19 +336,9 @@ final class Connection
      */
     public function selectOne(string $sql, array $bindings = []): ?array
     {
-        try {
-            $statement = $this->statements[$sql] ??= $this->pdo()->prepare($sql);
-
-            // Bind with native types so integer comparisons (e.g. counts in
-            // whereRaw) behave correctly on SQLite/PostgreSQL.
-            $this->bind($statement, $bindings);
-            $statement->execute();
-            $this->lastQueryTime = \time();
-            $row = $statement->fetch(PDO::FETCH_ASSOC);
-            $statement->closeCursor();
-        } catch (\PDOException $exception) {
-            throw new QueryException($sql, $bindings, $exception);
-        }
+        $statement = $this->run($sql, $bindings);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $statement->closeCursor();
 
         return $row === false ? null : $row;
     }
@@ -220,8 +347,7 @@ final class Connection
      * Fetch rows directly into a declared-property class using PDO::FETCH_CLASS.
      *
      * The target class should expose public properties for the selected columns
-     * and should not require constructor arguments. PDO performs the property
-     * assignment natively, which is both fast and memory-compact.
+     * and should not require constructor arguments.
      *
      * @param array<int, mixed> $bindings
      * @param class-string $className
@@ -248,14 +374,51 @@ final class Connection
      */
     public function unprepared(string $sql): bool
     {
+        $start = $this->isLogging() ? hrtime(true) : 0;
+
         try {
             $this->pdo()->exec($sql);
-            $this->lastQueryTime = \time();
-
-            return true;
-        } catch (\PDOException $exception) {
+        } catch (PDOException $exception) {
             throw new QueryException($sql, [], $exception);
         }
+
+        $this->lastQueryTime = \time();
+
+        if ($start !== 0) {
+            $this->logQuery($sql, [], $start);
+        }
+
+        return true;
+    }
+
+    /**
+     * Run a raw INSERT.
+     *
+     * @param array<int, mixed> $bindings
+     */
+    public function insert(string $sql, array $bindings = []): bool
+    {
+        return $this->statement($sql, $bindings);
+    }
+
+    /**
+     * Run a raw UPDATE and return the number of affected rows.
+     *
+     * @param array<int, mixed> $bindings
+     */
+    public function update(string $sql, array $bindings = []): int
+    {
+        return $this->affectingStatement($sql, $bindings);
+    }
+
+    /**
+     * Run a raw DELETE and return the number of affected rows.
+     *
+     * @param array<int, mixed> $bindings
+     */
+    public function delete(string $sql, array $bindings = []): int
+    {
+        return $this->affectingStatement($sql, $bindings);
     }
 
     /**
@@ -282,9 +445,87 @@ final class Connection
         return $this->pdo()->quote((string) $value);
     }
 
+    /* ---------------------------------------------------------------------
+     * Query log / listeners
+     * ------------------------------------------------------------------ */
+
+    /**
+     * Register a listener called after every query with (sql, bindings, ms).
+     *
+     * @param Closure(string, list<mixed>, float): void $listener
+     */
+    public function listen(Closure $listener): void
+    {
+        $this->listeners[] = $listener;
+    }
+
+    public function enableQueryLog(): void
+    {
+        $this->queryLog ??= [];
+    }
+
+    public function disableQueryLog(): void
+    {
+        $this->queryLog = null;
+    }
+
+    /**
+     * @return list<array{query: string, bindings: list<mixed>, time: float}>
+     */
+    public function getQueryLog(): array
+    {
+        return $this->queryLog ?? [];
+    }
+
+    public function flushQueryLog(): void
+    {
+        if ($this->queryLog !== null) {
+            $this->queryLog = [];
+        }
+    }
+
+    private function isLogging(): bool
+    {
+        return $this->queryLog !== null || $this->listeners !== [];
+    }
+
+    /**
+     * @param array<int, mixed> $bindings
+     */
+    private function logQuery(string $sql, array $bindings, int $start): void
+    {
+        $time = round((hrtime(true) - $start) / 1_000_000, 3);
+        $bindings = array_values($bindings);
+
+        if ($this->queryLog !== null) {
+            $this->queryLog[] = ['query' => $sql, 'bindings' => $bindings, 'time' => $time];
+        }
+
+        foreach ($this->listeners as $listener) {
+            $listener($sql, $bindings, $time);
+        }
+    }
+
+    /* ---------------------------------------------------------------------
+     * Transactions
+     * ------------------------------------------------------------------ */
+
     public function transactionLevel(): int
     {
         return $this->transactions;
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->transactions > 0;
+    }
+
+    /**
+     * Whether the PDO handle has been opened (it is created lazily).
+     */
+    public function isConnected(): bool
+    {
+        return $this->pdo !== null;
     }
 
     public function beginTransaction(): void
@@ -304,12 +545,24 @@ final class Connection
             return;
         }
 
-        $this->transactions--;
-
-        if ($this->transactions === 0) {
-            $this->pdo()->commit();
-        } else {
+        if ($this->transactions > 1) {
+            $this->transactions--;
             $this->pdo()->exec('RELEASE SAVEPOINT trans'.$this->transactions);
+
+            return;
+        }
+
+        // Outermost level: whatever COMMIT does, the transaction is over.
+        $this->transactions = 0;
+
+        try {
+            $this->pdo()->commit();
+        } catch (PDOException $exception) {
+            if ($this->pdo()->inTransaction()) {
+                $this->pdo()->rollBack();
+            }
+
+            throw new QueryException('COMMIT', [], $exception);
         }
     }
 
@@ -321,33 +574,84 @@ final class Connection
 
         $this->transactions--;
 
-        if ($this->transactions === 0) {
-            $this->pdo()->rollBack();
-        } else {
+        if ($this->transactions > 0) {
             $this->pdo()->exec('ROLLBACK TO SAVEPOINT trans'.$this->transactions);
+
+            return;
+        }
+
+        // DDL commits implicitly on MySQL; PDO then has no transaction to undo.
+        if ($this->pdo()->inTransaction()) {
+            $this->pdo()->rollBack();
         }
     }
 
     /**
-     * Run a callback inside a transaction. Nested calls use savepoints on
-     * drivers that support them (MySQL/SQLite/Postgres all do).
+     * Run a callback inside a transaction. Nested calls use savepoints. The
+     * outermost transaction is retried up to $attempts times when it fails
+     * because of a deadlock / serialization failure.
      */
-    public function transaction(callable $callback): mixed
+    public function transaction(callable $callback, int $attempts = 1): mixed
     {
-        $this->beginTransaction();
+        for ($attempt = 1; ; $attempt++) {
+            $level = $this->transactions;
+            $this->beginTransaction();
 
-        try {
-            $result = $callback($this);
-            $this->commit();
+            try {
+                $result = $callback($this);
+            } catch (Throwable $exception) {
+                if ($this->transactions > $level) {
+                    $this->rollBack();
+                }
 
-            return $result;
-        } catch (Throwable $exception) {
-            if ($this->transactions > 0) {
-                $this->rollBack();
+                if ($level === 0 && $attempt < $attempts && self::isConcurrencyError($exception)) {
+                    continue;
+                }
+
+                throw $exception;
             }
 
-            throw $exception;
+            try {
+                $this->commit();
+            } catch (QueryException $exception) {
+                if ($level === 0 && $attempt < $attempts && self::isConcurrencyError($exception)) {
+                    continue;
+                }
+
+                throw $exception;
+            }
+
+            return $result;
         }
+    }
+
+    /**
+     * Deadlocks and serialization failures: retrying the transaction may
+     * succeed.
+     */
+    public static function isConcurrencyError(Throwable $exception): bool
+    {
+        $pdoException = $exception instanceof PDOException ? $exception : $exception->getPrevious();
+
+        if (!$pdoException instanceof PDOException) {
+            return false;
+        }
+
+        $state = (string) ($pdoException->errorInfo[0] ?? $pdoException->getCode());
+
+        if ($state === '40001' || $state === '40P01') {
+            return true;
+        }
+
+        $message = strtolower($pdoException->getMessage());
+
+        foreach (['deadlock found', 'deadlock detected', 'database is locked', 'database table is locked', 'lock wait timeout exceeded'] as $needle) {
+            if (str_contains($message, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function ping(): bool
@@ -383,6 +687,7 @@ final class Connection
         $this->grammar = null;
         $this->transactions = 0;
         $this->lastQueryTime = 0;
+        $this->serverVersion = null;
         $this->pdo = null;
     }
 }

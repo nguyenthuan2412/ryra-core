@@ -24,7 +24,7 @@ final class MorphTo extends Relation
         $class = $parent->getAttribute($this->morphType);
         $id = $parent->getAttribute(Str::unqualify($this->foreignKey));
 
-        if ($class === null || $id === null || !class_exists($class)) {
+        if ($id === null || !self::isModelClass($class)) {
             return null;
         }
 
@@ -48,7 +48,7 @@ final class MorphTo extends Relation
             $class = $this->attributeOf($model, $this->morphType);
             $id = $this->attributeOf($model, Str::unqualify($this->foreignKey));
 
-            if ($class !== null && $id !== null && class_exists($class)) {
+            if ($id !== null && self::isModelClass($class)) {
                 $grouped[$class][$id] = true;
             }
         }
@@ -83,6 +83,15 @@ final class MorphTo extends Relation
             $id = $this->attributeOf($model, Str::unqualify($this->foreignKey));
             $this->setRelationOn($model, $relation, $dictionary[$class.'|'.$id] ?? null);
         }
+    }
+
+    /**
+     * The type column comes from the database: only instantiate it when it
+     * names a Model subclass, never an arbitrary class.
+     */
+    private static function isModelClass(mixed $class): bool
+    {
+        return is_string($class) && $class !== '' && class_exists($class) && is_subclass_of($class, Model::class);
     }
 
     public function getQuery(): Builder

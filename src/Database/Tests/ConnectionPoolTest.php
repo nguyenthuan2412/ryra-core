@@ -6,7 +6,10 @@ namespace Ryra\Core\Database\Tests;
 
 use ReflectionClass;
 use Ryra\Core\App;
+use Ryra\Core\Contracts\Database\Connection as ConnectionContract;
+use Ryra\Core\Contracts\Database\ConnectionManager;
 use Ryra\Core\Database\Connection;
+use Ryra\Core\Database\DatabaseManager;
 use Ryra\Core\Database\DB;
 use Ryra\Core\Pool\Pool as RealPool;
 use Ryra\Core\Pool\PoolManager;
@@ -164,9 +167,15 @@ class ConnectionPoolTest extends DatabaseTestCase
                 for ($i = 0; $i < 2; $i++) {
                     Coroutine::create(function () use ($app, &$ids, &$matchesDb, &$errors, $wg, $i): void {
                         try {
-                            $fromContainer = $app->get('database');
-                            // Same instance via the class alias, within one coroutine.
-                            $this->assertSame($fromContainer, $app->get(Connection::class));
+                            // "database" is the shared manager service...
+                            $manager = $app->get('database');
+                            $this->assertInstanceOf(DatabaseManager::class, $manager);
+                            $this->assertSame($manager, $app->get(ConnectionManager::class));
+
+                            // ...but every connection it hands out belongs to this coroutine.
+                            $fromContainer = $app->get(Connection::class);
+                            $this->assertSame($fromContainer, $app->get(ConnectionContract::class));
+                            $this->assertSame($fromContainer, $manager->getConnection());
 
                             $ids[$i] = \spl_object_id($fromContainer);
                             $matchesDb[$i] = $fromContainer === DB::connection();
@@ -174,6 +183,9 @@ class ConnectionPoolTest extends DatabaseTestCase
                             // Hold it while the other coroutine resolves the service.
                             Coroutine::sleep(0.05);
                             $this->assertSame([['x' => 1]], $fromContainer->select('select 1 as x'));
+                            // Query methods on the manager run on this coroutine's connection.
+                            $this->assertSame([['x' => 2]], $manager->select('select 2 as x'));
+                            $this->assertSame($fromContainer, DB::connection());
                         } catch (\Throwable $exception) {
                             $errors[$i] = $exception;
                         } finally {
@@ -188,10 +200,12 @@ class ConnectionPoolTest extends DatabaseTestCase
 
             // A later request (new coroutine) reuses one of the pooled connections.
             $this->co(function () use ($app, &$ids): void {
-                $this->assertContains(\spl_object_id($app->get('database')), $ids);
+                $this->assertContains(\spl_object_id($app->get(Connection::class)), $ids);
+                $this->assertContains(\spl_object_id($app->get('database')->getConnection()), $ids);
             });
         } finally {
             $this->removeAppBinding($app, 'database');
+            $this->removeAppBinding($app, Connection::class);
         }
 
         $this->assertSame([], $errors);
@@ -345,6 +359,83 @@ class ConnectionPoolTest extends DatabaseTestCase
         });
 
         $this->assertNotSame($firstId, $secondId);
+    }
+
+    public function test_server_driver_queries_run_concurrently_and_transactions_stay_isolated(): void
+    {
+        $this->requireSwoole();
+
+        $driver = $this->driver();
+
+        if ($driver === 'sqlite') {
+            $this->markTestSkipped('Needs a server database: run with DB_TEST_DRIVER=mysql or pgsql.');
+        }
+
+        DB::configure([
+            'pooled' => static::connectionConfigFor($driver) + [
+                'pool' => [
+                    'min_connections' => 0,
+                    'max_connections' => 2,
+                    'wait_timeout' => 2.0,
+                    'heartbeat' => -1,
+                    'max_idle_time' => 60.0,
+                ],
+            ],
+        ], 'pooled');
+
+        $this->co(function (): void {
+            static::createTableOn(DB::connection(), 'pool_items', ['id' => 'id', 'name' => 'string']);
+        });
+
+        $sleep = $driver === 'mysql' ? 'select sleep(0.3) as s' : 'select pg_sleep(0.3) as s';
+        $errors = [];
+        $connectionIds = [];
+
+        $previousFlags = \Swoole\Runtime::getHookFlags();
+        \Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
+
+        try {
+            $started = microtime(true);
+
+            $this->co(function () use ($sleep, &$errors, &$connectionIds): void {
+                $wg = new \Swoole\Coroutine\WaitGroup();
+
+                foreach (['commit', 'rollback'] as $index => $outcome) {
+                    $wg->add();
+
+                    Coroutine::create(function () use ($sleep, $outcome, $index, $wg, &$errors, &$connectionIds): void {
+                        try {
+                            $connection = DB::connection();
+                            $connectionIds[$index] = \spl_object_id($connection);
+
+                            $connection->beginTransaction();
+                            $connection->table('pool_items')->insert(['name' => $outcome]);
+                            // Both coroutines sleep at the same time on their own connection.
+                            $connection->select($sleep);
+
+                            $outcome === 'commit' ? $connection->commit() : $connection->rollBack();
+                        } catch (\Throwable $exception) {
+                            $errors[] = $exception;
+                        } finally {
+                            $wg->done();
+                        }
+                    });
+                }
+
+                $wg->wait();
+            });
+
+            $elapsed = microtime(true) - $started;
+        } finally {
+            \Swoole\Runtime::enableCoroutine($previousFlags);
+        }
+
+        $this->assertSame([], $errors);
+        $this->assertNotSame($connectionIds[0], $connectionIds[1], 'each coroutine needs its own connection');
+        $this->assertLessThan(0.55, $elapsed, 'two 0.3s queries must overlap, not run one after the other');
+
+        $names = $this->co(fn () => DB::table('pool_items')->pluck('name')->all());
+        $this->assertSame(['commit'], $names);
     }
 
     /**

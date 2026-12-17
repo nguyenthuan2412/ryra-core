@@ -31,7 +31,7 @@ final class MorphOne extends MorphMany
         $local = Str::unqualify($this->localKey);
 
         foreach ($models as $model) {
-            $this->setRelationOn($model, $relation, $dictionary[$this->attributeOf($model, $local)] ?? null);
+            $this->setRelationOn($model, $relation, $this->fromDictionary($dictionary, $this->attributeOf($model, $local)) ?? null);
         }
     }
 }

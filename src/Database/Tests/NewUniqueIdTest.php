@@ -14,9 +14,9 @@ class NewUniqueIdTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE unique_id_items (id TEXT PRIMARY KEY, name TEXT)');
-        DB::statement('CREATE TABLE plain_string_items (id TEXT, name TEXT)');
-        DB::statement('CREATE TABLE incrementing_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+        $this->createTable('unique_id_items', ['id' => 'string|primary', 'name' => 'string']);
+        $this->createTable('plain_string_items', ['id' => 'string', 'name' => 'string']);
+        $this->createTable('incrementing_items', ['id' => 'id', 'name' => 'string']);
 
         UniqueIdItem::$generated = 0;
         IncrementingItemWithUniqueId::$generated = 0;

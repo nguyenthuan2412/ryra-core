@@ -1,0 +1,69 @@
+#!/bin/sh
+# Run the database test suite against every database target.
+#
+#   docker compose -p ryra-dbtest -f src/Database/Tests/docker/compose.yml up -d --wait
+#   bin/test-database                 # every target below
+#   bin/test-database pgsql           # a single target
+#   bin/test-database mysql --filter DriverSyntaxTest
+#
+# Targets:
+#   sqlite       SQLite in memory
+#   sqlite-file  SQLite on a database file (journal/WAL, file locking)
+#   mysql        MySQL 8.4
+#   mariadb      MariaDB 11.4 (mysql driver; no upsert row alias)
+#   pgsql        PostgreSQL 17
+#
+# Connection settings come from DB_TEST_<DRIVER>_{HOST,PORT,DATABASE,USERNAME,PASSWORD};
+# the defaults match the compose file. PHP needs pdo_sqlite, pdo_mysql, pdo_pgsql
+# and swoole.
+set -u
+
+cd "$(dirname "$0")/.." || exit 1
+
+export DB_TEST_PGSQL_HOST="${DB_TEST_PGSQL_HOST:-127.0.0.1}"
+export DB_TEST_PGSQL_PORT="${DB_TEST_PGSQL_PORT:-55432}"
+export DB_TEST_PGSQL_PASSWORD="${DB_TEST_PGSQL_PASSWORD:-secret}"
+
+targets="sqlite sqlite-file mysql mariadb pgsql"
+suites="src/Database/Tests src/Pagination/Tests"
+
+case "${1:-}" in
+    sqlite|sqlite-file|mysql|mariadb|pgsql) targets="$1"; shift ;;
+esac
+
+status=0
+
+for target in $targets; do
+    echo "==> $target"
+
+    case "$target" in
+        sqlite-file)
+            driver=sqlite
+            DB_TEST_SQLITE_DATABASE="$(mktemp -d)/ryra_test.sqlite"
+            export DB_TEST_SQLITE_DATABASE
+            ;;
+        mariadb)
+            driver=mysql
+            export DB_TEST_MYSQL_HOST="${DB_TEST_MARIADB_HOST:-127.0.0.1}"
+            export DB_TEST_MYSQL_PORT="${DB_TEST_MARIADB_PORT:-33307}"
+            export DB_TEST_MYSQL_PASSWORD="${DB_TEST_MARIADB_PASSWORD:-secret}"
+            ;;
+        mysql)
+            driver=mysql
+            export DB_TEST_MYSQL_HOST="${DB_TEST_MYSQL_HOST:-127.0.0.1}"
+            export DB_TEST_MYSQL_PORT="${DB_TEST_MYSQL_PORT:-33306}"
+            export DB_TEST_MYSQL_PASSWORD="${DB_TEST_MYSQL_PASSWORD:-secret}"
+            ;;
+        *)
+            driver="$target"
+            ;;
+    esac
+
+    for suite in $suites; do
+        DB_TEST_DRIVER="$driver" php vendor/bin/phpunit "$suite" "$@" || status=1
+    done
+
+    unset DB_TEST_SQLITE_DATABASE
+done
+
+exit $status

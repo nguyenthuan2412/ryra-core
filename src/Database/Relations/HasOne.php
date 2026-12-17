@@ -23,7 +23,7 @@ final class HasOne extends Relation
 
     public function addEagerConstraints(array $models): void
     {
-        $this->query->whereIn($this->foreignKey, $this->getKeys($models));
+        $this->whereInKeys($this->foreignKey, $this->getKeys($models));
     }
 
     public function match(array $models, Collection $results, string $relation): void
@@ -42,7 +42,7 @@ final class HasOne extends Relation
         $local = Str::unqualify($this->localKey);
 
         foreach ($models as $model) {
-            $this->setRelationOn($model, $relation, $dictionary[$this->attributeOf($model, $local)] ?? null);
+            $this->setRelationOn($model, $relation, $this->fromDictionary($dictionary, $this->attributeOf($model, $local)) ?? null);
         }
     }
 }

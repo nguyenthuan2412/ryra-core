@@ -23,18 +23,7 @@ final class BelongsTo extends Relation
 
     public function addEagerConstraints(array $models): void
     {
-        $foreign = Str::unqualify($this->foreignKey);
-        $values = [];
-
-        foreach ($models as $model) {
-            $value = $this->attributeOf($model, $foreign);
-
-            if ($value !== null) {
-                $values[$value] = true;
-            }
-        }
-
-        $this->query->whereIn($this->localKey, array_keys($values));
+        $this->whereInKeys($this->localKey, $this->getKeys($models, $this->foreignKey));
     }
 
     public function match(array $models, Collection $results, string $relation): void
@@ -49,7 +38,7 @@ final class BelongsTo extends Relation
         $foreign = Str::unqualify($this->foreignKey);
 
         foreach ($models as $model) {
-            $this->setRelationOn($model, $relation, $dictionary[$this->attributeOf($model, $foreign)] ?? null);
+            $this->setRelationOn($model, $relation, $this->fromDictionary($dictionary, $this->attributeOf($model, $foreign)) ?? null);
         }
     }
 }

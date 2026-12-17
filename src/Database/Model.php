@@ -70,6 +70,18 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     /** @var array<string, true> */
     protected array $hiddenAttributes = [];
 
+    /**
+     * Attributes shown again by makeVisible() although #[Hidden] or
+     * makeHidden() hides them. Kept apart from $visibleAttributes, which is
+     * a whitelist: un-hiding one column must not hide all the others.
+     *
+     * @var array<string, true>
+     */
+    protected array $unhiddenAttributes = [];
+
+    /** setHidden() replaces the #[Hidden] list for this instance. */
+    protected bool $hiddenReplaced = false;
+
     public ?array $pivot = null;
 
     protected bool $exists = false;
@@ -233,8 +245,10 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     public static function find(mixed $id, array|string $columns = ['*']): mixed
     {
-        if (is_array($id)) {
-            return static::query()->findMany($id, $columns);
+        // The precompiled fast path only knows the soft-delete constraint;
+        // models with global scopes go through the builder so the scopes apply.
+        if (is_array($id) || static::getGlobalScopes() !== []) {
+            return static::query()->find($id, $columns);
         }
 
         $meta = static::metadata();
@@ -337,15 +351,36 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     public static function destroy(mixed $ids): int
     {
-        $ids = is_array($ids) ? $ids : func_get_args();
-        $meta = static::metadata();
-        $query = static::query()->whereIn($meta->primaryKey, $ids);
+        $ids = array_values(is_array($ids) ? $ids : func_get_args());
 
-        if ($meta->softDeletes) {
-            return $query->update([$meta->deletedAt => (new static())->freshTimestampString()]);
+        if ($ids === []) {
+            return 0;
         }
 
-        return $query->delete();
+        $instance = new static();
+        $query = static::query()->whereIn($instance->qualifyColumn($instance->getKeyName()), $ids);
+
+        // Like Laravel, deleting through destroy() fires the model events for
+        // every model. Without listeners one bulk statement does the same
+        // work (soft-deleting models are trashed, not removed).
+        if (!$instance->shouldFireModelEvent('deleting') && !$instance->shouldFireModelEvent('deleted')) {
+            return $query->delete();
+        }
+
+        $count = 0;
+
+        foreach ($query->get() as $model) {
+            if ($model->delete()) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    public function qualifyColumn(string $column): string
+    {
+        return str_contains($column, '.') ? $column : $this->getTable().'.'.$column;
     }
 
     public static function withTrashed(): Builder
@@ -436,11 +471,52 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
             return $this->relations[$key];
         }
 
-        if (method_exists($this, $key)) {
+        if (static::isRelationMethod($key)) {
             return $this->getRelationshipFromMethod($key);
         }
 
         return null;
+    }
+
+    /** @var array<class-string, array<string, bool>> */
+    private static array $relationMethodCache = [];
+
+    /**
+     * Whether reading $model->{$name} may lazy-load a relation through the
+     * method of that name. Only public, parameterless methods declared by the
+     * application's model (never Model's own API such as delete() or save())
+     * whose return type is a Relation (or undeclared) qualify, so reading a
+     * missing attribute can never run an arbitrary method.
+     */
+    protected static function isRelationMethod(string $name): bool
+    {
+        return self::$relationMethodCache[static::class][$name] ??= (static function (string $class, string $name): bool {
+            if (!method_exists($class, $name)) {
+                return false;
+            }
+
+            $method = new \ReflectionMethod($class, $name);
+
+            if (!$method->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters() > 0) {
+                return false;
+            }
+
+            if ($method->getDeclaringClass()->getName() === self::class || method_exists(self::class, $name)) {
+                return false;
+            }
+
+            $type = $method->getReturnType();
+
+            if ($type === null) {
+                return true;
+            }
+
+            if (!$type instanceof \ReflectionNamedType || $type->isBuiltin()) {
+                return false;
+            }
+
+            return is_a($type->getName(), Relation::class, true);
+        })(static::class, $name);
     }
 
     public function setAttribute(string $key, mixed $value): static
@@ -505,8 +581,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     public function isDirty(?string $key = null): bool
     {
         if ($key !== null) {
-            return !array_key_exists($key, $this->original)
-                || $this->original[$key] != ($this->attributes[$key] ?? null);
+            return array_key_exists($key, $this->attributes) && !$this->originalIsEquivalent($key);
         }
 
         return $this->getDirty() !== [];
@@ -520,7 +595,11 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     public function makeVisible(array|string $attributes): static
     {
         foreach ((array) $attributes as $attribute) {
-            $this->visibleAttributes[$attribute] = true;
+            if ($this->visibleAttributes !== []) {
+                $this->visibleAttributes[$attribute] = true;
+            }
+
+            $this->unhiddenAttributes[$attribute] = true;
             unset($this->hiddenAttributes[$attribute]);
         }
 
@@ -531,12 +610,17 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     {
         foreach ((array) $attributes as $attribute) {
             $this->hiddenAttributes[$attribute] = true;
-            unset($this->visibleAttributes[$attribute]);
+            unset($this->visibleAttributes[$attribute], $this->unhiddenAttributes[$attribute]);
         }
 
         return $this;
     }
 
+    /**
+     * Whitelist: only these attributes are serialized (hidden ones still not).
+     *
+     * @param list<string> $attributes
+     */
     public function setVisible(array $attributes): static
     {
         $this->visibleAttributes = array_fill_keys($attributes, true);
@@ -544,9 +628,16 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         return $this;
     }
 
+    /**
+     * Replace the hidden list (including the #[Hidden] one) for this instance.
+     *
+     * @param list<string> $attributes
+     */
     public function setHidden(array $attributes): static
     {
         $this->hiddenAttributes = array_fill_keys($attributes, true);
+        $this->unhiddenAttributes = [];
+        $this->hiddenReplaced = true;
 
         return $this;
     }
@@ -564,7 +655,9 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
      */
     public function getHidden(): array
     {
-        return array_keys($this->hiddenAttributes);
+        $hidden = $this->hiddenReplaced ? [] : static::metadata()->hiddenSet;
+
+        return array_keys(array_diff_key($hidden + $this->hiddenAttributes, $this->unhiddenAttributes));
     }
 
     /**
@@ -575,12 +668,55 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         $dirty = [];
 
         foreach ($this->attributes as $key => $value) {
-            if (!array_key_exists($key, $this->original) || $this->original[$key] != $value) {
+            if (!$this->originalIsEquivalent($key)) {
                 $dirty[$key] = $value;
             }
         }
 
         return $dirty;
+    }
+
+    /**
+     * Whether the current value of $key equals the value loaded from the
+     * database. Comparison is strict except that equal numbers are equal in
+     * any representation ("3" vs 3, "1.50" vs 1.5, true vs 1), because
+     * drivers return numbers as strings. In particular null, '' and 0 are all
+     * different values, so changing one into another is saved.
+     */
+    protected function originalIsEquivalent(string $key): bool
+    {
+        if (!array_key_exists($key, $this->original)) {
+            return false;
+        }
+
+        $current = $this->attributes[$key] ?? null;
+        $original = $this->original[$key];
+
+        if ($current === $original) {
+            return true;
+        }
+
+        if ($current === null || $original === null) {
+            return false;
+        }
+
+        // Booleans are stored as 0/1 (and read back as ints or "0"/"1").
+        $current = is_bool($current) ? (int) $current : $current;
+        $original = is_bool($original) ? (int) $original : $original;
+
+        if (is_numeric($current) && is_numeric($original)) {
+            return $current == $original;
+        }
+
+        if (is_array($current) && is_array($original)) {
+            return json_encode($current) === json_encode($original);
+        }
+
+        if ($current instanceof \DateTimeInterface && $original instanceof \DateTimeInterface) {
+            return $current == $original;
+        }
+
+        return false;
     }
 
     /* ---------------------------------------------------------------------
@@ -932,18 +1068,13 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         return $relation;
     }
 
+    /**
+     * Lazy-load a relation. Only called by getAttribute() after
+     * isRelationMethod() (public, parameterless) and after the loaded
+     * relations were checked.
+     */
     protected function getRelationshipFromMethod(string $method): mixed
     {
-        if (array_key_exists($method, $this->relations)) {
-            return $this->relations[$method];
-        }
-
-        $reflection = new \ReflectionMethod($this, $method);
-
-        if ($reflection->getNumberOfRequiredParameters() > 0) {
-            return null;
-        }
-
         $relation = $this->{$method}();
 
         if (!$relation instanceof Relation) {
@@ -1040,7 +1171,10 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
                     ?? throw new \RuntimeException('Missing DTO class for relation ['.$path.'.'.$nestedName.'].');
             }
 
-            $related = $relation->getQuery()->asClass($relatedDtoClass, $subMap)->get();
+            // No parent key: skip the query (it would be unconstrained).
+            $related = $relation->hasNoEagerKeys()
+                ? new Collection()
+                : $relation->getQuery()->asClass($relatedDtoClass, $subMap)->get();
             $relation->match($objects, $related, $name);
 
             if ($nested !== []) {
@@ -1111,9 +1245,9 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         $this->fireModelEvent('saving');
 
         if ($this->exists) {
-            $this->fireModelEvent('updating');
-            $saved = $this->performUpdate();
-            $this->fireModelEvent('updated');
+            // A clean model is not written at all: no query, no updated_at
+            // bump and no updating/updated events (Laravel semantics).
+            $saved = $this->isDirty() ? $this->performUpdate() : true;
         } else {
             $this->fireModelEvent('creating');
             $saved = $this->performInsert();
@@ -1221,7 +1355,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         $query = static::getConnection()->query()->from($meta->table);
 
         if ($meta->incrementing) {
-            $id = $query->insertGetId($this->attributes, $this->sequenceName($meta));
+            $id = $query->insertGetId($this->attributes, $meta->primaryKey);
 
             if ($id !== null && !array_key_exists($meta->primaryKey, $this->attributes)) {
                 $this->attributes[$meta->primaryKey] = $id;
@@ -1258,8 +1392,16 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
     protected function performUpdate(): bool
     {
         $meta = static::metadata();
+        $key = $this->original[$meta->primaryKey] ?? $this->attributes[$meta->primaryKey] ?? null;
 
-        if ($meta->timestamps) {
+        if ($key === null) {
+            return false;
+        }
+
+        $this->fireModelEvent('updating');
+
+        // An explicitly assigned updated_at wins over the automatic one.
+        if ($meta->timestamps && !$this->isDirty($meta->updatedAt)) {
             $this->attributes[$meta->updatedAt] = $this->freshTimestampString();
         }
 
@@ -1269,26 +1411,16 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
             return true;
         }
 
-        if (!array_key_exists($meta->primaryKey, $this->attributes)) {
-            return false;
-        }
-
+        // Filter by the key as loaded, so changing the key itself works.
         static::getConnection()
             ->query()
             ->from($meta->table)
-            ->where($meta->primaryKey, '=', $this->attributes[$meta->primaryKey])
+            ->where($meta->primaryKey, '=', $key)
             ->update($dirty);
 
+        $this->fireModelEvent('updated');
+
         return true;
-    }
-
-    protected function sequenceName(Metadata $meta): ?string
-    {
-        if (static::getConnection()->driver() !== 'pgsql') {
-            return null;
-        }
-
-        return $meta->table.'_'.$meta->primaryKey.'_seq';
     }
 
     public function delete(): bool
@@ -1300,11 +1432,9 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
         $meta = static::metadata();
         $this->fireModelEvent('deleting');
 
-        if ($meta->softDeletes && ($this->attributes[$meta->deletedAt] ?? null) === null) {
-            $result = $this->runSoftDelete($meta);
-        } else {
-            $result = $this->runDelete($meta);
-        }
+        // A soft-deleting model is only ever trashed by delete(), even when it
+        // is already trashed; removing the row takes an explicit forceDelete().
+        $result = $meta->softDeletes ? $this->runSoftDelete($meta) : $this->runDelete($meta);
 
         if ($result) {
             $this->fireModelEvent('deleted');
@@ -1358,14 +1488,29 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     public function forceDelete(): bool
     {
-        return $this->runDelete(static::metadata());
+        if (!$this->exists) {
+            return false;
+        }
+
+        $this->fireModelEvent('forceDeleting');
+        $this->fireModelEvent('deleting');
+
+        $result = $this->runDelete(static::metadata());
+
+        if ($result) {
+            $this->fireModelEvent('deleted');
+            $this->fireModelEvent('forceDeleted');
+        }
+
+        return $result;
     }
 
     public function restore(): bool
     {
         $meta = static::metadata();
 
-        if (!$meta->softDeletes) {
+        // Restoring a model that was never saved would INSERT it.
+        if (!$meta->softDeletes || !$this->exists) {
             return false;
         }
 
@@ -1499,13 +1644,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
                 continue;
             }
 
-            if ($relation instanceof Collection) {
-                $result[$name] = $relation->toArray();
-            } elseif ($relation instanceof self) {
-                $result[$name] = $relation->toArray();
-            } else {
-                $result[$name] = $relation;
-            }
+            $result[$name] = $this->serializeValue($relation);
         }
 
         return $result;
@@ -1521,15 +1660,17 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     protected function isVisibleAttribute(string $key, Metadata $meta): bool
     {
-        if (isset($this->visibleAttributes[$key])) {
+        // An explicit whitelist entry is shown; anything off the list is not.
+        if ($this->visibleAttributes !== []) {
+            return isset($this->visibleAttributes[$key]);
+        }
+
+        if (isset($this->unhiddenAttributes[$key])) {
             return true;
         }
 
-        if ($this->visibleAttributes !== []) {
-            return false;
-        }
-
-        return !isset($meta->hiddenSet[$key]) && !isset($this->hiddenAttributes[$key]);
+        return !isset($this->hiddenAttributes[$key])
+            && ($this->hiddenReplaced || !isset($meta->hiddenSet[$key]));
     }
 
     protected function serializeValue(mixed $value): mixed
@@ -1563,7 +1704,7 @@ abstract class Model implements ArrayAccess, IteratorAggregate, JsonSerializable
 
     public function toJson(int $options = 0): string
     {
-        return json_encode($this->toArray(), $options | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        return json_encode($this->toArray(), $options | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
     /**

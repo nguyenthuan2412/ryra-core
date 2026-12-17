@@ -17,7 +17,7 @@ class EventsTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+        $this->createTable('users', ['id' => 'id', 'name' => 'string']);
     }
 
     protected function tearDown(): void

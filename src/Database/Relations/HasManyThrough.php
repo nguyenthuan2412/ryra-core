@@ -100,12 +100,12 @@ class HasManyThrough extends Relation
 
     public function addEagerConstraints(array $models): void
     {
-        $this->query->whereIn($this->throughTable.'.'.$this->firstKey, $this->getKeys($models));
+        $this->whereInKeys($this->throughTable.'.'.$this->firstKey, $this->getKeys($models));
     }
 
     public function getEager(): Collection
     {
-        return $this->hydrateThrough($this->query->get());
+        return $this->hydrateThrough(parent::getEager());
     }
 
     public function match(array $models, Collection $results, string $relation): void
@@ -125,18 +125,16 @@ class HasManyThrough extends Relation
         foreach ($models as $model) {
             $model->setRelation(
                 $relation,
-                new Collection($dictionary[$model->getAttribute($local)] ?? []),
+                new Collection($this->fromDictionary($dictionary, $model->getAttribute($local)) ?? []),
             );
         }
     }
 
     protected function hydrateThrough(Collection $results): Collection
     {
+        // Always models: the related query is a model query and asClass()
+        // rejects through-relations.
         foreach ($results as $result) {
-            if (!$result instanceof Model) {
-                continue;
-            }
-
             $attributes = $result->getAttributes();
 
             if (array_key_exists('laravel_through_key', $attributes)) {

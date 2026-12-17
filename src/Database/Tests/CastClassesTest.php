@@ -24,10 +24,7 @@ class CastClassesTest extends DatabaseTestCase
 {
     protected function createSchema(): void
     {
-        DB::statement(
-            'CREATE TABLE cast_items (id INTEGER PRIMARY KEY AUTOINCREMENT, code INTEGER, price TEXT, qty TEXT, '
-            .'active INTEGER, settings TEXT, meta TEXT, published_at TEXT, status TEXT, slug TEXT)'
-        );
+        $this->createTable('cast_items', ['id' => 'id', 'code' => 'int', 'price' => 'string', 'qty' => 'string', 'active' => 'int', 'settings' => 'text', 'meta' => 'text', 'published_at' => 'datetime', 'status' => 'string', 'slug' => 'string']);
     }
 
     public function test_every_built_in_cast_implements_casts_attributes(): void
