@@ -10,7 +10,7 @@ use Ryra\Core\ValidatedDTO\Rule;
 class IsLatLong extends Rule
 {
     // Accepts: "10.762622,106.660172" or "10.762622, 106.660172"
-    private const PATTERN = '/^[-+]?([1-8]?\d(\.\d+)?|90(\.0+)?),\s*[-+]?(180(\.0+)?|((1[0-7]\d)|([1-9]?\d))(\.\d+)?)$/';
+    private const PATTERN = '/^[-+]?([1-8]?\d(\.\d+)?|90(\.0+)?),\s*[-+]?(180(\.0+)?|((1[0-7]\d)|([1-9]?\d))(\.\d+)?)$/D';
 
     public function __construct(
         protected string $message = 'The :attribute must be a valid latitude,longitude string.'

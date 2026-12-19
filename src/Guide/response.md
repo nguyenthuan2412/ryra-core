@@ -141,7 +141,7 @@ When DTO validation fails, the framework returns status **422**:
 }
 ```
 
-> Clients calling the API should always send the `Accept: application/json` header. If this header is missing and the request does not have a session, the framework will try to redirect to the previous page instead of returning JSON.
+> Clients calling the API should always send the `Accept: application/json` header. The DTO error above is always JSON; to send a form back to the previous page, override `failedValidation()` and return `Response::redirect()->back()->withErrors($th->getErrors())->withInput()`.
 
 To change the error format for a DTO, override the static function `failedValidation()`:
 

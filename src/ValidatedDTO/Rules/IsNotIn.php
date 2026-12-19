@@ -17,11 +17,15 @@ class IsNotIn extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return !\in_array($value, $this->disallowedValues, $this->strict);
+        if ($this->strict) {
+            return !\in_array($value, $this->disallowedValues, true);
+        }
+
+        return !\array_any($this->disallowedValues, fn($item) => $this->looselyEquals($value, $item));
     }
 
     protected function renderDisallowedValuesText(): string
     {
-        return \implode(',', $this->disallowedValues);
+        return $this->implodeValues($this->disallowedValues);
     }
 }

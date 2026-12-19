@@ -13,8 +13,12 @@ class IsRequired extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
+        if ($this->isUploadedFile($value)) {
+            return $value->getError() === \UPLOAD_ERR_OK;
+        }
+
         if ($property->hasRule(IsFile::class) || $property->hasRule(IsImage::class)) {
-            return $this->isUploadedFile($value);
+            return false;
         }
 
         if (\is_string($value)) {

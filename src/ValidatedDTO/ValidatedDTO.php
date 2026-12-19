@@ -28,18 +28,15 @@ class ValidatedDTO extends BaseDTO
         }
     }
 
+    /**
+     * Response of a failed validation. Override it to change the format, or to redirect back to a form.
+     */
     public static function failedValidation(Request $request, ValidationException $th): Response
     {
-        if ($request->wantsJson() || $request->hasSession()) {
-            return Response::json([
-                'message' => $th->getMessage(),
-                'errors' => $th->getErrors()
-            ])->setStatusCode($th->getStatusCode());
-        }
-
-        return Response::redirect()->back()
-            ->withErrors($th->getErrors())
-            ->withInput();
+        return Response::json([
+            'message' => $th->getMessage(),
+            'errors' => $th->getErrors()
+        ])->setStatusCode($th->getStatusCode());
     }
 
     private function has(string $schema): bool
@@ -53,34 +50,40 @@ class ValidatedDTO extends BaseDTO
         $schema = static::$schemas[static::class];
         foreach ($schema as $property) {
             $value = $fields[$property->name] ?? null;
-
-            if (
-                !empty($rule = $property->getRule(IsMap::class))
-                && !empty($rule->dtoClass)
-                && \is_array($value)
-                && !($value instanceof $rule->dtoClass)
-            ) {
-                $childSchema = $rule->dtoClass;
-                $value = new $childSchema($value);
-            } else if (
-                !empty($rule = $property->getRule(IsList::class))
-                && \is_array($value)
-                && !empty($rule->ruleOrSchema)
-                && is_a($rule->ruleOrSchema, ValidatedDTO::class, true)
-            ) {
-                $childSchema = $rule->ruleOrSchema;
-                $value = array_map(fn($item) => new $childSchema((array) $item), $value);
+            if ($value === null) {
+                continue;
             }
 
-            if ($value !== null) {
-                $this->{$property->name} = $value;
+            if (\is_array($value)) {
+                $dtoClass = $property->mapRule?->dtoClass;
+                $itemClass = $property->listRule?->ruleOrSchema;
+                if (!empty($dtoClass) && ($value === [] || !\array_is_list($value))) {
+                    $value = new $dtoClass($value);
+                } else if (!empty($itemClass) && \is_a($itemClass, ValidatedDTO::class, true)) {
+                    foreach ($value as $index => $item) {
+                        if ($this->isMapValue($item)) {
+                            $value[$index] = new $itemClass((array) $item);
+                        }
+                    }
+                }
             }
+
+            $this->{$property->name} = $value;
         }
+    }
+
+    /**
+     * Whether the list item can be turned into a DTO. Other items are left as they are and fail the validation.
+     */
+    private function isMapValue(mixed $item): bool
+    {
+        return $item instanceof \stdClass || $item === [] || (\is_array($item) && !\array_is_list($item));
     }
 
     private function compile(string $schema): void
     {
         $properties = [];
+        $nestedSchemas = [];
         $reflectionClass = new \ReflectionClass($schema);
         $reflectionProperties = $reflectionClass->getProperties();
         foreach ($reflectionProperties as $reflectionProperty) {
@@ -97,91 +100,145 @@ class ValidatedDTO extends BaseDTO
             $property = new Property($propertyName);
             if (!empty($rules)) {
                 foreach ($rules as $index => $rule) {
-                    $instance = $rule->newInstance();
-                    $instance->setSchema($schema);
-
-                    $rules[$rule->getName()] = $instance;
-                    unset($rules[$index]);
+                    $rules[$index] = $rule->newInstance();
+                    $rules[$index]->setSchema($schema);
                 }
 
                 $property->setRules($rules);
 
-                // compile nested DTOs when encountering IsMap or IsList with DTO schema
                 $isMapRule = $property->getRule(IsMap::class);
                 if ($isMapRule instanceof IsMap && !empty($isMapRule->dtoClass)) {
-                    if (!isset(static::$schemas[$isMapRule->dtoClass])) {
-                        $this->compile($isMapRule->dtoClass);
-                    }
+                    $nestedSchemas[] = $isMapRule->dtoClass;
                 }
 
                 $isListRule = $property->getRule(IsList::class);
-                if ($isListRule instanceof IsList && !empty($isListRule->ruleOrSchema)) {
-                    $nested = $isListRule->ruleOrSchema;
-                    if (
-                        !isset(static::$schemas[$nested])
-                        && \is_a($nested, ValidatedDTO::class, true)
-                    ) {
-                        $this->compile($nested);
-                    }
+                if (
+                    $isListRule instanceof IsList
+                    && !empty($isListRule->ruleOrSchema)
+                    && \is_a($isListRule->ruleOrSchema, ValidatedDTO::class, true)
+                ) {
+                    $nestedSchemas[] = $isListRule->ruleOrSchema;
                 }
             }
             $properties[] = $property;
         }
+
+        // Register before compiling the nested DTOs, so a DTO can reference itself (e.g. a tree).
         static::$schemas[$schema] = $properties;
+        foreach ($nestedSchemas as $nestedSchema) {
+            if (!$this->has($nestedSchema)) {
+                $this->compile($nestedSchema);
+            }
+        }
     }
 
     private function validate(): void
     {
         $values = $this->toArray();
-        $errors = $this->handleValidate(static::class, $values, $values);
+        $errors = $this->handleValidate(static::class, $values, $values, $this);
 
         if (!empty($errors)) {
             throw new ValidationException('The given data was invalid.', static::class, $errors);
         }
     }
 
-    private function handleValidate(string $schema, array $values = [], array &$dtoValues = []): array
-    {
+    /**
+     * Validate the values against the schema.
+     *
+     * @param array $dtoValues Values of the root DTO
+     * @param object|null $target DTO that receives the values changed by the rules (`Transform`, `transform: true`)
+     * @param string $path Prefix of the error keys, e.g. `address.` or `items.1.`
+     */
+    private function handleValidate(
+        string $schema,
+        array $values,
+        array &$dtoValues,
+        ?object $target = null,
+        string $path = ''
+    ): array {
         $errors = [];
-        $properties = static::$schemas[$schema];
-        foreach ($properties as $property) {
-            $value = $values[$property->name] ?? null;
-            if ($property->hasNullable() && \is_null($value)) {
+        foreach (static::$schemas[$schema] as $property) {
+            $original = $value = $values[$property->name] ?? null;
+            if ($value === null && $this->canBeNull($property, $values)) {
                 continue;
             }
 
-            $rules = $property->getRules();
-            foreach ($rules as $ruleName => $rule) {
+            $key = $path . $property->name;
+            foreach ($property->getRules() as $rule) {
                 if ($rule->check($value, $values, $property) === false) {
-                    $errors[$property->name][] = $rule->message($value, $property->name);
+                    $errors[$key][] = $rule->message($value, $property->name);
                     if ($property->hasBail()) {
                         break;
-                    }
-                }
-
-                if ($ruleName === IsList::class && !empty($rule->ruleOrSchema)) {
-                    $isRule = \is_a($rule->ruleOrSchema, Rule::class, true);
-                    foreach ((array) $value as $index => $item) {
-                        if ($isRule) {
-                            if ((new $rule->ruleOrSchema)->check($item, $dtoValues, $property) === false) {
-                                $errors["{$property->name}.$index"][] = (new $rule->ruleOrSchema)->message($item, "{$property->name}.$index");
-                            }
-                            continue;
-                        }
-
-                        $errors = array_merge($errors, $this->handleValidate($rule->ruleOrSchema, (array) $item, $dtoValues));
                     }
                     continue;
                 }
 
-                if ($ruleName === IsMap::class && !empty($rule->dtoClass)) {
-                    $nestedValues = $value instanceof ValidatedDTO ? $value->toArray() : (array) $value;
-                    $errors = array_merge($errors, $this->handleValidate($rule->dtoClass, $nestedValues, $dtoValues));
+                if ($rule instanceof IsList && !empty($rule->ruleOrSchema)) {
+                    $errors += $this->validateItems($rule->ruleOrSchema, $value, $dtoValues, $property, $key);
+                } else if ($rule instanceof IsMap && !empty($rule->dtoClass)) {
+                    $errors += $this->validateNested($rule->dtoClass, $value, $dtoValues, $key);
                 }
+            }
+
+            // $values keeps the raw input on purpose: rules of other fields compare against it.
+            if ($target !== null && $value !== $original) {
+                $target->{$property->name} = $value;
             }
         }
 
         return $errors;
+    }
+
+    /**
+     * Whether the other rules are skipped for a null value.
+     */
+    private function canBeNull(Property $property, array $values): bool
+    {
+        $requiredWhen = $property->requiredWhenRule;
+        if ($requiredWhen === null) {
+            return $property->hasNullable();
+        }
+
+        $value = null;
+
+        return $requiredWhen->check($value, $values, $property);
+    }
+
+    private function validateItems(
+        string $ruleOrSchema,
+        array $items,
+        array &$dtoValues,
+        Property $property,
+        string $key
+    ): array {
+        $errors = [];
+        $isRule = \is_a($ruleOrSchema, Rule::class, true);
+        foreach ($items as $index => $item) {
+            if (!$isRule && !$item instanceof BaseDTO) {
+                $errors["$key.$index"][] = (new IsMap)->message($item, "{$property->name}.$index");
+                continue;
+            }
+
+            if (!$isRule) {
+                $errors += $this->validateNested($ruleOrSchema, $item, $dtoValues, "$key.$index");
+                continue;
+            }
+
+            $rule = new $ruleOrSchema;
+            if ($rule->check($item, $dtoValues, $property) === false) {
+                $errors["$key.$index"][] = $rule->message($item, "{$property->name}.$index");
+            }
+        }
+
+        return $errors;
+    }
+
+    private function validateNested(string $schema, mixed $value, array &$dtoValues, string $key): array
+    {
+        $values = $value instanceof BaseDTO ? $value->toArray() : (array) $value;
+        $target = $value instanceof $schema ? $value : null;
+
+        return $this->handleValidate($schema, $values, $dtoValues, $target, "$key.");
     }
 
     public static function fromArray(array $fields, bool $validate = false): static
@@ -192,8 +249,10 @@ class ValidatedDTO extends BaseDTO
     public static function fromJson(string $json, bool $validate = false): static
     {
         if (Str::isJson($json)) {
-            $json = \json_decode($json, true);
-            return self::fromArray($json, $validate);
+            $fields = \json_decode($json, true);
+            if (\is_array($fields)) {
+                return self::fromArray($fields, $validate);
+            }
         }
 
         throw new \InvalidArgumentException('JSON string is invalid');

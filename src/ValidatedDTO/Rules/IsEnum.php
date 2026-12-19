@@ -21,6 +21,10 @@ class IsEnum extends Rule
             throw new \InvalidArgumentException('Enum class not exists.');
         }
 
+        if (!\is_subclass_of($enum, \BackedEnum::class)) {
+            throw new \InvalidArgumentException('Enum must be a backed enum.');
+        }
+
         foreach ($only as $item) {
             if (!$item instanceof $enum) {
                 throw new \InvalidArgumentException('Item in only array must be instance of enum.');
@@ -42,7 +46,12 @@ class IsEnum extends Rule
             return false;
         }
 
-        $instance = $enum::tryFrom($value);
+        try {
+            $instance = $enum::tryFrom($value);
+        } catch (\TypeError) {
+            // e.g. a non-numeric string for an int backed enum
+            return false;
+        }
 
         if ($instance === null) return false;
 

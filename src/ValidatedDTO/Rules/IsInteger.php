@@ -16,7 +16,7 @@ class IsInteger extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        $success = \filter_var($value, FILTER_VALIDATE_INT) !== false;
+        $success = !\is_bool($value) && \filter_var($value, FILTER_VALIDATE_INT) !== false;
 
         if ($success && $this->transform) {
             $value = (int) $value;

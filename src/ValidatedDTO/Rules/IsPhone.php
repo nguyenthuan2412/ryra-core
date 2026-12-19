@@ -5,6 +5,7 @@ namespace Ryra\Core\ValidatedDTO\Rules;
 use Attribute;
 use Ryra\Core\ValidatedDTO\Property;
 use Ryra\Core\ValidatedDTO\Rule;
+use libphonenumber\NumberParseException;
 use libphonenumber\PhoneNumberUtil;
 
 #[Attribute(Attribute::TARGET_PROPERTY)]
@@ -17,11 +18,17 @@ class IsPhone extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        if (empty($value)) {
+        if (empty($value) || (!\is_string($value) && !\is_int($value))) {
             return false;
         }
 
         $phoneUtil = PhoneNumberUtil::getInstance();
-        return $phoneUtil->isValidNumber($phoneUtil->parse($value, $this->region));
+        $region = $this->region === null ? null : \strtoupper($this->region);
+
+        try {
+            return $phoneUtil->isValidNumber($phoneUtil->parse((string) $value, $region));
+        } catch (NumberParseException) {
+            return false;
+        }
     }
 }

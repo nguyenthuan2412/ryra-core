@@ -23,8 +23,15 @@ class IsExtension extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        $ext = \strtolower(\pathinfo($value, PATHINFO_EXTENSION));
-        return $ext && \in_array($ext, $this->allowedExtensions) ? true : false;
+        if ($this->isUploadedFile($value)) {
+            $name = $value->getClientOriginalName();
+        } elseif (\is_string($value) || $value instanceof \SplFileInfo) {
+            $name = (string) $value;
+        } else {
+            return false;
+        }
+
+        return \in_array(\strtolower(\pathinfo($name, PATHINFO_EXTENSION)), $this->allowedExtensions, true);
     }
 
     protected function renderAllowedExtensionsText(): string

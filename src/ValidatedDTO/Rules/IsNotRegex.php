@@ -16,6 +16,11 @@ class IsNotRegex extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return !(bool) \preg_match($this->pattern, $value);
+        if (\is_array($value) || (\is_object($value) && !$value instanceof \Stringable)) {
+            return false;
+        }
+
+        // false means the value cannot be checked, e.g. invalid UTF-8 with the `u` modifier.
+        return \preg_match($this->pattern, (string) $value) === 0;
     }
 }

@@ -46,7 +46,7 @@ class StoreCustomerDTO extends ValidatedDTO
 - Inherit [`ValidatedDTO`](../ValidatedDTO/ValidatedDTO.php)
 - Property is **public** and does not declare type, type checking is done by rules
 - Each property can attach **many rules** at the same time
-- When declaring a DTO as a method parameter in the controller, the framework automatically validates it. When created manually, validate runs if passing `$validate = true` or calling [`fromArray($data, true)`](../ValidatedDTO/ValidatedDTO.php#L187)
+- When declaring a DTO as a method parameter in the controller, the framework automatically validates it. When created manually, validate runs if passing `$validate = true` or calling [`fromArray($data, true)`](../ValidatedDTO/ValidatedDTO.php)
 - Get the value equal to `$dto->property`
 
 ---
@@ -58,7 +58,7 @@ class StoreCustomerDTO extends ValidatedDTO
 |------|--------|-------------|
 | [`IsRequired`](../ValidatedDTO/Rules/IsRequired.php) | `?string $message` | Must have a value and not be empty |
 | [`IsOptional`](../ValidatedDTO/Rules/IsOptional.php) | *(none)* | Optional (skip validate if null) |
-| [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php) | `string\|Closure $field, array $values, ?string $message` | Required only when another field has a value that matches |
+| [`IsRequiredWhen`](../ValidatedDTO/Rules/IsRequiredWhen.php) | `string\|Closure $field, array $values, ?string $message` | Required only when another field has a value that matches; otherwise null skips the other rules, like `IsOptional` |
 | [`IsNotEmpty`](../ValidatedDTO/Rules/IsNotEmpty.php) | `?string $message` | Cannot be empty |
 
 ### 2.2 Data types
@@ -109,11 +109,13 @@ class StoreCustomerDTO extends ValidatedDTO
 ### 2.5 Comparison / size
 | Rule | Parameters | Description |
 |------|--------|-------------|
-| [`Min`](../ValidatedDTO/Rules/Min.php) | `float $min, ?string $message` | Minimum value / length / number of elements |
-| [`Max`](../ValidatedDTO/Rules/Max.php) | `float $max, ?string $message` | Maximum value / length / number of elements |
+| [`Min`](../ValidatedDTO/Rules/Min.php) | `float $min, ?string $message` | Minimum value / length / number of elements / bytes of an uploaded file |
+| [`Max`](../ValidatedDTO/Rules/Max.php) | `float $max, ?string $message` | Maximum value / length / number of elements / bytes of an uploaded file |
 | [`Equals`](../ValidatedDTO/Rules/Equals.php) | `string $field, bool $strict = false, ?string $message` | Must be equal to the value of another field |
 | [`IsGreaterThan`](../ValidatedDTO/Rules/IsGreaterThan.php) | `string $field, ?string $message` | Must be greater than another field |
 | [`IsGreaterThanOrEqual`](../ValidatedDTO/Rules/IsGreaterThanOrEqual.php) | `string $field, ?string $message` | Must be greater than or equal to another field |
+| [`IsBefore`](../ValidatedDTO/Rules/IsBefore.php) | `string $time, ?string $message, ?string $format = null` | Must be a date before another field or a date (`2024-12-31`, `now`); set `format` when the fields are not ISO dates, e.g. `d/m/Y` |
+| [`IsBeforeOrEqual`](../ValidatedDTO/Rules/IsBeforeOrEqual.php) | `string $time, ?string $message, ?string $format = null` | Same as `IsBefore`, an equal date is also valid |
 | [`IsPositive`](../ValidatedDTO/Rules/IsPositive.php) | `?string $message` | Must be a positive number |
 
 ### 2.6 Enum
@@ -133,9 +135,9 @@ class StoreCustomerDTO extends ValidatedDTO
 | [`IsFile`](../ValidatedDTO/Rules/IsFile.php) | `?string $message` | Must be file upload |
 | [`IsImage`](../ValidatedDTO/Rules/IsImage.php) | `?string $message` | Must be an image (jpeg/png/bmp/gif/svg/webp) |
 | [`IsSize`](../ValidatedDTO/Rules/IsSize.php) | `string\|float $size, ?string $message` | Limit file size / string length / number of array elements |
-| [`IsMimeType`](../ValidatedDTO/Rules/IsMimeType.php) | `array $allowMimeTypes, ?string $message` | MIME type must be in the allowed list |
+| [`IsMimeType`](../ValidatedDTO/Rules/IsMimeType.php) | `array $allowMimeTypes, ?string $message` | MIME type must be in the allowed list; detected from the file content, the type sent by the client is ignored |
 | [`IsExtension`](../ValidatedDTO/Rules/IsExtension.php) | `array $allowedExtensions, ?string $message` | The file extension must be in the allowed list |
-| [`IsUploadedFile`](../ValidatedDTO/Rules/IsUploadedFile.php) | `?int $maxSize, ?int $minSize, array $allowedTypes, ?string $message` | The uploaded file is valid according to the constraints (size, type) |
+| [`IsUploadedFile`](../ValidatedDTO/Rules/IsUploadedFile.php) | `?int $maxSize, ?int $minSize, array $allowedTypes, ?string $message` | The uploaded file is valid according to the constraints (size in bytes, MIME type detected from the content) |
 
 ### 2.9 Special
 | Rule | Parameters | Description |
@@ -145,7 +147,7 @@ class StoreCustomerDTO extends ValidatedDTO
 | [`IsCustom`](../ValidatedDTO/Rules/IsCustom.php) | `string $method, string $message` | Validate customizations using static methods in DTO |
 | [`IsDistinct`](../ValidatedDTO/Rules/IsDistinct.php) | `bool $strict = false, bool $ignoreCase = false, ?string $message` | Elements in the array cannot overlap |
 | [`Bail`](../ValidatedDTO/Rules/Bail.php) | *(none)* | Stop validating this field as soon as you encounter the first error |
-| [`Transform`](../ValidatedDTO/Rules/Transform.php) | `string $method` | Transform values ​​using static methods in DTO |
+| [`Transform`](../ValidatedDTO/Rules/Transform.php) | `string $method` | Transform values ​​using static methods in DTO; can be repeated, runs in order |
 
 ---
 
@@ -442,6 +444,18 @@ The most commonly used way is to declare the DTO as a parameter of the method. T
 public function store(StoreCustomerDTO $dto): JsonResponse
 {
     return Response::json(['data' => $dto->toArray()], 201);
+}
+```
+
+Errors of nested DTOs use the full path of the field as the key:
+
+```json
+{
+    "errors": {
+        "name": ["The name is required"],
+        "address.street": ["The street is required"],
+        "items.1.label": ["The label is required"]
+    }
 }
 ```
 

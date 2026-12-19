@@ -19,7 +19,7 @@ class IsBase64 extends Rule
             return false;
         }
 
-        if (!\preg_match('/^[A-Za-z0-9+\/]*={0,2}$/', $value)) {
+        if (!\preg_match('/^[A-Za-z0-9+\/]*={0,2}$/D', $value)) {
             return false;
         }
 

@@ -18,7 +18,7 @@ class IsMacAddress extends Rule
         }
 
         // Support both colon and hyphen separators: 00:1A:2B:3C:4D:5E or 00-1A-2B-3C-4D-5E
-        $pattern = '/^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/';
+        $pattern = '/^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/D';
 
         return \preg_match($pattern, $value) === 1;
     }

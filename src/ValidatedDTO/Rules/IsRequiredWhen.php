@@ -19,15 +19,21 @@ class IsRequiredWhen extends IsRequired
     {
         if (
             \is_string($this->field)
-            && \in_array(Arr::get($values, $this->field), $this->values)
+            && $this->matches(Arr::get($values, $this->field))
         ) {
             return parent::check($value, $values, $property);
         }
 
-        if (\is_callable($callback = $this->field) && $callback()) {
+        if ($this->field instanceof \Closure && ($this->field)()) {
             return parent::check($value, $values, $property);
         }
 
         return true;
+    }
+
+    private function matches(mixed $other): bool
+    {
+        // An object (enum, uploaded file) cannot be compared loosely with a scalar.
+        return \in_array($other, $this->values, \is_object($other));
     }
 }

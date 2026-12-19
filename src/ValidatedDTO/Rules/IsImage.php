@@ -21,6 +21,7 @@ class IsImage extends Rule
                 MimeTypeGuesser::getMimeType('jpeg'),
                 MimeTypeGuesser::getMimeType('png'),
                 MimeTypeGuesser::getMimeType('bmp'),
+                'image/x-ms-bmp',
                 MimeTypeGuesser::getMimeType('gif'),
                 MimeTypeGuesser::getMimeType('svg'),
                 MimeTypeGuesser::getMimeType('webp')
@@ -30,14 +31,6 @@ class IsImage extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        if (\is_string($value)) {
-            return \file_exists($value) && \in_array(\mime_content_type($value), static::$allowTypes);
-        }
-
-        if ($this->isUploadedFile($value)) {
-            return \in_array($value->getClientMimeType(), static::$allowTypes);
-        }
-
-        return false;
+        return \in_array($this->resolveMimeType($value), static::$allowTypes, true);
     }
 }

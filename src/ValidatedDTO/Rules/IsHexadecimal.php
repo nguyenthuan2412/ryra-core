@@ -15,6 +15,6 @@ class IsHexadecimal extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return \is_string($value) && (bool) \preg_match('/^(0x)?[0-9a-fA-F]+$/', $value);
+        return \is_string($value) && (bool) \preg_match('/^(0x)?[0-9a-fA-F]+$/D', $value);
     }
 }

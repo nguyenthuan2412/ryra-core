@@ -18,8 +18,8 @@ class Equals extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return $this->strict
-            ? $value === Arr::get($values, $this->field)
-            : $value == Arr::get($values, $this->field);
+        $other = Arr::get($values, $this->field);
+
+        return $this->strict ? $value === $other : $this->looselyEquals($value, $other);
     }
 }

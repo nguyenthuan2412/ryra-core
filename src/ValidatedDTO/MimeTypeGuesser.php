@@ -780,9 +780,9 @@ class MimeTypeGuesser
     /**
      * Get extension by mime type
      */
-    public static function getExtension(string $mimeType): bool
+    public static function getExtension(string $mimeType): ?string
     {
-        return isset(static::MINE_TYPES[$mimeType]) ? static::MINE_TYPES[$mimeType] : null;
+        return static::MINE_TYPES[$mimeType] ?? null;
     }
 
     /**

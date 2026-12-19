@@ -10,7 +10,7 @@ class Sitemap
     protected array $staticUrls = [];
 
     /**
-     * @var class-string<\Ryra\Core\Database\Model\Model>[]
+     * @var class-string<\Ryra\Core\Database\Model>[]
      */
     protected array $models = [];
 

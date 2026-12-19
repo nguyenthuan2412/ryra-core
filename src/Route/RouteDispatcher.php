@@ -12,7 +12,7 @@ use Ryra\Core\ValidatedDTO\ValidatedDTO;
 use FastRoute\Dispatcher\GroupCountBased;
 use Ryra\Core\Route\Versioning\VersionedRoutes;
 use Ryra\Core\Route\Versioning\VersionResolver;
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 use Ryra\Core\Http\Response;
 use Ryra\Core\Http\Request;
 use Ryra\Core\App;

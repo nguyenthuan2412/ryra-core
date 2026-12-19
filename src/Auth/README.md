@@ -33,7 +33,7 @@ There are 4 methods available, only declare more when the password column is not
 ```php
 use Ryra\Core\Auth\Contracts\Authenticatable as AuthenticatableContract;
 use Ryra\Core\Auth\Traits\Authenticatable;
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 
 class Admin extends Model implements AuthenticatableContract
 {

@@ -13,6 +13,6 @@ class IsAlpha extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return \is_string($value) && \preg_match('/^[\pL\pM]+$/u', $value);
+        return \is_string($value) && \preg_match('/^[\pL\pM]+$/uD', $value);
     }
 }

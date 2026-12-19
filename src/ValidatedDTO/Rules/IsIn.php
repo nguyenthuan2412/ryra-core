@@ -17,11 +17,15 @@ class IsIn extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return \in_array($value, $this->allowedValues, $this->strict);
+        if ($this->strict) {
+            return \in_array($value, $this->allowedValues, true);
+        }
+
+        return \array_any($this->allowedValues, fn($item) => $this->looselyEquals($value, $item));
     }
 
     protected function renderAllowedValuesText(): string
     {
-        return \implode(',', $this->allowedValues);
+        return $this->implodeValues($this->allowedValues);
     }
 }

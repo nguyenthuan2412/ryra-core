@@ -17,6 +17,10 @@ class IsRegex extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
+        if (\is_array($value) || (\is_object($value) && !$value instanceof \Stringable)) {
+            return false;
+        }
+
         return (bool) \preg_match($this->pattern, (string) $value);
     }
 }

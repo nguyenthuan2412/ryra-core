@@ -16,7 +16,7 @@ class IsBoolean extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        if (\is_null($value)) {
+        if (!\is_bool($value) && !\is_numeric($value)) {
             return false;
         }
 

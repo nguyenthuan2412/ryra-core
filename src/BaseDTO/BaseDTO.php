@@ -2,7 +2,7 @@
 
 namespace Ryra\Core\BaseDTO;
 
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 use Ryra\Core\Support\Arrayable;
 use Ryra\Core\Collection\Arr;
 use Ryra\Core\Support\Str;
@@ -69,8 +69,8 @@ class BaseDTO implements IteratorAggregate, Arrayable, JsonSerializable
 
     public function toModel(string $model): Model
     {
-        if (\is_a($model, Model::class)) {
-            return (new Model())->setAttributes($this->toArray());
+        if (\is_a($model, Model::class, true)) {
+            return (new $model())->fill($this->toArray());
         }
 
         throw new \InvalidArgumentException('Model class is invalid');

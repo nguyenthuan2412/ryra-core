@@ -16,12 +16,31 @@ use Ryra\Core\ValidatedDTO\Rule;
 #[Attribute(Attribute::TARGET_PROPERTY)]
 class IsPassword extends Rule
 {
-    protected string $message = 'The password :attribute is invalid.';
+    private const DEFAULT_MESSAGE = 'The password :attribute is invalid.';
+
+    protected string $message = self::DEFAULT_MESSAGE;
+
+    /** Message of the last failed check, before its placeholders are replaced. */
+    private string $failedMessage = '';
 
     public function __construct(protected array $rules = []) {}
 
+    public function message(mixed $value, string $attribute): string
+    {
+        // The message depends on which check failed, so the rendered one cannot be reused.
+        $this->message = $this->failedMessage ?: self::DEFAULT_MESSAGE;
+        $this->preRenderMesage = false;
+
+        return parent::message($value, $attribute);
+    }
+
     public function check(mixed &$value, array &$values, Property $property): bool
     {
+        $this->failedMessage = '';
+        if (!\is_string($value) && !\is_int($value)) {
+            return false;
+        }
+
         foreach ($this->rules as $method => $params) {
             $method = 'check' . Str::studly($method);
             $params['value'] = $value;
@@ -35,7 +54,7 @@ class IsPassword extends Rule
     public function checkMin(mixed &$value, int &$min, string &$message = ''): bool
     {
         if (\mb_strlen($value) < $min) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
         return true;
@@ -44,7 +63,7 @@ class IsPassword extends Rule
     public function checkMax(mixed &$value, int &$max, string &$message = ''): bool
     {
         if (\mb_strlen($value) > $max) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
         return true;
@@ -53,7 +72,7 @@ class IsPassword extends Rule
     public function checkLetters(mixed &$value, string &$message = ''): bool
     {
         if (!\preg_match('/\pL/u', $value)) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
 
@@ -63,7 +82,7 @@ class IsPassword extends Rule
     public function checkNumbers(mixed &$value, string &$message = ''): bool
     {
         if (!\preg_match('/\pN/u', $value)) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
 
@@ -73,7 +92,7 @@ class IsPassword extends Rule
     public function checkSymbols(mixed &$value, string &$message = ''): bool
     {
         if (!\preg_match('/\p{Z}|\p{S}|\p{P}/u', $value)) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
 
@@ -83,7 +102,7 @@ class IsPassword extends Rule
     public function checkMixedCase(mixed &$value, string &$message = ''): bool
     {
         if (!\preg_match('/(\p{Ll}+.*\p{Lu})|(\p{Lu}+.*\p{Ll})/u', $value)) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
 
@@ -93,7 +112,7 @@ class IsPassword extends Rule
     public function checkUncompromised(mixed &$value, int $threshold = 0, string &$message = '')
     {
         if (empty($value = (string) $value)) {
-            $this->message = $message;
+            $this->failedMessage = $message;
             return false;
         }
 
@@ -108,7 +127,7 @@ class IsPassword extends Rule
                 });
 
             if ($search) {
-                $this->message = $message;
+                $this->failedMessage = $message;
                 return false;
             }
         }

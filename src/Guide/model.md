@@ -6,7 +6,7 @@
 
 namespace Ryra\Modules\{ModuleName}\Models;
 
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 
 class Customer extends Model
 {
@@ -82,7 +82,7 @@ class Customer extends Model
 ```
 
 ## Remember
-- Inherit `Ryra\Core\Database\Model\Model`
+- Inherit `Ryra\Core\Database\Model`
 - Snowflake ID does not increase automatically, so set `$incrementing = false`
 - Supports attributes `#[Mutator]`, `#[Event]`, `#[Accessor]`
 - Soft delete with trait `SoftDeletes`

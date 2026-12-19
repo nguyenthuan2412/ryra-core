@@ -17,20 +17,20 @@ class IsCSSColor extends Rule
             return false;
         }
 
-        $value = \trim($value);
+        $color = \trim($value);
 
-        // Hex colors: #RGB, #RRGGBB, #RRGGBBAA
-        if (\preg_match('/^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$/', $value)) {
+        // Hex colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA
+        if (\preg_match('/^#([A-Fa-f0-9]{3,4}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$/', $color)) {
             return true;
         }
 
         // RGB/RGBA
-        if (\preg_match('/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*[\d.]+\s*)?\)$/i', $value)) {
+        if (\preg_match('/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*[\d.]+\s*)?\)$/i', $color)) {
             return true;
         }
 
         // HSL/HSLA
-        if (\preg_match('/^hsla?\(\s*\d+\s*,\s*\d+%\s*,\s*\d+%\s*(,\s*[\d.]+\s*)?\)$/i', $value)) {
+        if (\preg_match('/^hsla?\(\s*\d+\s*,\s*\d+%\s*,\s*\d+%\s*(,\s*[\d.]+\s*)?\)$/i', $color)) {
             return true;
         }
 
@@ -61,6 +61,6 @@ class IsCSSColor extends Rule
             'violet', 'wheat', 'white', 'whitesmoke', 'yellow', 'yellowgreen', 'transparent'
         ];
 
-        return \in_array(\strtolower($value), $namedColors);
+        return \in_array(\strtolower($color), $namedColors);
     }
 }

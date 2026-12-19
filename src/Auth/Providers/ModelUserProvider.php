@@ -6,7 +6,7 @@ use Ryra\Core\Auth\Contracts\Authenticatable;
 use Ryra\Core\Auth\Contracts\UserProvider;
 use Ryra\Core\Auth\Exception\InvalidGuardException;
 use Ryra\Core\Database\Model\Builder;
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 use Ryra\Core\Hashing\Hasher\AbstractHasher;
 use Ryra\Core\Hashing\Hasher\Argon2IdHasher;
 use Ryra\Core\Hashing\Hasher\ArgonHasher;

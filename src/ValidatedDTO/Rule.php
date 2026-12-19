@@ -60,4 +60,41 @@ abstract class Rule
         $this->preRenderMesage = true;
         return $message;
     }
+
+    /**
+     * Compare like `==`, without the type juggling that lets `true` equal any text or null equal 0.
+     */
+    protected function looselyEquals(mixed $a, mixed $b): bool
+    {
+        if ($a === $b) {
+            return true;
+        }
+
+        if ($a === null || $b === null) {
+            return ($a ?? $b) === '';
+        }
+
+        if (\is_bool($a) || \is_bool($b)) {
+            // A boolean only equals its numeric form, e.g. "1" of a form.
+            $a = \is_bool($a) ? (int) $a : $a;
+            $b = \is_bool($b) ? (int) $b : $b;
+
+            return \is_numeric($a) && \is_numeric($b) && $a == $b;
+        }
+
+        return \is_object($a) === \is_object($b) && $a == $b;
+    }
+
+    /**
+     * Render a list of values for the error message.
+     */
+    protected function implodeValues(array $values): string
+    {
+        return \implode(',', \array_map(fn($value) => match (true) {
+            $value instanceof \BackedEnum => $value->value,
+            $value instanceof \UnitEnum => $value->name,
+            \is_string($value) => $value,
+            default => \json_encode($value),
+        }, $values));
+    }
 }

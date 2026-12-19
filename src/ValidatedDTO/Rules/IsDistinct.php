@@ -15,23 +15,28 @@ class IsDistinct extends Rule
         protected string $message = 'The :attribute field has a duplicate value.'
     ) {}
 
-    public function check(mixed &$list, array &$values, Property $property): bool
+    public function check(mixed &$value, array &$values, Property $property): bool
     {
+        if (!\is_array($value)) {
+            return false;
+        }
+
+        // Work on a copy, the rule must not change the value of the DTO.
+        $list = \array_values($value);
         if ($this->ignoreCase) {
-            $list = \array_map('strtolower', $list);
+            $list = \array_map(fn($item) => \is_string($item) ? \mb_strtolower($item) : $item, $list);
         }
 
-        if (!$this->strict) {
-            return \count($list) === \count(\array_flip($list));
+        if (!$this->strict && \array_all($list, fn($item) => $item === null || \is_scalar($item))) {
+            return \count($list) === \count(\array_unique(\array_map(\strval(...), $list)));
         }
 
-        foreach ($list as $key1 => $item1) {
-            foreach ($list as $key2 => $item2) {
-                if ($key1 !== $key2 && $item1 === $item2) {
-                    return false;
-                }
+        foreach ($list as $index => $item) {
+            if (\in_array($item, \array_slice($list, $index + 1), $this->strict)) {
+                return false;
             }
         }
+
         return true;
     }
 }

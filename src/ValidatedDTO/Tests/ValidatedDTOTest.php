@@ -823,7 +823,7 @@ class ValidatedDTOTest extends TestCase
             ], validate: true);
             $this->fail('Expected ValidationException');
         } catch (ValidationException $e) {
-            $this->assertArrayHasKey('street', $e->getErrors());
+            $this->assertArrayHasKey('address.street', $e->getErrors());
         }
     }
 
@@ -967,7 +967,7 @@ class ValidatedDTOTest extends TestCase
             ], validate: true);
             $this->fail('Expected ValidationException');
         } catch (ValidationException $e) {
-            $this->assertArrayHasKey('label', $e->getErrors());
+            $this->assertArrayHasKey('rows.1.label', $e->getErrors());
         }
     }
 
@@ -1205,7 +1205,7 @@ class ValidatedDTOTest extends TestCase
     {
         $dto = FixtureTransformDTO::fromArray(['name' => '  hello  '], validate: true);
 
-        $this->assertSame('  hello  ', $dto->name);
+        $this->assertSame('hello', $dto->name);
     }
 
     // ── IsDistinct ─────────────────────────────────────────────────────────────

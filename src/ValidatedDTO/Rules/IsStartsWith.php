@@ -31,7 +31,7 @@ class IsStartsWith extends Rule
                     return true;
                 }
             } else {
-                if (\str_starts_with(\strtolower($value), \strtolower($prefix))) {
+                if (\str_starts_with(\mb_strtolower($value), \mb_strtolower($prefix))) {
                     return true;
                 }
             }

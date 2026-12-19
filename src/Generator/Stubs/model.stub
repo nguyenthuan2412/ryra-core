@@ -2,7 +2,7 @@
 
 namespace {{namespace}};
 
-use Ryra\Core\Database\Model\Model;
+use Ryra\Core\Database\Model;
 
 class {{name}} extends Model
 {

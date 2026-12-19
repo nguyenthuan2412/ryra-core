@@ -16,6 +16,6 @@ class IsFile extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        return $this->isUploadedFile($value);
+        return $this->isUploadedFile($value) && $value->getError() === \UPLOAD_ERR_OK;
     }
 }

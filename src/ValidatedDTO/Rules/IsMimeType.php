@@ -19,15 +19,7 @@ class IsMimeType extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        if (\is_string($value)) {
-            return \in_array(\mime_content_type($value), $this->allowMimeTypes);
-        }
-
-        if ($this->isUploadedFile($value)) {
-            return \in_array($value->getClientMimeType(), $this->allowMimeTypes);
-        }
-
-        return false;
+        return \in_array($this->resolveMimeType($value), $this->allowMimeTypes, true);
     }
 
     protected function renderAllowMimeTypesText(): string

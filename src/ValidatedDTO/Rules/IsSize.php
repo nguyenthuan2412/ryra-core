@@ -26,11 +26,15 @@ class IsSize extends Rule
     public function check(mixed &$value, array &$values, Property $property): bool
     {
         if ($this->isUploadedFile($value)) {
+            if ($value->getError() !== \UPLOAD_ERR_OK) {
+                return false;
+            }
+
             $fileSize = $value->getSize() / 1024;
             return $fileSize <= $this->rawSize;
         }
 
-        if (\is_int($value) || ($value !== null && \is_string($value) && \ctype_digit($value))) {
+        if (\is_int($value) || \is_float($value) || ($value !== null && \is_string($value) && \ctype_digit($value))) {
             return $value == $this->size;
         }
 
@@ -42,6 +46,6 @@ class IsSize extends Rule
             return \count($value) == $this->size;
         }
 
-        return true;
+        return $value === null;
     }
 }

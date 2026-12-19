@@ -16,7 +16,7 @@ class IsFloat extends Rule
 
     public function check(mixed &$value, array &$values, Property $property): bool
     {
-        $success = \filter_var($value, FILTER_VALIDATE_FLOAT) !== false;
+        $success = !\is_bool($value) && \filter_var($value, FILTER_VALIDATE_FLOAT) !== false;
 
         if ($success && $this->transform) {
             $value = (float) $value;
