@@ -4,6 +4,7 @@ namespace Ryra\Core\Redis\Tests;
 
 use Ryra\Core\Pool\PoolManager;
 use Ryra\Core\Redis\Connections\Connection;
+use Ryra\Core\Redis\Connections\PhpRedisConnection;
 use Ryra\Core\Redis\Connectors\ConnectorInterface;
 use Ryra\Core\Redis\RedisConnectionFactory;
 use Ryra\Core\Redis\RedisManager;
@@ -103,6 +104,31 @@ class RedisPoolTest extends RedisTestCase
             $this->assertSame(1, $this->pool($redis)->getConnectionsInChannel());
             $this->assertNotSame($plain, $redis->connection('plain'));
         });
+    }
+
+    public function test_a_pool_removed_while_its_connection_is_borrowed(): void
+    {
+        $redis = $this->pooled();
+        $borrowed = null;
+
+        $this->coroutines(function () use ($redis, &$borrowed) {
+            $borrowed = $redis->connection();
+            $pool = $this->pool($redis);
+            (new \ReflectionProperty($redis, 'poolManager'))->getValue($redis)->remove('_redis:default');
+
+            $this->assertTrue($borrowed->ping(), 'it works until it is released');
+            $redis->release();
+            $this->assertSame(0, $pool->getCurrentConnections());
+            $this->assertNotSame($borrowed, $redis->connection());
+            $this->assertTrue($redis->ping());
+        });
+    }
+
+    public function test_close_is_the_same_as_disconnect(): void
+    {
+        $connection = $this->createPartialMock(PhpRedisConnection::class, ['disconnect']);
+        $connection->expects($this->once())->method('disconnect');
+        $connection->close();
     }
 
     public function test_the_pool_is_not_used_outside_a_coroutine(): void

@@ -361,6 +361,22 @@ class ConnectionPoolTest extends DatabaseTestCase
         $this->assertNotSame($firstId, $secondId);
     }
 
+    public function test_connection_of_a_removed_pool_is_closed_when_the_coroutine_ends(): void
+    {
+        $this->requireSwoole();
+        $this->configurePool();
+        $pool = null;
+
+        $this->co(function () use (&$pool): void {
+            DB::connection('pooled');
+            $pool = $this->pool();
+            $this->manager->remove('_db:pooled');
+            $this->assertSame(1, $pool->getCurrentConnections());
+        });
+
+        $this->assertSame(0, $pool->getCurrentConnections());
+    }
+
     public function test_server_driver_queries_run_concurrently_and_transactions_stay_isolated(): void
     {
         $this->requireSwoole();

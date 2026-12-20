@@ -42,6 +42,11 @@ class PoolOption implements \Ryra\Core\Contracts\Pool\PoolOption
      */
     private array $events;
 
+    /**
+     * Ping a connection that was idle for more than $maxIdleTime before giving it to a coroutine.
+     */
+    private bool $validateOnBorrow;
+
     public function __construct(
         int $minConnections = 1,
         int $maxConnections = 10,
@@ -49,13 +54,15 @@ class PoolOption implements \Ryra\Core\Contracts\Pool\PoolOption
         float $heartbeat = -1,
         float $maxIdleTime = 60.0,
         array $events = [],
+        bool $validateOnBorrow = true,
     ) {
         $this->minConnections = $minConnections;
-        $this->maxConnections = $maxConnections;
+        $this->setMaxConnections($maxConnections);
         $this->waitTimeout = $waitTimeout;
         $this->heartbeat = $heartbeat;
         $this->maxIdleTime = $maxIdleTime;
         $this->events = $events;
+        $this->validateOnBorrow = $validateOnBorrow;
     }
 
     public static function fromArray(array $array): static
@@ -67,6 +74,7 @@ class PoolOption implements \Ryra\Core\Contracts\Pool\PoolOption
             $array['heartbeat'] ?? -1,
             $array['max_idle_time'] ?? 60.0,
             $array['events'] ?? [],
+            $array['validate_on_borrow'] ?? true,
         );
     }
 
@@ -77,6 +85,10 @@ class PoolOption implements \Ryra\Core\Contracts\Pool\PoolOption
 
     public function setMaxConnections(int $maxConnections): static
     {
+        if ($maxConnections < 1) {
+            throw new \InvalidArgumentException("A pool needs at least 1 connection, max_connections is $maxConnections.");
+        }
+
         $this->maxConnections = $maxConnections;
         return $this;
     }
@@ -122,6 +134,17 @@ class PoolOption implements \Ryra\Core\Contracts\Pool\PoolOption
     public function setMaxIdleTime(float $maxIdleTime): static
     {
         $this->maxIdleTime = $maxIdleTime;
+        return $this;
+    }
+
+    public function getValidateOnBorrow(): bool
+    {
+        return $this->validateOnBorrow;
+    }
+
+    public function setValidateOnBorrow(bool $validateOnBorrow): static
+    {
+        $this->validateOnBorrow = $validateOnBorrow;
         return $this;
     }
 

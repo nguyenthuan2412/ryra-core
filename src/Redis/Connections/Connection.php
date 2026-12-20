@@ -126,7 +126,7 @@ abstract class Connection
     abstract public function disconnect(): void;
 
     /**
-     * Close the connection. Called by the pool when it is flushed.
+     * Close the connection, the same as disconnect().
      */
     public function close(): void
     {

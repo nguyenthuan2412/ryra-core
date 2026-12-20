@@ -462,19 +462,20 @@ final class DB
             );
         }
 
-        $connection = $poolManager->get($poolName)?->get();
+        $pool = $poolManager->get($poolName);
+        $connection = $pool?->get();
 
         if (!$connection instanceof Connection) {
             throw new RuntimeException('Database connection pool ['.$poolName.'] did not return a Connection instance.');
         }
 
-        Coroutine::defer(static function () use ($key, $poolManager, $poolName, $connection): void {
+        Coroutine::defer(static function () use ($key, $pool, $connection): void {
             if ((self::$connections[$key] ?? null) !== $connection) {
                 return;
             }
 
             unset(self::$connections[$key]);
-            $poolManager->release($poolName, $connection);
+            $pool->release($connection);
         });
 
         return $connection;

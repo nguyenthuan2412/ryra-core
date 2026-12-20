@@ -4,6 +4,7 @@ namespace Ryra\Core\Redis;
 
 use Ryra\Core\Contracts\Config\Repository;
 use Ryra\Core\Coroutine\Coroutine;
+use Ryra\Core\Contracts\Pool\Pool;
 use Ryra\Core\Contracts\Pool\PoolManager;
 use Ryra\Core\Redis\Connections\Connection;
 use Ryra\Core\Redis\Connectors\ConnectorInterface;
@@ -16,7 +17,7 @@ class RedisManager
     /** @var array<int, array<string, Connection>> */
     protected array $connections = [];
 
-    /** @var array<int, array<string, true>> Connections borrowed from a pool */
+    /** @var array<int, array<string, Pool>> The pools that connections were borrowed from */
     protected array $pooled = [];
 
     protected array $connectors = [
@@ -114,12 +115,13 @@ class RedisManager
             $this->poolManager->register($poolName, $factory, $config['pool_options']);
         }
 
-        $connection = $this->poolManager->get($poolName)->get();
+        $pool = $this->poolManager->get($poolName);
+        $connection = $pool->get();
         $connection->setName($name);
         $connection->refresh();
 
         $this->setConnectionInCoroutine($name, $connection);
-        $this->pooled[Coroutine::id()][$name] = true;
+        $this->pooled[Coroutine::id()][$name] = $pool;
         Coroutine::defer(fn() => $this->release($name));
 
         return $connection;
@@ -132,10 +134,9 @@ class RedisManager
     {
         $cid = Coroutine::id();
 
-        foreach (array_keys($this->pooled[$cid] ?? []) as $pooledName) {
+        foreach ($this->pooled[$cid] ?? [] as $pooledName => $pool) {
             if ($name === null || $name === $pooledName) {
-                $connection = $this->forget($pooledName);
-                $this->poolManager->get("_redis:$pooledName")->release($connection);
+                $pool->release($this->forget($pooledName));
             }
         }
     }
