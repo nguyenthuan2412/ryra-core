@@ -6,10 +6,10 @@ namespace Ryra\Core\Session\Tests;
 
 use Ryra\Core\App;
 use Ryra\Core\Config\Repository;
+use Ryra\Core\Http\RedirectResponse;
 use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
 use Ryra\Core\Session\Middleware\StartSession;
-use Ryra\Core\Session\Session;
 use Ryra\Core\Session\SessionServiceProvider;
 
 /**
@@ -141,6 +141,15 @@ trait InteractsWithSession
             $request,
             static fn (Request $request) => ($action ? $action($request->session()) : null) ?? new Response('ok'),
         );
+    }
+
+    private function targetUrl(Response $response): string
+    {
+        if ($response instanceof RedirectResponse) {
+            return $response->getTargetUrl();
+        }
+
+        $this->fail('Expected a redirect, got ' . $response::class . '.');
     }
 
     private function sessionId(Response $response): string

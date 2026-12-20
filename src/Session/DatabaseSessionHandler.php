@@ -153,7 +153,7 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\ConcurrentS
     /**
      * Get the default payload for the session.
      */
-    protected function getDefaultPayload($data): array
+    protected function getDefaultPayload(string $data): array
     {
         return [
             'payload' => $this->encode($data),

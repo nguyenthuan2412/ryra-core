@@ -236,7 +236,7 @@ final class SessionConsumersTest extends TestCase
     {
         $response = $this->visit($this->newRequest(method: 'POST'), static fn () => Response::redirect()->back());
 
-        $this->assertSame('/', $response->getTargetUrl());
+        $this->assertSame('/', $this->targetUrl($response));
         $this->assertSame('/', $response->headers->get('Location'));
     }
 

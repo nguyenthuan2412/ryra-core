@@ -152,7 +152,7 @@ class SessionManager
         return $this->drivers[$driver];
     }
 
-    protected function createDriver($driver): Session
+    protected function createDriver(string $driver): Session
     {
         $method = 'create'.ucfirst($driver).'Driver';
         if (method_exists($this, $method)) {

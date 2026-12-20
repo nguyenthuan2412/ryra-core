@@ -6,7 +6,6 @@ use Ryra\Core\App;
 use Ryra\Core\Date\Date;
 use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
-use Ryra\Core\Coroutine\Coroutine;
 use Ryra\Core\Session\SessionManager;
 
 /**

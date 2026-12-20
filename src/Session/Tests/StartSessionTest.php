@@ -108,7 +108,7 @@ final class StartSessionTest extends TestCase
                 ->withInput(['email' => 'x'])
                 ->with('status', 'failed'),
         );
-        $this->assertSame('http://app.test/form', $response->getTargetUrl());
+        $this->assertSame('http://app.test/form', $this->targetUrl($response));
 
         $this->visit($this->newRequest(['sid' => $id], '/form'), function (Session $session): void {
             $this->assertSame(['email' => ['Sai']], $session->getErrors());
@@ -242,10 +242,10 @@ final class StartSessionTest extends TestCase
     public function test_redirect_back_goes_to_the_last_page_not_to_a_post(): void
     {
         $id = $this->sessionId($this->visit($this->newRequest(uri: '/form')));
-        $submit = fn () => $this->visit(
+        $submit = fn () => $this->targetUrl($this->visit(
             $this->newRequest(['sid' => $id], '/save', 'POST'),
             static fn () => Response::redirect()->back(),
-        )->getTargetUrl();
+        ));
 
         $this->assertSame('http://app.test/form', $submit());
         $this->assertSame('http://app.test/form', $submit(), 'second failed submit');
@@ -256,10 +256,10 @@ final class StartSessionTest extends TestCase
         $id = $this->sessionId($this->visit($this->newRequest(uri: '/form')));
         $this->visit($this->newRequest(['sid' => $id], '/poll', headers: ['x-requested-with' => 'XMLHttpRequest']));
 
-        $target = $this->visit(
+        $target = $this->targetUrl($this->visit(
             $this->newRequest(['sid' => $id], '/save', 'POST'),
             static fn () => Response::redirect()->back(),
-        )->getTargetUrl();
+        ));
 
         $this->assertSame('http://app.test/form', $target);
     }
@@ -281,7 +281,7 @@ final class StartSessionTest extends TestCase
                 static fn () => throw new ValidationException('Invalid', RedirectingDTO::class, ['email' => ['Sai']]),
             ),
         );
-        $this->assertSame('http://app.test/form', $response->getTargetUrl());
+        $this->assertSame('http://app.test/form', $this->targetUrl($response));
 
         $this->visit(
             $this->newRequest(['sid' => $id], '/form'),
@@ -331,10 +331,10 @@ final class StartSessionTest extends TestCase
         $id = $this->sessionId($this->visit($this->newRequest(uri: '/form')));
         $this->visit($this->newRequest(['sid' => $id], '/api/books', headers: ['accept' => 'application/json']));
 
-        $this->assertSame('http://app.test/form', $this->visit(
+        $this->assertSame('http://app.test/form', $this->targetUrl($this->visit(
             $this->newRequest(['sid' => $id], '/save', 'POST'),
             static fn () => Response::redirect()->back(),
-        )->getTargetUrl());
+        )));
     }
 
     public function test_data_and_cookie_are_kept_when_the_action_throws(): void

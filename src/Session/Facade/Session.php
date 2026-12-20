@@ -19,7 +19,7 @@ use Ryra\Core\Support\Facade;
  * @method static string regenerate()
  * @method static string invalidate()
  * @method static void forget(string $key)
- * @method static SessionHandlerInterface getHandler()
+ * @method static \SessionHandlerInterface getHandler()
  * @method static bool isStarted()
  * @method static string getName()
  * @method static void setName(string $name)
