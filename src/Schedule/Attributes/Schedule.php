@@ -11,7 +11,8 @@ class Schedule
      * @param string $cron Cron expression with 5 fields (minute hour day-of-month month day-of-week)
      * @param string|null $name Unique name; defaults to "ClassName::methodName"
      * @param string|null $timezone Timezone used to evaluate the expression; defaults to the PHP default timezone
-     * @param bool $withoutOverlapping Skip a run while the previous run of the same schedule is still running
+     * @param bool $withoutOverlapping Skip a run while the previous run of the same schedule is still running,
+     *                                also in another process of the same machine (not on another server)
      */
     public function __construct(
         public readonly string $cron,

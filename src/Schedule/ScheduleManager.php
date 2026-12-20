@@ -41,6 +41,7 @@ class ScheduleManager
         }
 
         $reflection = new ReflectionClass($scheduleClass);
+        $schedules = $this->schedules;
 
         foreach ($reflection->getMethods() as $method) {
             /** @var ReflectionAttribute[] $attributes */
@@ -50,9 +51,9 @@ class ScheduleManager
                 /** @var ScheduleAttribute $schedule */
                 $schedule = $attribute->newInstance();
                 $baseName = $schedule->name ?? $scheduleClass . '::' . $method->getName();
-                $key = $this->uniqueKey($baseName, $schedule->cron);
+                $key = $this->uniqueKey($schedules, $baseName, $schedule->cron);
 
-                $this->schedules[$key] = new ScheduleEntry(
+                $schedules[$key] = new ScheduleEntry(
                     key: $key,
                     class: $scheduleClass,
                     method: $method->getName(),
@@ -62,6 +63,8 @@ class ScheduleManager
             }
         }
 
+        // All or nothing: an invalid schedule must not leave the others of its class registered.
+        $this->schedules = $schedules;
         $this->registeredClasses[$scheduleClass] = true;
 
         return $this;
@@ -161,15 +164,18 @@ class ScheduleManager
         return $app->has($class) ? $app->get($class) : App::make($class);
     }
 
-    private function uniqueKey(string $baseName, string $cron): string
+    /**
+     * @param array<string, ScheduleEntry> $schedules
+     */
+    private function uniqueKey(array $schedules, string $baseName, string $cron): string
     {
-        if (!isset($this->schedules[$baseName])) {
+        if (!isset($schedules[$baseName])) {
             return $baseName;
         }
 
         $candidate = $baseName . ' [' . $cron . ']';
         $index = 2;
-        while (isset($this->schedules[$candidate])) {
+        while (isset($schedules[$candidate])) {
             $candidate = $baseName . ' [' . $cron . '] #' . $index++;
         }
 

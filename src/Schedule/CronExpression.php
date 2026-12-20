@@ -223,7 +223,8 @@ class CronExpression
             return $field;
         }
 
-        $replaced = \preg_replace_callback('/[a-z]+/', function (array $matches) use ($names, $expression): string {
+        // Digits are part of the name: "jan1" must not become "11" (November).
+        $replaced = \preg_replace_callback('/[a-z0-9]*[a-z][a-z0-9]*/', function (array $matches) use ($names, $expression): string {
             $name = $matches[0];
             if (!isset($names[$name])) {
                 throw new InvalidArgumentException(

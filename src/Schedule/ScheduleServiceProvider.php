@@ -14,7 +14,10 @@ class ScheduleServiceProvider extends ServiceProvider
         $this->app->singleton('schedule', fn ($app) => new ScheduleManager($app));
         $this->app->alias('schedule', ScheduleManager::class);
 
-        $this->app->singleton('schedule.worker', fn ($app) => new ScheduleWorker($app->get('schedule')));
+        $this->app->singleton('schedule.worker', fn ($app) => new ScheduleWorker(
+            $app->get('schedule'),
+            lock: new ScheduleLock(static fn () => $app->storagePath(\join_paths('runtime', 'schedule'))),
+        ));
         $this->app->alias('schedule.worker', ScheduleWorker::class);
     }
 
