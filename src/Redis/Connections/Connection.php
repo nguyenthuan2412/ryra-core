@@ -125,6 +125,14 @@ abstract class Connection
      */
     abstract public function disconnect(): void;
 
+    /**
+     * Close the connection. Called by the pool when it is flushed.
+     */
+    public function close(): void
+    {
+        $this->disconnect();
+    }
+
     // ==================== String Commands ====================
 
     /**

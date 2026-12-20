@@ -195,6 +195,62 @@ class RedisPoolTest extends RedisTestCase
         $this->assertSame([true, ['1', true]], $results);
     }
 
+    /**
+     * Use four connections at the same time, then give them back.
+     */
+    private function useFour(RedisManager $redis): void
+    {
+        $group = new Coroutine\WaitGroup();
+
+        for ($i = 0; $i < 4; $i++) {
+            $group->add();
+            Coroutine::create(function () use ($redis, $group) {
+                Coroutine::defer(static fn() => $group->done());
+                $redis->set('k', '1');
+                Coroutine::sleep(0.02);
+            });
+        }
+
+        $group->wait();
+    }
+
+    public function test_flush_closes_the_connections_above_the_minimum(): void
+    {
+        $redis = $this->pooled(4);
+
+        $this->coroutines(function () use ($redis) {
+            $this->useFour($redis);
+            $pool = $this->pool($redis);
+            $this->assertSame(4, $pool->getCurrentConnections());
+            $pool->flush();
+            $this->assertSame(1, $pool->getCurrentConnections());
+            $this->assertSame('1', $redis->get('k'));
+        });
+    }
+
+    public function test_heartbeat_keeps_a_working_pool_after_the_server_closed_it(): void
+    {
+        $redis = $this->manager(['pool_options' => [
+            'min_connections' => 2, 'max_connections' => 4, 'wait_timeout' => 1, 'heartbeat' => 0.1, 'max_idle_time' => 60,
+        ]]);
+
+        $this->coroutines(function () use ($redis) {
+            try {
+                $this->useFour($redis);
+                $this->raw($this->connect(), 'CLIENT', 'KILL', 'TYPE', 'normal', 'SKIPME', 'yes');
+                Coroutine::sleep(0.35);
+
+                $pool = $this->pool($redis);
+                $this->assertGreaterThanOrEqual(2, $pool->getCurrentConnections());
+                $this->assertSame($pool->getCurrentConnections(), $pool->getConnectionsInChannel());
+                $this->useFour($redis);
+                $this->assertSame('1', $redis->get('k'));
+            } finally {
+                \Swoole\Timer::clearAll();
+            }
+        });
+    }
+
     public function test_the_factory(): void
     {
         $connection = $this->connect();
