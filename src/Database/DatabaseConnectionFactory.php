@@ -11,6 +11,9 @@ use Ryra\Core\Contracts\Pool\ConnectionFactory;
  */
 class DatabaseConnectionFactory implements ConnectionFactory
 {
+    /** When the server last closed a connection of this pool. */
+    private int $lostTime = 0;
+
     /**
      * @param array<string, mixed> $config
      */
@@ -44,10 +47,16 @@ class DatabaseConnectionFactory implements ConnectionFactory
         while ($client->transactionLevel() > 0) {
             $client->rollBack();
         }
+
+        $this->lostTime = max($this->lostTime, $client->getLostTime());
     }
 
     public function getLastQueryTime(object $client): int
     {
-        return $client instanceof Connection ? $client->getLastQueryTime() : 0;
+        $time = $client instanceof Connection ? $client->getLastQueryTime() : 0;
+
+        // A restarted server closed the other connections too: 0 makes the pool
+        // check those that were not used since.
+        return $time > $this->lostTime ? $time : 0;
     }
 }

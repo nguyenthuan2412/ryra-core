@@ -106,6 +106,23 @@ class RedisPoolTest extends RedisTestCase
         });
     }
 
+    public function test_the_shipped_configuration_uses_the_pool(): void
+    {
+        $shipped = (require dirname(__DIR__, 2) . '/Database/config.php')['redis']['default'];
+        $redis = $this->manager($this->server() + $shipped);
+        $this->coroutines(fn() => $redis->ping());
+
+        $this->assertSame(1, $this->pool($redis)->getCurrentConnections());
+        $this->assertSame(1, $this->pool($redis)->getConnectionsInChannel());
+    }
+
+    public function test_the_pool_can_be_switched_off(): void
+    {
+        $redis = $this->manager(['pool' => []]);
+        $this->assertSame([true], $this->coroutines(fn() => $redis->ping()));
+        $this->assertNull($this->pool($redis));
+    }
+
     public function test_a_pool_removed_while_its_connection_is_borrowed(): void
     {
         $redis = $this->pooled();

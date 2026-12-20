@@ -10,9 +10,10 @@ class JsonErrorRenderer
 {
     public static function render(Throwable $exception): Response
     {
-        return Response::json(static::format($exception))
-            ->setStatusCode(500)
-            ->setEncodingOptions(JSON_PRETTY_PRINT);
+        // A message may hold any bytes (a file name, an answer of a server): never fail on them.
+        $json = json_encode(static::format($exception), JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return Response::json($json, 500, json: true);
     }
 
     private static function format(Throwable $exception): array

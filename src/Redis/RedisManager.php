@@ -39,7 +39,7 @@ class RedisManager
         $config = $this->getConnectionConfig($name);
 
         // A pool needs coroutines: outside of them its timer would keep the process alive.
-        if (!empty($config['pool_options']) && Coroutine::id() > 0 && !$this->hasConnectionInCoroutine($name)) {
+        if (!empty($config['pool']) && Coroutine::id() > 0 && !$this->hasConnectionInCoroutine($name)) {
             return $this->getConnectionFromPool($name, $config);
         }
 
@@ -75,6 +75,9 @@ class RedisManager
         if (!empty($options['prefix']) && empty($config['prefix'])) {
             $config['prefix'] = $options['prefix'];
         }
+
+        // "pool_options" is the former name of "pool".
+        $config['pool'] = $config['pool_options'] ?? $config['pool'] ?? [];
 
         return $config;
     }
@@ -112,7 +115,7 @@ class RedisManager
         if (!$this->poolManager->has($poolName)) {
             $connector = $this->createConnector();
             $factory = new RedisConnectionFactory($connector, $config);
-            $this->poolManager->register($poolName, $factory, $config['pool_options']);
+            $this->poolManager->register($poolName, $factory, $config['pool']);
         }
 
         $pool = $this->poolManager->get($poolName);

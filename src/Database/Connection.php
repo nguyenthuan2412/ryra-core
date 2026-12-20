@@ -46,6 +46,9 @@ final class Connection implements ConnectionContract
 
     private int $lastQueryTime = 0;
 
+    /** When the server last closed this connection, 0 if it never did. */
+    private int $lostTime = 0;
+
     private ?string $serverVersion = null;
 
     /** @var list<array{query: string, bindings: list<mixed>, time: float}>|null */
@@ -240,16 +243,33 @@ final class Connection implements ConnectionContract
     {
         $start = $this->isLogging() ? hrtime(true) : 0;
 
-        try {
-            $statement = $this->prepared($sql, $fresh);
-            $this->bind($statement, $bindings);
-            $statement->execute();
-        } catch (PDOException $exception) {
-            // A statement that failed may be left unusable (SQLite reports
-            // "bad parameter or other API misuse" on reuse): prepare it again.
-            unset($this->statements[$sql]);
+        for ($attempt = 1; ; $attempt++) {
+            $statement = null;
+            $sent = false;
 
-            throw new QueryException($sql, array_values($bindings), $exception);
+            try {
+                $statement = $this->prepared($sql, $fresh);
+                $this->bind($statement, $bindings);
+                $sent = true;
+                $statement->execute();
+
+                break;
+            } catch (PDOException $exception) {
+                // A statement that failed may be left unusable (SQLite reports
+                // "bad parameter or other API misuse" on reuse): prepare it again.
+                unset($this->statements[$sql]);
+
+                $reconnects = $this->handleLoss($exception);
+                @($statement = null);
+
+                // The server may have executed a write before the connection
+                // broke: only reads are sent a second time.
+                if ($reconnects && $attempt === 1 && (!$sent || self::isRead($sql))) {
+                    continue;
+                }
+
+                throw new QueryException($sql, array_values($bindings), $exception);
+            }
         }
 
         $this->lastQueryTime = \time();
@@ -379,6 +399,8 @@ final class Connection implements ConnectionContract
         try {
             $this->pdo()->exec($sql);
         } catch (PDOException $exception) {
+            $this->handleLoss($exception);
+
             throw new QueryException($sql, [], $exception);
         }
 
@@ -531,7 +553,15 @@ final class Connection implements ConnectionContract
     public function beginTransaction(): void
     {
         if ($this->transactions === 0) {
-            $this->pdo()->beginTransaction();
+            try {
+                $this->pdo()->beginTransaction();
+            } catch (PDOException $exception) {
+                if (!$this->handleLoss($exception)) {
+                    throw $exception;
+                }
+
+                $this->pdo()->beginTransaction();
+            }
         } else {
             $this->pdo()->exec('SAVEPOINT trans'.$this->transactions);
         }
@@ -558,7 +588,7 @@ final class Connection implements ConnectionContract
         try {
             $this->pdo()->commit();
         } catch (PDOException $exception) {
-            if ($this->pdo()->inTransaction()) {
+            if (!$this->handleLoss($exception) && $this->pdo()->inTransaction()) {
                 $this->pdo()->rollBack();
             }
 
@@ -574,15 +604,20 @@ final class Connection implements ConnectionContract
 
         $this->transactions--;
 
-        if ($this->transactions > 0) {
-            $this->pdo()->exec('ROLLBACK TO SAVEPOINT trans'.$this->transactions);
+        try {
+            if ($this->transactions > 0) {
+                $this->pdo()->exec('ROLLBACK TO SAVEPOINT trans'.$this->transactions);
+            } elseif ($this->pdo()->inTransaction()) {
+                // DDL commits implicitly on MySQL; PDO then has no transaction to undo.
+                $this->pdo()->rollBack();
+            }
+        } catch (PDOException $exception) {
+            // A server that lost the connection has rolled back already.
+            $this->handleLoss($exception);
 
-            return;
-        }
-
-        // DDL commits implicitly on MySQL; PDO then has no transaction to undo.
-        if ($this->pdo()->inTransaction()) {
-            $this->pdo()->rollBack();
+            if (!self::isLostConnection($exception)) {
+                throw $exception;
+            }
         }
     }
 
@@ -654,6 +689,85 @@ final class Connection implements ConnectionContract
         return false;
     }
 
+    /**
+     * Whether the server closed the connection (restart, timeout, KILL).
+     */
+    public static function isLostConnection(Throwable $exception): bool
+    {
+        $pdoException = $exception instanceof PDOException ? $exception : $exception->getPrevious();
+
+        if (!$pdoException instanceof PDOException) {
+            return false;
+        }
+
+        $state = (string) ($pdoException->errorInfo[0] ?? $pdoException->getCode());
+
+        // Other states belong to a living connection, whatever their message quotes.
+        if ($state !== 'HY000' && !str_starts_with($state, '08') && !str_starts_with($state, '57P0')) {
+            return false;
+        }
+
+        // MySQL: server shutdown, killed, gone away, lost during query, idle timeout.
+        if (in_array($pdoException->errorInfo[1] ?? null, [1053, 1927, 2006, 2013, 4031], true)) {
+            return true;
+        }
+
+        $message = strtolower($pdoException->getMessage());
+
+        foreach ([
+            'terminating connection',
+            'server closed the connection',
+            'no connection to the server',
+            'could not receive data from server',
+            'could not send data to server',
+            'ssl connection has been closed',
+            'eof detected',
+        ] as $needle) {
+            if (str_contains($message, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Forget a connection that the server closed; the next query opens a new one.
+     *
+     * Inside a transaction it is kept: its statements must go on failing, a new
+     * connection would execute the remaining ones without the transaction.
+     *
+     * @return bool Whether the next query uses a new connection
+     */
+    private function handleLoss(PDOException $exception): bool
+    {
+        if ($this->pdo === null || !self::isLostConnection($exception)) {
+            return false;
+        }
+
+        $this->lostTime = \time();
+
+        if ($this->transactions > 0) {
+            return false;
+        }
+
+        $this->closePdo();
+
+        return true;
+    }
+
+    private static function isRead(string $sql): bool
+    {
+        return preg_match('/^[\s(]*(select|show)\b/i', $sql) === 1;
+    }
+
+    private function closePdo(): void
+    {
+        // PDO says goodbye to the server: that gives a notice when it is gone.
+        @($this->statements = []);
+        @($this->pdo = null);
+    }
+
     public function ping(): bool
     {
         try {
@@ -661,9 +775,18 @@ final class Connection implements ConnectionContract
             $this->lastQueryTime = \time();
 
             return true;
+        } catch (PDOException $exception) {
+            $this->handleLoss($exception);
+
+            return false;
         } catch (Throwable) {
             return false;
         }
+    }
+
+    public function getLostTime(): int
+    {
+        return $this->lostTime;
     }
 
     public function getLastQueryTime(): int
@@ -683,11 +806,10 @@ final class Connection implements ConnectionContract
 
     public function disconnect(): void
     {
-        $this->statements = [];
+        $this->closePdo();
         $this->grammar = null;
         $this->transactions = 0;
         $this->lastQueryTime = 0;
         $this->serverVersion = null;
-        $this->pdo = null;
     }
 }
