@@ -87,6 +87,28 @@ Redis::connection('cache')->get('key');
 
 Facade `Redis` supports most Redis commands (string, hash, list, set, sorted set, ...). The function name is the same as the command name.
 
+The commands give the same results with `phpredis` and `predis`:
+
+- A missing value is `null`. A command that Redis refuses (wrong type, script error, ...) throws an exception.
+- Keys are written and returned **without** the `prefix` of the configuration, also by `keys()` and `scan()`.
+- `set()` takes the expiration as seconds or as options: `Redis::set('key', 'value', ['NX', 'EX' => 60])`.
+
+```php
+// Start with null; false means that everything has been read
+$cursor = null;
+while (($keys = Redis::scan($cursor, 'user:*', 100)) !== false) {
+    Redis::del(...$keys);
+}
+
+// Inside the callback the commands return nothing useful: the values are in the result
+[$visits, $name] = Redis::transaction(function ($redis) {
+    $redis->incr('visits');
+    $redis->get('name');
+});
+```
+
+Redis does not roll back a transaction: if one command fails, an exception is thrown but the others are applied.
+
 ### Connection pool
 
 Connection Redis is taken from **pool**. Each request (coroutine) borrows a connection and **returns it** when the request ends, you don't need to close it yourself. The pool size is set to `REDIS_POOL_MIN` and `REDIS_POOL_MAX`.
@@ -100,3 +122,5 @@ Redis::subscriber()->subscribe(['channel'], function (string $channel, string $m
     // message processing
 });
 ```
+
+`subscribe` runs until the callback throws an exception.

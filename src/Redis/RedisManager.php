@@ -16,6 +16,9 @@ class RedisManager
     /** @var array<int, array<string, Connection>> */
     protected array $connections = [];
 
+    /** @var array<int, array<string, true>> Connections borrowed from a pool */
+    protected array $pooled = [];
+
     protected array $connectors = [
         'phpredis' => PhpRedisConnector::class,
         'predis' => PredisConnector::class,
@@ -29,14 +32,14 @@ class RedisManager
     /**
      * Get Redis connection by name.
      */
-    public function connection(string $name = 'default'): Connection
+    public function connection(?string $name = null): Connection
     {
+        $name ??= $this->getDefaultConnection();
         $config = $this->getConnectionConfig($name);
 
-        if (!empty($config['pool_options']) && !$this->hasConnectionInCoroutine($name)) {
-            $connection = $this->getConnectionFromPool($name, $config);
-            $this->setConnectionInCoroutine($name, $connection);
-            return $connection;
+        // A pool needs coroutines: outside of them its timer would keep the process alive.
+        if (!empty($config['pool_options']) && Coroutine::id() > 0 && !$this->hasConnectionInCoroutine($name)) {
+            return $this->getConnectionFromPool($name, $config);
         }
 
         return $this->getConnectionInCoroutine($name, $config);
@@ -44,10 +47,14 @@ class RedisManager
 
     /**
      * Get the default connection name.
+     *
+     * "database.redis.default" is either the connection called "default" or the name of another one.
      */
     public function getDefaultConnection(): string
     {
-        return $this->config->get('database.redis.default', 'default');
+        $default = $this->config->get('database.redis.default');
+
+        return is_string($default) ? $default : 'default';
     }
 
     /**
@@ -57,7 +64,7 @@ class RedisManager
     {
         $config = $this->config->get("database.redis.$name");
 
-        if ($config === null) {
+        if (!is_array($config)) {
             throw new RuntimeException("Redis connection [$name] not configured.");
         }
 
@@ -109,47 +116,73 @@ class RedisManager
 
         $connection = $this->poolManager->get($poolName)->get();
         $connection->setName($name);
-        if (Coroutine::id() > 0) {
-            Coroutine::defer(fn() => $this->release($name));
-        }
+        $connection->refresh();
+
+        $this->setConnectionInCoroutine($name, $connection);
+        $this->pooled[Coroutine::id()][$name] = true;
+        Coroutine::defer(fn() => $this->release($name));
 
         return $connection;
     }
 
     /**
-     * Return connection to pool.
+     * Return connection to pool. Connections that do not come from a pool stay open.
      */
     public function release(?string $name = null): void
     {
         $cid = Coroutine::id();
 
-        if (!empty($this->connections[$cid])) {
-            foreach ($this->connections[$cid] as $connName => $connection) {
-                if ($name === null || $name === $connName) {
-                    $this->poolManager->get("_redis:$connName")->release($connection);
-                    unset($this->connections[$cid][$connName]);
-                }
-            }
-
-            if (empty($this->connections[$cid])) {
-                unset($this->connections[$cid]);
+        foreach (array_keys($this->pooled[$cid] ?? []) as $pooledName) {
+            if ($name === null || $name === $pooledName) {
+                $connection = $this->forget($pooledName);
+                $this->poolManager->get("_redis:$pooledName")->release($connection);
             }
         }
     }
 
     /**
-     * Close all connections in the current coroutine.
+     * Close all connections in the current coroutine; those from a pool go back to it.
      */
     public function disconnect(): void
     {
+        $this->release();
+
+        foreach (array_keys($this->connections[Coroutine::id()] ?? []) as $name) {
+            $this->close($name);
+        }
+    }
+
+    /**
+     * Close a connection that does not come from a pool.
+     */
+    protected function close(string $name): void
+    {
         $cid = Coroutine::id();
 
-        if (!empty($this->connections[$cid])) {
-            foreach ($this->connections[$cid] as $connection) {
-                $connection->disconnect();
-            }
+        if (isset($this->connections[$cid][$name]) && !isset($this->pooled[$cid][$name])) {
+            $this->forget($name)->disconnect();
+        }
+    }
+
+    /**
+     * Remove the connection from the coroutine context.
+     */
+    protected function forget(string $name): Connection
+    {
+        $cid = Coroutine::id();
+        $connection = $this->connections[$cid][$name];
+
+        unset($this->connections[$cid][$name], $this->pooled[$cid][$name]);
+
+        if (empty($this->connections[$cid])) {
             unset($this->connections[$cid]);
         }
+
+        if (empty($this->pooled[$cid])) {
+            unset($this->pooled[$cid]);
+        }
+
+        return $connection;
     }
 
     /**
@@ -183,7 +216,7 @@ class RedisManager
         $this->setConnectionInCoroutine($name, $connection);
 
         if (Coroutine::id() > 0) {
-            Coroutine::defer(fn() => $this->disconnect());
+            Coroutine::defer(fn() => $this->close($name));
         }
 
         return $connection;
@@ -192,10 +225,12 @@ class RedisManager
     /**
      * Create a dedicated connection for subscribing (no pool).
      * This connection will be blocked when subscribing so you need to create it separately.
+     * It has no read timeout: a channel may stay silent for hours.
      */
-    public function subscriber(string $name = 'default'): Connection
+    public function subscriber(?string $name = null): Connection
     {
-        $config = $this->getConnectionConfig($name);
+        $name ??= $this->getDefaultConnection();
+        $config = ['read_timeout' => -1, 'persistent' => false] + $this->getConnectionConfig($name);
         $connector = $this->createConnector();
         $connection = $connector->connect($config);
         $connection->setName($name);
@@ -210,6 +245,14 @@ class RedisManager
     {
         $this->connectors[$name] = $connectorClass;
         return $this;
+    }
+
+    /**
+     * Scan keys on the default connection. __call() cannot give the cursor back.
+     */
+    public function scan(?int &$cursor, string $pattern = '*', int $count = 10): array|false
+    {
+        return $this->connection()->scan($cursor, $pattern, $count);
     }
 
     /**

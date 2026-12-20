@@ -63,6 +63,7 @@
         "giggsey/libphonenumber-for-php": "^8.13",
         "filp/whoops": "^2.16",
         "voku/portable-ascii": "^2.0",
+        "predis/predis": "^3.8",
         "doctrine/inflector": "^2.0",
         "doctrine/sql-formatter": "^1.5",
         "league/commonmark": "^2.6",

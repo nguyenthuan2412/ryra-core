@@ -3,7 +3,6 @@
 namespace Ryra\Core\Redis\Connectors;
 
 use Predis\Client;
-use Predis\Connection\ConnectionException;
 use RuntimeException;
 use Ryra\Core\Redis\Connections\Connection;
 use Ryra\Core\Redis\Connections\PredisConnection;
@@ -26,7 +25,7 @@ class PredisConnector implements ConnectorInterface
             $client = new Client($parameters, $options);
             $client->connect();
             return new PredisConnection($client);
-        } catch (ConnectionException $e) {
+        } catch (\Exception $e) {
             $host = $config['host'] ?? '127.0.0.1';
             $port = $config['port'] ?? 6379;
             throw new RuntimeException("Could not connect to Redis at $host:$port - " . $e->getMessage(), 0, $e);

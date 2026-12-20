@@ -10,7 +10,16 @@ class RedisBlacklist implements BlacklistInterface
 {
     private const PREFIX = 'jwt:blacklist:';
 
-    public function __construct(private Connection $redis) {}
+    /**
+     * @param Connection|\Closure(): Connection $redis A closure is called on every use: with a pool,
+     *                                                 each coroutine must take its own connection.
+     */
+    public function __construct(private Connection|\Closure $redis) {}
+
+    private function redis(): Connection
+    {
+        return $this->redis instanceof \Closure ? ($this->redis)() : $this->redis;
+    }
 
     public function add(Token $token): void
     {
@@ -29,7 +38,7 @@ class RedisBlacklist implements BlacklistInterface
             return; // Token has expired, no need to blacklist
         }
 
-        $this->redis->setex(self::PREFIX . $jti, $ttl, '1');
+        $this->redis()->setex(self::PREFIX . $jti, $ttl, '1');
     }
 
     public function has(Token $token): bool
@@ -39,18 +48,17 @@ class RedisBlacklist implements BlacklistInterface
             return false;
         }
 
-        return (bool) $this->redis->exists(self::PREFIX . $jti);
+        return $this->redis()->exists(self::PREFIX . $jti);
     }
 
     public function flush(): void
     {
+        $redis = $this->redis();
         $cursor = null;
-        do {
-            [$cursor, $keys] = $this->redis->scan($cursor, self::PREFIX . '*', 100);
-            if (!empty($keys)) {
-                $this->redis->del(...$keys);
-            }
-        } while ($cursor !== 0);
+
+        while (($keys = $redis->scan($cursor, self::PREFIX . '*', 100)) !== false) {
+            $redis->del(...$keys);
+        }
     }
 
 }

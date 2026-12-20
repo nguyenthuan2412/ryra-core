@@ -2,6 +2,7 @@
 
 namespace Ryra\Core\Redis\Facade;
 
+use Ryra\Core\App;
 use Ryra\Core\Redis\Connections\Connection;
 use Ryra\Core\Support\Facade;
 
@@ -37,7 +38,6 @@ use Ryra\Core\Support\Facade;
  *
  * Key Commands:
  * @method static array keys(string $pattern)
- * @method static array|false scan(?int &$cursor, string $pattern = '*', int $count = 10)
  * @method static string type(string $key)
  * @method static bool rename(string $key, string $newKey)
  * @method static bool renamenx(string $key, string $newKey)
@@ -126,5 +126,13 @@ class Redis extends Facade
     protected static function getFacadeAccessor(): string
     {
         return 'redis';
+    }
+
+    /**
+     * Scan keys. __callStatic() cannot give the cursor back.
+     */
+    public static function scan(?int &$cursor, string $pattern = '*', int $count = 10): array|false
+    {
+        return App::service(static::getFacadeAccessor())->scan($cursor, $pattern, $count);
     }
 }

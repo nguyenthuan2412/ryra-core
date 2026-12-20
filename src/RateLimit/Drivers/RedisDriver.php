@@ -48,8 +48,7 @@ LUA;
         return (int) $this->conn()->eval(
             self::LUA_INCREMENT,
             [$this->key($key)],
-            1,
-            (string) $ttl,
+            [$ttl],
         );
     }
 

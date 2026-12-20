@@ -48,9 +48,8 @@ class PhpRedisConnector implements ConnectorInterface
                 $client->connect($host, $port, $timeout);
             }
 
-            if ($readTimeout > 0) {
-                $client->setOption(Redis::OPT_READ_TIMEOUT, $readTimeout);
-            }
+            // 0 would mean "default_socket_timeout"; like Predis, use it for "no limit".
+            $client->setOption(Redis::OPT_READ_TIMEOUT, $readTimeout > 0 ? $readTimeout : -1);
         } catch (RedisException $e) {
             throw new RuntimeException("Could not connect to Redis at $host:$port - " . $e->getMessage(), 0, $e);
         }
@@ -83,10 +82,10 @@ class PhpRedisConnector implements ConnectorInterface
      */
     protected function selectDatabase(Redis $client, array $config): void
     {
-        $database = $config['database'] ?? 0;
+        $database = (int) ($config['database'] ?? 0);
 
-        if ($database !== 0) {
-            $client->select($database);
+        if ($database !== 0 && !$client->select($database)) {
+            throw new RuntimeException("Could not select Redis database $database: " . $client->getLastError());
         }
     }
 
@@ -106,7 +105,8 @@ class PhpRedisConnector implements ConnectorInterface
             $client->setOption(Redis::OPT_SERIALIZER, $config['serializer']);
         }
 
-        // Scan retry
+        // Skip empty pages, and add the prefix to the pattern like every other command
         $client->setOption(Redis::OPT_SCAN, Redis::SCAN_RETRY);
+        $client->setOption(Redis::OPT_SCAN, Redis::SCAN_PREFIX);
     }
 }

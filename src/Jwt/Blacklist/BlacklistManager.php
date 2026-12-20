@@ -48,7 +48,7 @@ class BlacklistManager
     {
         $connection = env('JWT_REDIS_CONNECTION', 'default');
         return new RedisBlacklist(
-            $this->container->get('redis')->connection($connection)
+            fn() => $this->container->get('redis')->connection($connection)
         );
     }
 

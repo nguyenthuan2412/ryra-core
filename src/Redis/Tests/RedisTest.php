@@ -2,12 +2,9 @@
 
 namespace Ryra\Core\Redis\Tests;
 
-use PHPUnit\Framework\TestCase;
-use Ryra\Core\Config\Repository;
-use Ryra\Core\Pool\PoolManager;
 use Ryra\Core\Redis\RedisManager;
 
-class RedisTest extends TestCase
+class RedisTest extends RedisTestCase
 {
     protected RedisManager $redis;
     protected object $conn;
@@ -15,39 +12,8 @@ class RedisTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $config = new Repository();
-        $config->set('database', [
-            'redis' => [
-                'client' => 'predis',
-                'options' => [
-                    'prefix' => ''
-                ],
-
-                'default' => [
-                    'host' => 'dragonfly',
-                    'port' => (int) 6379,
-                    'password' => null,
-                    'database' => 0,
-                    'read_timeout' => 60.0,
-                    'timeout' => 0.0,
-                    'persistent' => false
-                ],
-            ] 
-        ]);
-        $this->redis = new RedisManager(
-            $config,
-            new PoolManager(),
-        );
+        $this->redis = $this->manager();
         $this->conn = $this->redis->connection();
-    }
-
-    protected function tearDown(): void
-    {
-        $keys = $this->conn->keys('test:*');
-        if (!empty($keys)) {
-            $this->conn->del(...$keys);
-        }
-        parent::tearDown();
     }
 
     // ==================== Connection ====================
