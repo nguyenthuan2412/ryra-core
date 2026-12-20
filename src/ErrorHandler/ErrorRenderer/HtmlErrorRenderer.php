@@ -11,18 +11,12 @@ use Throwable;
 
 class HtmlErrorRenderer
 {
-    protected static $dumper = null;
-
-    protected static $whoops = null;
 
     public static function render(Throwable $exception): Response
     {
         if ($exception instanceof DumperException) {
-            if (is_null(static::$dumper)) {
-                $dumper = new HtmlDumper();
-            } else {
-                $dumper = static::$dumper;
-            }
+            // Not shared between responses: a dumper writes its style and script only once.
+            $dumper = new HtmlDumper();
 
             return Response::stream(static function () use ($exception, $dumper) {
                 foreach ($exception->vars as $var) {
@@ -36,17 +30,13 @@ class HtmlErrorRenderer
             })->setStatusCode(500);
         }
 
-        if (is_null(static::$whoops)) {
-            $whoops = new \Whoops\Run;
-            $whoops->allowQuit(false);
-            $whoops->writeToOutput(false);
-            $handler = new \Whoops\Handler\PrettyPageHandler();
-            $handler->handleUnconditionally(true);
-            $whoops->pushHandler($handler);
-            static::$whoops = $whoops;
-        } else {
-            $whoops = static::$whoops;
-        }
+        // Not shared either: it holds the exception, and two requests may fail at the same time.
+        $whoops = new \Whoops\Run;
+        $whoops->allowQuit(false);
+        $whoops->writeToOutput(false);
+        $handler = new \Whoops\Handler\PrettyPageHandler();
+        $handler->handleUnconditionally(true);
+        $whoops->pushHandler($handler);
 
         $html = $whoops->handleException($exception);
         return Response::html($html)

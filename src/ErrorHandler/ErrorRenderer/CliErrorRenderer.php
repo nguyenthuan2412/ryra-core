@@ -18,7 +18,13 @@ class CliErrorRenderer
             return;
         }
 
-        Log::error($throwable);
+        try {
+            Log::error($throwable);
+        } catch (\Throwable $e) {
+            // Without a log, the error must still be seen somewhere.
+            error_log("$throwable\n\nThe error could not be logged: {$e->getMessage()}");
+        }
+
         if (App::isProduction()) {
             return;
         }
@@ -36,7 +42,7 @@ class CliErrorRenderer
                 E_USER_ERROR        => 'Custom Error',
                 E_USER_WARNING      => 'Custom Warning',
                 E_USER_NOTICE       => 'Custom Notice',
-                E_STRICT            => 'Strict Notice',
+
                 E_RECOVERABLE_ERROR => 'Recoverable Error',
                 E_DEPRECATED        => 'Deprecated Warning',
                 E_USER_DEPRECATED   => 'User Deprecated Warning',
@@ -47,21 +53,16 @@ class CliErrorRenderer
         }
 
         $contentError = "";
-        $data = file($throwable->getFile());
-        $totalLines = count($data);
         $errline = $throwable->getLine();
-        $startLine = $errline >= 5 ? $errline - 5 : 1;
-        $endLine = $totalLines - $errline >= 5 ? $errline + 5 : $totalLines;
-        for ($line = $startLine; $line <= $endLine; $line++) {
-            if ($line == $errline) {
-                $strline = str_pad($line, strlen($endLine), ' ', STR_PAD_LEFT);
-                $lineContent = str_replace(' ', '&nbsp;', $data[$line - 1]);
-                $contentError .= "<div class='text-red-500'>≫&nbsp;&nbsp;$strline|$lineContent</div>";
-            } else {
-                $strline = str_pad($line, strlen($endLine), ' ', STR_PAD_LEFT);
-                $lineContent = str_replace(' ', '&nbsp;', $data[$line - 1]);
-                $contentError .= "<div>&nbsp;&nbsp;&nbsp;$strline|$lineContent</div>";
-            }
+        // The code of an eval() has no file.
+        $data = is_file($throwable->getFile()) ? file($throwable->getFile()) : [];
+        $endLine = min(count($data), $errline + 5);
+        for ($line = max(1, $errline - 5); $line <= $endLine; $line++) {
+            $strline = str_replace(' ', '&nbsp;', str_pad($line, strlen($endLine), ' ', STR_PAD_LEFT));
+            $lineContent = str_replace([' ', "\t"], ['&nbsp;', '&nbsp;&nbsp;&nbsp;&nbsp;'], self::escape(rtrim($data[$line - 1])));
+            $contentError .= $line === $errline
+                ? "<div class='text-red-500'>≫&nbsp;&nbsp;$strline|$lineContent</div>"
+                : "<div>&nbsp;&nbsp;&nbsp;$strline|$lineContent</div>";
         }
         $backtrace = array_slice($throwable->getTrace(), 0, 3);
         $traceHtml = null;
@@ -76,6 +77,7 @@ class CliErrorRenderer
                 } else {
                     $func = $trace['function'];
                 }
+                $func = self::escape($func);
                 $traceHtml .= <<<HTML
                     <div class="mt-1 text-amber-300">
                         <span class="ml-3 mr-3 text-teal-600">$index</span>
@@ -90,14 +92,24 @@ class CliErrorRenderer
             }
         }
 
+        $message = self::escape($throwable->getMessage());
+
         \Termwind\render(<<<HTML
             <div class="mb-1">
                 <div class="font-bold bg-red-700 mb-1">$errtype</div>
-                <div class="font-bold mb-1">{$throwable->getMessage()}</div>
+                <div class="font-bold mb-1">$message</div>
                 <div>at <span class="text-lime-500">{$throwable->getFile()}:{$errline}</span></div>
                 <div class="text-gray-200 mb-1">$contentError</div>
                 $traceHtml
             </div>
         HTML);
+    }
+
+    /**
+     * Show a text as it is: Termwind reads HTML, where "<" starts a tag and new lines are spaces.
+     */
+    private static function escape(string $text): string
+    {
+        return str_replace("\n", '<br>', htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE));
     }
 }

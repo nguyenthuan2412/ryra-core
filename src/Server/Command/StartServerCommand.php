@@ -6,6 +6,7 @@ use Ryra\Core\Console\Attributes\AsCommand;
 use Ryra\Core\Contracts\Container\Container;
 use Ryra\Core\Console\Attributes\Option;
 use Ryra\Core\Process\Facade\Process;
+use Ryra\Core\Process\Process as RunningProcess;
 use Ryra\Core\Container\Inject;
 use Ryra\Core\Console\Command;
 use Ryra\Core\App;
@@ -24,6 +25,9 @@ class StartServerCommand extends Command
 
     public bool $runInCoroutine = false;
 
+    /** The watcher is stopped when this object is destroyed, so it must live as long as the server. */
+    private ?RunningProcess $watcher = null;
+
     public function handle(): void
     {
         $driver = config('app.swoole.default');
@@ -32,8 +36,10 @@ class StartServerCommand extends Command
         $this->app->singleton('server', static fn () => $server);
 
         if ($this->watch) {
-            Process::path(App::root())
+            // Nobody reads its output: without quietly() it would block once the pipe is full.
+            $this->watcher = Process::path(App::root())
                 ->forever()
+                ->quietly()
                 ->start('php ./vendor/bin/ryra-watcher');
         }
 

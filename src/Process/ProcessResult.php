@@ -2,6 +2,7 @@
 
 namespace Ryra\Core\Process;
 
+use Ryra\Core\Process\Exceptions\ProcessFailedException;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
 class ProcessResult
@@ -46,9 +47,17 @@ class ProcessResult
     }
 
     /**
+     * Determine if the output was kept; it is not after quietly() or tty().
+     */
+    public function hasOutput(): bool
+    {
+        return !$this->process->isOutputDisabled() && !$this->process->isTty();
+    }
+
+    /**
      * Get the standard output of the process.
      */
-    public function output()
+    public function output(): string
     {
         return $this->process->getOutput();
     }
@@ -80,7 +89,7 @@ class ProcessResult
     /**
      * Throw an exception if the process failed.
      *
-     * @throws \Illuminate\Process\Exceptions\ProcessFailedException
+     * @throws ProcessFailedException
      */
     public function throw(?callable $callback = null): static
     {
