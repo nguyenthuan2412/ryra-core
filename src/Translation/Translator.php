@@ -4,6 +4,7 @@ namespace Ryra\Core\Translation;
 
 use Ryra\Core\Translation\Exceptions\TranslationException;
 use Ryra\Core\Contracts\Translation\MessageSelector;
+use Ryra\Core\Contracts\Translation\ClearableLoader;
 use Ryra\Core\Contracts\Translation\Loader;
 use Ryra\Core\Context\Context;
 use Ryra\Core\Coroutine\Coroutine;
@@ -205,7 +206,7 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     public function flush(): void
     {
         // The loader keeps what it read as well
-        if (method_exists($this->loader, 'clearCache')) {
+        if ($this->loader instanceof ClearableLoader) {
             $this->loader->clearCache();
         }
 

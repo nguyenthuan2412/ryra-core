@@ -2,7 +2,7 @@
 
 namespace Ryra\Core\Translation\Loader;
 
-abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\Loader
+abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\ClearableLoader
 {
     /**
      * Registered paths with optional namespace prefixes.

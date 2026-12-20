@@ -2,12 +2,12 @@
 
 namespace Ryra\Core\Translation\Loader;
 
-use Ryra\Core\Contracts\Translation\Loader;
+use Ryra\Core\Contracts\Translation\ClearableLoader;
 use Ryra\Core\Database\Connection;
 use Ryra\Core\Database\Support\PortableTable;
 use Ryra\Core\Translation\Exceptions\TranslationException;
 
-class DatabaseLoader implements Loader
+class DatabaseLoader implements ClearableLoader
 {
     /**
      * Loaded translations cache.

@@ -2,10 +2,11 @@
 
 namespace Ryra\Core\Translation\Loader;
 
+use Ryra\Core\Contracts\Translation\ClearableLoader;
 use \Ryra\Core\Contracts\Translation\Loader;
 use Psr\SimpleCache\CacheInterface;
 
-class CachedLoader implements Loader
+class CachedLoader implements ClearableLoader
 {
     /**
      * Create a new cached loader instance.
@@ -106,7 +107,7 @@ class CachedLoader implements Loader
      */
     public function clearCache(?string $locale = null, ?string $namespace = null): void
     {
-        if (method_exists($this->loader, 'clearCache')) {
+        if ($this->loader instanceof ClearableLoader) {
             $this->loader->clearCache($locale, $namespace);
         }
     }
