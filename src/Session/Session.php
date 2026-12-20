@@ -280,11 +280,13 @@ class Session
         $payload = $this->prepareForStorage(
             $this->serialization === 'json' ? json_encode($latest, JSON_THROW_ON_ERROR) : serialize($latest)
         );
-        $isConcurrent = $this->handler instanceof ConcurrentSessionHandler;
-        $saved = $isConcurrent && $payload === $raw
+        $handler = $this->handler;
+        if ($handler instanceof ConcurrentSessionHandler && $payload === $raw) {
             // Nothing changed, but the session is in use: it must not expire.
-            ? $this->handler->touch($this->getId())
-            : $this->handler->write($this->getId(), $payload);
+            $saved = $handler->touch($this->getId());
+        } else {
+            $saved = $handler->write($this->getId(), $payload);
+        }
 
         if (!$saved) {
             // The old session, if any, is kept: its data is not stored anywhere else.
@@ -296,7 +298,11 @@ class Session
         $this->loadedAttributes = $latest;
 
         if ($this->replacedId !== null) {
-            $isConcurrent ? $this->handler->revoke($this->replacedId) : $this->handler->destroy($this->replacedId);
+            if ($handler instanceof ConcurrentSessionHandler) {
+                $handler->revoke($this->replacedId);
+            } else {
+                $handler->destroy($this->replacedId);
+            }
             $this->replacedId = null;
         }
     }
@@ -380,9 +386,10 @@ class Session
     protected function readFromHandler(): array
     {
         [$data, $raw] = $this->readLatest();
-        if ($raw === null && $data !== null && $this->handler instanceof ConcurrentSessionHandler) {
+        $handler = $this->handler;
+        if ($raw === null && $data !== null && $handler instanceof ConcurrentSessionHandler) {
             // Sent by the browser before it received the new cookie: a guest, until the id changes (login).
-            $this->destroyed = $this->handler->isRevoked($this->getId());
+            $this->destroyed = $handler->isRevoked($this->getId());
         }
         if ($data === null) {
             // Try again and still fail: use an empty session for this request but do not overwrite the file.
