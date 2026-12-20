@@ -10,6 +10,8 @@ class SessionManager
 {
     protected array $drivers = [];
 
+    protected ?string $defaultDriver = null;
+
     public function __construct(protected App $app) {}
 
     /**
@@ -69,10 +71,12 @@ class SessionManager
     protected function buildSession(SessionHandlerInterface $handler): Session
     {
         $cookie = $this->getSessionConfig()['cookie'];
+        $id = $this->app->get('request')->cookie->get($cookie);
+
         return new Session(
             $cookie,
             $handler,
-            $this->app->get('request')->cookie->get($cookie, null),
+            is_string($id) ? $id : null, // "sid[]=x" is an array
             config('session.serialization', 'php')
         );
     }
@@ -122,7 +126,14 @@ class SessionManager
      */
     public function getDefaultDriver(): ?string
     {
-        return config('session.driver');
+        if ($this->defaultDriver !== null) {
+            return $this->defaultDriver;
+        }
+
+        $config = $this->getSessionConfig();
+
+        // env() turns SESSION_DRIVER=null into a real null.
+        return array_key_exists('driver', $config) ? $config['driver'] ?? 'null' : null;
     }
 
     public function driver(?string $driver = null): Session
@@ -156,6 +167,6 @@ class SessionManager
      */
     public function setDefaultDriver(string $name): void
     {
-        config('session.driver', $name);
+        $this->defaultDriver = $name;
     }
 }

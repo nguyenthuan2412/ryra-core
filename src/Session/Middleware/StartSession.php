@@ -24,21 +24,55 @@ class StartSession
         $session->start();
 
         $request->setSession($session);
-        $session->setCurrentUrl($request->fullUrl());
-        $response = $next($request);
+        if ($this->isPageVisit($request)) {
+            $session->setCurrentUrl($request->fullUrl());
+        }
+
+        // When this throws, HandleException calls finish() with the error response.
+        return static::finish($request, $next($request));
+    }
+
+    /**
+     * Redirect back must only lead to pages the user can open again.
+     */
+    protected function isPageVisit(Request $request): bool
+    {
+        return $request->isMethod('GET') && !$request->ajax() && !$request->wantsJson();
+    }
+
+    /**
+     * Save the session of the request and send its cookie with the response.
+     */
+    public static function finish(Request $request, Response $response): Response
+    {
+        $manager = App::service('session.manager');
+        $session = $request->getSession();
 
         try {
             $session->save();
-            $this->collectGarbage($manager);
         } catch (\Throwable $e) {
             \Ryra\Core\Log\Log::error('Session could not be saved: ' . $e->getMessage());
+
+            // The browser keeps its cookie: a new id would point to a session that does not exist.
+            return $response;
+        }
+
+        try {
+            static::collectGarbage($manager);
+        } catch (\Throwable $e) {
+            \Ryra\Core\Log\Log::error('Old sessions could not be deleted: ' . $e->getMessage());
+        }
+
+        if ($session->isDestroyed()) {
+            // The browser may already have the new cookie of the request that changed the id.
+            return $response;
         }
 
         $config = $manager->getSessionConfig();
         $response->withCookie(
             $session->getName(),
             $session->getId(),
-            $this->getCookieExpirationDate($config),
+            static::getCookieExpirationDate($config),
             $config['path'],
             $config['domain'],
             $config['secure'],
@@ -53,7 +87,7 @@ class StartSession
     /**
      * Get the cookie lifetime in seconds.
      */
-    protected function getCookieExpirationDate(array $config): Date|int
+    protected static function getCookieExpirationDate(array $config): Date|int
     {
         return $config['expire_on_close'] ? 0 : Date::instance(
             Date::now()->addRealMinutes($config['lifetime'])
@@ -63,9 +97,9 @@ class StartSession
     /**
      * Clean expired sessions probabilistically (session.lottery).
      */
-    protected function collectGarbage(SessionManager $manager): void
+    protected static function collectGarbage(SessionManager $manager): void
     {
-        [$probability, $total] = config('session.lottery');
+        [$probability, $total] = config('session.lottery', [2, 100]);
         if (random_int(1, $total) <= $probability) {
             $manager->driver()->getHandler()->gc(config('session.lifetime') * 60);
         }

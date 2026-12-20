@@ -13,6 +13,6 @@ class SessionServiceProvider extends ServiceProvider
         $this->app->alias('session.manager', SessionManager::class);
 
         $this->app->scoped('session', fn ($app) => $app->get('session.manager')->driver());
-        $this->app->alias('session', SessionHandler::class);
+        $this->app->scoped(SessionHandler::class, fn ($app) => $app->get('session')->getHandler());
     }
 }

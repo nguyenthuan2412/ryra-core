@@ -43,14 +43,13 @@ SESSION_SAME_SITE=lax
 
 When running multiple servers behind a load balancer, use `database`.
 
-Driver `database` **does not** create the table itself. You need to create first:
+Driver `database` creates the table on first use. If the database user has no right to create tables, create it first:
 
 ```sql
 CREATE TABLE sessions (
-    id            VARCHAR(255) PRIMARY KEY,
-    user_id       BIGINT NULL,
-    ip_address    VARCHAR(45) NULL,
-    user_agent    TEXT NULL,
+    id            VARCHAR(191) PRIMARY KEY,
+    ip_address    VARCHAR(45) NOT NULL,
+    user_agent    VARCHAR(500) NOT NULL,
     payload       LONGTEXT NOT NULL,
     last_activity INT NOT NULL,
     INDEX (last_activity)
@@ -71,9 +70,22 @@ Session::push('viewed', $bookId);      // add to array
 Session::increment('visits');
 Session::flush();                      // delete all
 
-Session::regenerateToken();            // exchange CSRF token, should be called after logging in
+Session::regenerateToken();            // exchange the CSRF token
 Session::id();
 ```
+
+### Changing the session id
+
+Change the id whenever the rights of the user change, so that an id known before (session fixation) becomes useless. `Auth` with the `session` driver already does it on login and logout. If you log users in yourself, do it yourself:
+
+```php
+Session::regenerate();                 // new id and CSRF token, keeps the data
+Session::put('user_id', $user->id);
+
+Session::invalidate();                 // logout: deletes all the data, new id and CSRF token
+```
+
+The CSRF token changes too: a page that logs in with AJAX must use the new token for its next requests.
 
 Or get it from request:
 
@@ -107,9 +119,15 @@ $request->session()->getOldInput('email');
 $request->session()->getErrors();
 ```
 
+`withInput()` keeps everything but the uploaded files, `password`, `password_confirmation`, `current_password` and the CSRF token. Pass an array to choose the fields yourself.
+
 In Twig, use the `old('email')` function to fill in the form again.
 
 ## 5. Remember
 
 - `StartSession` must be present for `Session::...` and `Response::redirect()->back()` to work.
+- `back()` returns to the last page opened with a normal `GET` request. `POST`, AJAX and JSON requests are not remembered.
+- When an action throws, the session is still saved by `HandleException`, so `withErrors()` and `withInput()` also work in `failedValidation()`.
+- Once the id has changed, the old one is refused for 60 seconds: a request of the same browser that is still running cannot bring the session back, and gets no cookie. A custom handler has this protection if it implements `ConcurrentSessionHandler`.
+- Two requests that change the **same key** at the same time: the last one to save wins.
 - Each request has its own session object, so data is not mixed between users.

@@ -12,7 +12,7 @@ class ShareErrorsFromSession
 
     public function handle(Request $request, \Closure $next): Response
     {
-        $this->twig->addGlobal('errors', $request->getSession()->getErrors());
+        $this->twig->addGlobal('errors', $request->getSession()?->getErrors() ?? []);
         return $next($request);
     }
 }

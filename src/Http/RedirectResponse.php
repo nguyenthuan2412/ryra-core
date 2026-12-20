@@ -45,7 +45,8 @@ class RedirectResponse extends Response
 
     public function back(int $number = 1): static
     {
-        $this->setTargetUrl(Session::getPreviousUrl($number) ?? '');
+        // An empty Location would reload the URL of the request, which may be a POST.
+        $this->setTargetUrl(Session::getPreviousUrl($number) ?? '/');
         return $this;
     }
 

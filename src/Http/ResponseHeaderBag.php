@@ -168,7 +168,8 @@ class ResponseHeaderBag extends HeaderBag
 
     public function setCookie(Cookie $cookie): void
     {
-        $this->cookies[$cookie->getDomain()][$cookie->getPath()][$cookie->getName()] = $cookie;
+        // A null array offset is deprecated since PHP 8.5.
+        $this->cookies[$cookie->getDomain() ?? ''][$cookie->getPath()][$cookie->getName()] = $cookie;
         $this->headerNames['set-cookie'] = 'set-cookie';
     }
 
@@ -178,6 +179,7 @@ class ResponseHeaderBag extends HeaderBag
     public function removeCookie(string $name, ?string $path = '/', ?string $domain = null): void
     {
         $path ??= '/';
+        $domain ??= '';
 
         unset($this->cookies[$domain][$path][$name]);
 

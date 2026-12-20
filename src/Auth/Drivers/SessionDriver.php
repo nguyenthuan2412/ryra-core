@@ -53,7 +53,11 @@ class SessionDriver extends AbstractDriver implements StatefulGuard
 
     public function login(Authenticatable $user): void
     {
-        $this->session()?->put($this->sessionKey(), $user->getAuthIdentifier());
+        if ($session = $this->session()) {
+            // An id known before login (session fixation) must not give access to the account.
+            $session->regenerate();
+            $session->put($this->sessionKey(), $user->getAuthIdentifier());
+        }
         $this->setUser($user);
     }
 
@@ -74,7 +78,8 @@ class SessionDriver extends AbstractDriver implements StatefulGuard
     {
         if ($session = $this->session()) {
             $session->forget($this->sessionKey());
-            $session->regenerateToken();
+            // Also refuses a request that is saving the old login at the same time.
+            $session->regenerate();
         }
 
         $this->once = false;

@@ -1213,11 +1213,21 @@ class Response
         return $this;
     }
 
+    /**
+     * Flash the form for the next request: by default everything but the files (they cannot be serialized),
+     * the passwords and the CSRF token.
+     */
     public function withInput(?array $inputs = null): static
     {
-        Session::flashInput(
-            is_null($inputs) ? App::service('request')->all() : $inputs
-        );
+        if (is_null($inputs)) {
+            $request = App::service('request');
+            $inputs = array_diff_key(
+                array_merge($request->query->all(), $request->request->all()),
+                array_flip(['password', 'password_confirmation', 'current_password', '_token', '_csrf'])
+            );
+        }
+
+        Session::flashInput($inputs);
         return $this;
     }
 

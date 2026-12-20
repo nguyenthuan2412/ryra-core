@@ -8,9 +8,14 @@ use Ryra\Core\Database\Support\PortableTable;
 use Ryra\Core\Date\Date;
 use Ryra\Core\App;
 
-class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHandler
+class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\ConcurrentSessionHandler
 {
-    protected bool $exists = false;
+    protected const BINARY_PREFIX = 'base64:';
+
+    /**
+     * Payload of a revoked session. encode() never returns it: the part after the prefix is not base64.
+     */
+    protected const REVOKED = 'base64:*revoked*';
 
     public function __construct(
         protected Connection $connection,
@@ -33,14 +38,37 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     {
         $this->ensureTable();
         $session = $this->getQuery()->find($sessionId);
-        if (is_null($session)) {
+        if (is_null($session) || $session['payload'] === self::REVOKED || $this->expired($session)) {
             return '';
         }
 
-        $this->exists = true;
+        if ($this->currentTime() - ($session['last_activity'] ?? 0) > $this->minutes * 30) {
+            // Past half of its life: it must not expire while a long request is running.
+            $this->touch($sessionId);
+        }
 
         // "payload" is NOT NULL in the table this handler creates.
-        return $this->expired($session) ? '' : (string) $session['payload'];
+        return $this->decode((string) $session['payload']);
+    }
+
+    /**
+     * A text column refuses (or cuts) NUL bytes and invalid UTF-8, which serialize() writes
+     * for private properties and binary strings.
+     */
+    protected function encode(string $data): string
+    {
+        $isText = mb_check_encoding($data, 'UTF-8')
+            && !str_contains($data, "\0")
+            && !str_starts_with($data, self::BINARY_PREFIX);
+
+        return $isText ? $data : self::BINARY_PREFIX . base64_encode($data);
+    }
+
+    protected function decode(string $payload): string
+    {
+        return str_starts_with($payload, self::BINARY_PREFIX)
+            ? base64_decode(substr($payload, strlen(self::BINARY_PREFIX)))
+            : $payload;
     }
 
     /**
@@ -56,14 +84,70 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     {
         $this->ensureTable();
 
-        // One atomic insert-or-update: no read first, and no failed INSERT
-        // (which would abort an open PostgreSQL transaction).
+        // Update and check in one query: a request that logs out at the same time must win.
         $payload = $this->getDefaultPayload($data);
-        $payload['id'] = $sessionId;
+        if ($this->updateActive($sessionId, $payload)) {
+            return true;
+        }
 
-        $this->getQuery()->upsert($payload, ['id'], ['payload', 'last_activity', 'ip_address', 'user_agent']);
+        $session = $this->getQuery()->find($sessionId);
+        if (is_null($session) || ($session['payload'] === self::REVOKED && $this->expired($session))) {
+            // One atomic insert-or-update: no failed INSERT (which would abort an open PostgreSQL transaction).
+            $this->upsert($sessionId, $payload);
 
-        return $this->exists = true;
+            return true;
+        }
+
+        // Revoked, created by another request since the first update, or unchanged: MySQL counts only
+        // the rows that really change. Never upsert here, it would bring back a session revoked meanwhile.
+        return $this->updateActive($sessionId, $payload) || !$this->isRevoked($sessionId);
+    }
+
+    public function touch(string $sessionId): bool
+    {
+        $this->ensureTable();
+
+        // MySQL counts only the rows that really change: 0 may also be a second touch in the same second.
+        return $this->updateActive($sessionId, ['last_activity' => $this->currentTime()])
+            || !$this->isRevoked($sessionId);
+    }
+
+    public function revoke(string $sessionId): bool
+    {
+        $this->ensureTable();
+
+        // The row expires, and is deleted by gc(), like any other session: after REVOKED_SECONDS.
+        $this->upsert($sessionId, [
+            'payload' => self::REVOKED,
+            'last_activity' => $this->currentTime() - $this->minutes * 60 + self::REVOKED_SECONDS,
+        ] + $this->getDefaultPayload(''));
+
+        return true;
+    }
+
+    public function isRevoked(string $sessionId): bool
+    {
+        $this->ensureTable();
+        $session = $this->getQuery()->find($sessionId);
+
+        return !is_null($session) && $session['payload'] === self::REVOKED && !$this->expired($session);
+    }
+
+    protected function updateActive(string $sessionId, array $values): bool
+    {
+        return $this->getQuery()
+            ->where('id', $sessionId)
+            ->where('payload', '<>', self::REVOKED)
+            ->update($values) > 0;
+    }
+
+    protected function upsert(string $sessionId, array $payload): void
+    {
+        $this->getQuery()->upsert(
+            ['id' => $sessionId] + $payload,
+            ['id'],
+            ['payload', 'last_activity', 'ip_address', 'user_agent']
+        );
     }
 
     /**
@@ -72,7 +156,7 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     protected function getDefaultPayload($data): array
     {
         return [
-            'payload' => $data,
+            'payload' => $this->encode($data),
             'last_activity' => $this->currentTime(),
             'ip_address' => $this->ipAddress(),
             'user_agent' => $this->userAgent(),
@@ -89,6 +173,7 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
 
     public function destroy(string $sessionId): bool
     {
+        $this->ensureTable();
         $this->getQuery()->where('id', $sessionId)->delete();
         return true;
     }
@@ -97,9 +182,19 @@ class DatabaseSessionHandler implements \Ryra\Core\Contracts\Session\SessionHand
     {
         $this->ensureTable();
 
-        return $this->getQuery()
-            ->where('last_activity', '<=', $this->currentTime() - $lifetime)
-            ->delete();
+        $limit = $this->currentTime() - $lifetime;
+        $ids = $this->getQuery()->where('last_activity', '<=', $limit)->pluck('id');
+        $deletedSessions = 0;
+
+        // Deleting by date locks a range of the index on MySQL, and deadlocks with the requests that save.
+        foreach (array_chunk($ids->all(), 500) as $chunk) {
+            $deletedSessions += $this->getQuery()
+                ->whereIn('id', $chunk)
+                ->where('last_activity', '<=', $limit)
+                ->delete();
+        }
+
+        return $deletedSessions;
     }
 
     /**

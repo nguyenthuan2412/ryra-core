@@ -4,6 +4,7 @@ namespace Ryra\Core\Session;
 
 use SessionHandlerInterface;
 use Ryra\Core\Collection\Arr;
+use Ryra\Core\Contracts\Session\ConcurrentSessionHandler;
 
 class Session
 {
@@ -20,7 +21,8 @@ class Session
         protected ?string $id = null,
         protected string $serialization = 'php'
     ) {
-        if (is_null($id)) {
+        // The id comes from a cookie: anything but an id made here could name another file.
+        if (is_null($id) || !$this->isValidId($id)) {
             $this->id = $this->randomString();
         }
     }
@@ -31,6 +33,7 @@ class Session
     public function start(): bool
     {
         $this->loadSession();
+        $this->currentUrlRecorded = false;
 
         $this->put('_flash.old', $this->get('_flash.new', []));
         $this->forget('_flash.new');
@@ -47,18 +50,19 @@ class Session
 
     public function get(string $key, mixed $default = null): mixed
     {
-        if (Arr::has($this->attributes, $key)) {
-            return Arr::get($this->attributes, $key, $default);
+        if ($this->isFlashed($key)) {
+            return Arr::get($this->attributes['_flash']['old'], $key);
         }
 
-        if (
-            isset($this->attributes['_flash'])
-            && Arr::has($this->attributes['_flash'], "old.$key")
-        ) {
-            return Arr::get($this->attributes['_flash'], "old.$key", $default);
-        }
+        return Arr::has($this->attributes, $key) ? Arr::get($this->attributes, $key) : $default;
+    }
 
-        return $default;
+    /**
+     * Whether the previous request flashed this key.
+     */
+    protected function isFlashed(string $key): bool
+    {
+        return Arr::has($this->attributes['_flash']['old'] ?? [], $key);
     }
 
     public function has(string|array $key): bool
@@ -80,23 +84,29 @@ class Session
      */
     public function put(string $key, mixed $value = null): void
     {
-        if (!is_array($key)) {
-            $keys = [$key => $value];
-        }
-
-        foreach ($keys as $arrayKey => $arrayValue) {
-            Arr::set($this->attributes, $arrayKey, $arrayValue);
-        }
+        $this->forgetFlashed($key);
+        Arr::set($this->attributes, $key, $value);
     }
 
     public function pull(string $key, mixed $default = null): mixed
     {
-        return Arr::pull($this->attributes, $key, $default);
+        $value = $this->isFlashed($key) ? $this->get($key) : Arr::get($this->attributes, $key, $default);
+        $this->forget($key);
+
+        return $value;
     }
 
     public function forget(string $key): void
     {
+        $this->forgetFlashed($key);
         Arr::forget($this->attributes, [$key]);
+    }
+
+    protected function forgetFlashed(string $key): void
+    {
+        if ($this->isFlashed($key)) {
+            Arr::forget($this->attributes['_flash']['old'], [$key]);
+        }
     }
 
     /**
@@ -127,7 +137,7 @@ class Session
     }
 
     /**
-     * Push a value onto a flash session array.
+     * Keep a value for the next request only.
      */
     public function flash(string $key, mixed $value): void
     {
@@ -157,7 +167,7 @@ class Session
 
     public function getErrors(): array
     {
-        return Arr::get($this->attributes['_errors'], 'old', []);
+        return Arr::get($this->attributes, '_errors.old', []);
     }
 
     public function setErrors(array $errors): void
@@ -172,6 +182,57 @@ class Session
     {
         $this->attributes = [];
     }
+
+    /**
+     * Change the session id and the CSRF token, and keep the data. The old id stops working.
+     *
+     * Must be called whenever the rights of the user change (login), so that an id known before is useless.
+     */
+    public function regenerate(): string
+    {
+        // Without start(), the stored session was not read: there is nothing to move to the new id.
+        if ($this->started && !$this->readCorrupt && !$this->destroyed) {
+            $this->replacedId ??= $this->id;
+        }
+
+        $this->id = $this->randomString();
+        $this->loadedAttributes = [];
+        $this->readCorrupt = false;
+        $this->destroyed = false;
+        $this->regenerateToken();
+
+        return $this->id;
+    }
+
+    /**
+     * Delete all the data and change the session id (logout).
+     */
+    public function invalidate(): string
+    {
+        $this->flush();
+
+        return $this->regenerate();
+    }
+
+    /**
+     * Whether another request deleted this session (login, logout): nothing is stored, and its cookie must not be sent.
+     */
+    public function isDestroyed(): bool
+    {
+        return $this->destroyed;
+    }
+
+    /**
+     * The id used before regenerate(), deleted once the data is stored under the new id.
+     */
+    protected ?string $replacedId = null;
+
+    protected bool $destroyed = false;
+
+    /**
+     * Whether the URL of this request is the last one of the history.
+     */
+    protected bool $currentUrlRecorded = false;
 
     /**
      * The data is read from the handler at the beginning of the request (to know which keys have been changed in this request).
@@ -189,7 +250,7 @@ class Session
         $this->forget('_errors.old');
         $this->started = false;
 
-        if ($this->readCorrupt) {
+        if ($this->readCorrupt || $this->destroyed) {
             return;
         }
 
@@ -197,6 +258,12 @@ class Session
         // long (eg calling AI for tens of seconds) does not overwrite the old version with changes made by other requests at that time.
         [$latest, $raw] = $this->readLatest();
         if ($latest === null) {
+            return;
+        }
+
+        // Do not bring back a session that another request deleted.
+        if ($raw === null && $this->loadedAttributes !== []) {
+            $this->destroyed = true;
             return;
         }
 
@@ -211,13 +278,27 @@ class Session
         }
 
         $payload = $this->prepareForStorage(
-            $this->serialization === 'json' ? json_encode($latest) : serialize($latest)
+            $this->serialization === 'json' ? json_encode($latest, JSON_THROW_ON_ERROR) : serialize($latest)
         );
-        if ($payload !== $raw) {
-            $this->handler->write($this->getId(), $payload);
+        $isConcurrent = $this->handler instanceof ConcurrentSessionHandler;
+        $saved = $isConcurrent && $payload === $raw
+            // Nothing changed, but the session is in use: it must not expire.
+            ? $this->handler->touch($this->getId())
+            : $this->handler->write($this->getId(), $payload);
+
+        if (!$saved) {
+            // The old session, if any, is kept: its data is not stored anywhere else.
+            $this->destroyed = true;
+            return;
         }
+
         $this->attributes = $latest;
         $this->loadedAttributes = $latest;
+
+        if ($this->replacedId !== null) {
+            $isConcurrent ? $this->handler->revoke($this->replacedId) : $this->handler->destroy($this->replacedId);
+            $this->replacedId = null;
+        }
     }
 
     /**
@@ -272,9 +353,7 @@ class Session
     public function regenerateToken(): string
     {
         $token = $this->randomString();
-        // Write to the session data so that VerifyCsrfToken can be compared, while keeping the flash the same.
         $this->put('_token', $token);
-        $this->flash('_token', $token);
         return $token;
     }
 
@@ -300,7 +379,11 @@ class Session
      */
     protected function readFromHandler(): array
     {
-        [$data] = $this->readLatest();
+        [$data, $raw] = $this->readLatest();
+        if ($raw === null && $data !== null && $this->handler instanceof ConcurrentSessionHandler) {
+            // Sent by the browser before it received the new cookie: a guest, until the id changes (login).
+            $this->destroyed = $this->handler->isRevoked($this->getId());
+        }
         if ($data === null) {
             // Try again and still fail: use an empty session for this request but do not overwrite the file.
             $this->readCorrupt = true;
@@ -374,7 +457,7 @@ class Session
      */
     public function isValidId(string $id): bool
     {
-        return is_string($id) && ctype_alnum(text: $id) && strlen($id) === 40;
+        return ctype_alnum($id) && strlen($id) === 40;
     }
 
     public function setCurrentUrl(string $url): void
@@ -385,13 +468,15 @@ class Session
         }
         $histories[] = $url;
         $this->put('_histories', $histories);
+        $this->currentUrlRecorded = true;
     }
 
     public function getPreviousUrl(int $number = 1): ?string
     {
-        $number += 1;
         $histories = $this->get('_histories', []);
-        return empty($histories[count($histories) - $number]) ? null : $histories[count($histories) - $number];
+        $index = count($histories) - $number - ($this->currentUrlRecorded ? 1 : 0);
+
+        return $histories[$index] ?? null;
     }
 
     protected function randomString(): string
