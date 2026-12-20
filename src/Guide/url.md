@@ -8,7 +8,7 @@ url('/books', ['page' => 2]);           // http://localhost:9090/books?page=2
 secure_url('/checkout');                // https://localhost:9090/checkout
 ```
 
-Original URL taken from `APP_URL`. The function returns the object `Url`. When used as a string (string concatenation, input into JSON, ...), it is automatically converted to a string. If you want to get an explicit string, call `->toString()` or `(string)`.
+Original URL taken from `APP_URL`, including its path: with `APP_URL=https://shop.vn/app`, `url('/books')` is `https://shop.vn/app/books`. A full `http(s)` URL is kept as it is. The function returns the object `Url`. When used as a string (string concatenation, input into JSON, ...), it is automatically converted to a string. If you want to get an explicit string, call `->toString()` or `(string)`.
 
 ## 2. URL from route name
 
@@ -55,6 +55,9 @@ $url->segments();      // ['books']
 // with* functions return NEW OBJECT, the original object remains unchanged
 $next = $url->withQueryParam('page', 2)->withoutQueryParam('sort')->withFragment(null);
 
+// Components are encoded in the output, `%XX` sequences are kept
+$url->withPath('/a b');        // https://shop.vn/a%20b?page=1#top
+
 Url::current();        // URL of the current request
 Url::base();           // App root URL (APP_URL)
 Url::to('/books', ['q' => 'php']);
@@ -93,6 +96,6 @@ public function verify(int $user): JsonResponse
 }
 ```
 
-> The signature is checked on **the entire URL**, including `http`/`https` and the domain. If the app runs behind a reverse proxy (nginx, load balancer), declare the proxy IP in `trusted_proxies` in [config/app.php](../../config/app.php). Otherwise, the URL the server sees will be different from the signed URL, and the signature will be reported incorrectly.
+> The signature is checked on **the entire URL** except the fragment (`#...`, never sent to the server), including `http`/`https` and the domain. If the app runs behind a reverse proxy (nginx, load balancer), declare the proxy IP in `trusted_proxies` in [config/app.php](../../config/app.php). Otherwise, the URL the server sees will be different from the signed URL, and the signature will be reported incorrectly.
 
-> It is mandatory to set `APP_KEY` in `.env`, and this value cannot be changed after sending the link to the user. If you change the key, all old links will become invalid.
+> It is mandatory to set `APP_KEY` in `.env` (without it, signing and checking throw a `LogicException`), and this value cannot be changed after sending the link to the user. If you change the key, all old links will become invalid.

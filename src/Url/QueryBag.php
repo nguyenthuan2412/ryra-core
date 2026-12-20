@@ -27,9 +27,45 @@ final class QueryBag implements \IteratorAggregate, \Countable, \Stringable, \Ar
             return new self();
         }
 
-        \parse_str($query, $result);
+        $bag = new self(self::parse($query));
+        // Keep what an array cannot hold (`a=1&a=2`, `flag`) as long as the bag is not modified.
+        $bag->cached = \preg_replace_callback(
+            '/[\x00-\x20"#<>\x7f-\xff]/',
+            static fn(array $match) => \rawurlencode($match[0]),
+            $query
+        );
 
-        return new self($result);
+        return $bag;
+    }
+
+    /**
+     * Like parse_str(), but without replacing the dots and spaces of the names by `_`.
+     */
+    private static function parse(string $query): array
+    {
+        $pairs = [];
+        foreach (\explode('&', $query) as $pair) {
+            [$name, $value] = \explode('=', $pair, 2) + [1 => ''];
+            $name = \urldecode($name);
+            // "a[b][]" is an array. Anything else, like "a[b" or "a[]b", is a plain name.
+            $isArray = \preg_match('/^([^\[]+)((?:\[[^\]\x00]*\])+)$/D', $name, $match) === 1;
+            [$name, $brackets] = $isArray ? [$match[1], $match[2]] : [$name, ''];
+            if ($name === '') {
+                continue;
+            }
+
+            // The name is hidden from parse_str() in hexadecimal, the brackets stay readable.
+            $pairs[] = \bin2hex($name) . \rawurlencode($brackets) . '=' . $value;
+        }
+
+        \parse_str(\implode('&', $pairs), $encoded);
+
+        $parameters = [];
+        foreach ($encoded as $name => $value) {
+            $parameters[\hex2bin((string) $name)] = $value;
+        }
+
+        return $parameters;
     }
 
     public static function fromArray(array $parameters): self
@@ -85,7 +121,7 @@ final class QueryBag implements \IteratorAggregate, \Countable, \Stringable, \Ar
 
     public function withMany(array $params): self
     {
-        return new self(\array_merge($this->parameters, $params));
+        return new self(\array_replace($this->parameters, $params));
     }
 
     public function without(string|array $keys): self
@@ -111,7 +147,7 @@ final class QueryBag implements \IteratorAggregate, \Countable, \Stringable, \Ar
     {
         $other = $other instanceof self ? $other->all() : $other;
 
-        return new self(\array_merge($this->parameters, $other));
+        return new self(\array_replace($this->parameters, $other));
     }
 
     public function filter(callable $callback): self

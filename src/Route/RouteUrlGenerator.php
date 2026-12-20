@@ -35,7 +35,9 @@ class RouteUrlGenerator
     public function asset(string $path, bool $secure = false): Url
     {
         $assetUrl = \config('app.asset_url', App::baseUrl());
-        $url = Url::parse($assetUrl)->appendPath(\ltrim($path, '/'));
+        // The query holds the version of the file, e.g. "app.js?v=2"
+        [$path, $query] = \explode('?', $path, 2) + [1 => ''];
+        $url = Url::parse($assetUrl)->appendPath($path)->withQuery($query);
 
         if ($secure) {
             $url = $url->withScheme('https');

@@ -31,6 +31,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
         string $path,
         QueryBag $query,
         ?string $fragment,
+        private readonly bool $malformed = false,
     ) {
         $this->scheme = $scheme !== null ? \strtolower($scheme) : null;
         $this->host = $host !== null ? \strtolower($host) : null;
@@ -51,7 +52,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
         $parts = \parse_url($url);
 
         if ($parts === false) {
-            return new self(null, null, null, null, null, $url, new QueryBag(), null);
+            return new self(null, null, null, null, null, $url, new QueryBag(), null, malformed: true);
         }
 
         return new self(
@@ -96,10 +97,28 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
         return new self($scheme, $host, $port, $user, $pass, $path, $queryBag, $fragment);
     }
 
+    /**
+     * URL of a path of the application. A full http(s) URL is kept as it is.
+     */
     public static function to(string $path, array $query = [], bool $secure = false): self
     {
-        $base = self::base();
-        $url = $base->withPath($path);
+        $url = self::parse($path);
+
+        if (!$url->isAbsolute() || !\in_array($url->scheme, ['http', 'https'], true)) {
+            [$path, $fragment] = \explode('#', $path, 2) + [1 => null];
+            [$path, $queryString] = \explode('?', $path, 2) + [1 => null];
+
+            $url = self::base();
+            if ($path !== '') {
+                $url = $url->appendPath($path);
+            }
+            if ($queryString !== null) {
+                $url = $url->withQuery($queryString);
+            }
+            if ($fragment !== null) {
+                $url = $url->withFragment($fragment);
+            }
+        }
 
         if (!empty($query)) {
             $url = $url->withQueryParams($query);
@@ -184,9 +203,9 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
         $authority = '';
 
         if ($this->user !== null) {
-            $authority .= $this->user;
+            $authority .= self::encodeUserInfo($this->user);
             if ($this->pass !== null) {
-                $authority .= ':' . $this->pass;
+                $authority .= ':' . self::encodeUserInfo($this->pass);
             }
             $authority .= '@';
         }
@@ -356,7 +375,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
 
     public function isValid(): bool
     {
-        return $this->host !== null || $this->path !== '';
+        return !$this->malformed && ($this->host !== null || $this->path !== '');
     }
 
     public function isAbsolute(): bool
@@ -398,11 +417,25 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
 
     public function signed(?string $key = null): self
     {
-        $key = $key ?? \config('app.key');
-        $url = $this->withoutQueryParam('signature');
-        $signature = \hash_hmac('sha256', $url->toString(), $key);
+        $signature = $this->signature($key);
 
-        return $url->withQueryParam('signature', $signature);
+        return $this->withoutQueryParam('signature')->withQueryParam('signature', $signature);
+    }
+
+    /**
+     * @throws \LogicException When there is no key: anyone could sign with an empty one
+     */
+    private function signature(?string $key): string
+    {
+        $key ??= \config('app.key');
+        if ($key === null || $key === '') {
+            throw new \LogicException('A key is required to sign a URL, set APP_KEY.');
+        }
+
+        // The fragment is never sent to the server.
+        $url = $this->withoutQueryParam('signature')->withFragment(null);
+
+        return \hash_hmac('sha256', $url->toString(), $key);
     }
 
     public function temporarySignedUrl(\DateTimeInterface|int $expiration, ?string $key = null): self
@@ -416,22 +449,17 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
 
     public function hasValidSignature(?string $key = null): bool
     {
-        $key = $key ?? \config('app.key');
         $signature = $this->getQueryParam('signature');
-
-        if ($signature === null) {
+        if (!\is_string($signature)) {
             return false;
         }
 
         $expires = $this->getQueryParam('expires');
-        if ($expires !== null && \time() > (int) $expires) {
+        if ($expires !== null && (!\is_numeric($expires) || \time() > (int) $expires)) {
             return false;
         }
 
-        $url = $this->withoutQueryParam('signature');
-        $expected = \hash_hmac('sha256', $url->toString(), $key);
-
-        return \hash_equals($expected, (string) $signature);
+        return \hash_equals($this->signature($key), $signature);
     }
 
     // =========================================================================
@@ -469,7 +497,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
             $url .= '//' . $authority;
         }
 
-        $url .= $this->path;
+        $url .= $this->encodedPath();
 
         $queryString = $this->query->toString();
         if ($queryString !== '') {
@@ -477,7 +505,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
         }
 
         if ($this->fragment !== null) {
-            $url .= '#' . $this->fragment;
+            $url .= '#' . self::encodeCharacters('\x00-\x20"<>`\x7f-\xff', $this->fragment);
         }
 
         return $this->cached = $url;
@@ -513,6 +541,50 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
     }
 
     // =========================================================================
+    // Private: encoding of the components, `%XX` sequences are kept
+    // =========================================================================
+
+    private function encodedPath(): string
+    {
+        if ($this->malformed) {
+            return $this->path;
+        }
+
+        // The characters a browser encodes, so that both sides sign the same URL.
+        $path = self::encodeCharacters('\x00-\x20"#<>?`{}\x7f-\xff', $this->path);
+
+        if ($this->host !== null) {
+            return $path === '' || $path[0] === '/' ? $path : '/' . $path;
+        }
+
+        // Without host, "//evil.com" and "/\evil.com" would be read as a host, and "javascript:" as a scheme.
+        $path = \preg_replace('~^[/\\\\]{2,}~', '/', $path);
+        if ($this->scheme === null && \preg_match('~^[^/]*:~', $path)) {
+            return './' . $path;
+        }
+
+        return $path;
+    }
+
+    private static function encodeUserInfo(string $value): string
+    {
+        return \preg_replace_callback(
+            '/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~!$&\'()*+,;=%]/',
+            static fn(array $match) => \rawurlencode($match[0]),
+            $value
+        );
+    }
+
+    private static function encodeCharacters(string $characters, string $value): string
+    {
+        return \preg_replace_callback(
+            "/[$characters]/",
+            static fn(array $match) => \rawurlencode($match[0]),
+            $value
+        );
+    }
+
+    // =========================================================================
     // Private: clone-and-modify
     // =========================================================================
 
@@ -527,6 +599,7 @@ final class Url implements \Stringable, \JsonSerializable, Arrayable
             path: \array_key_exists('path', $overrides) ? $overrides['path'] : $this->path,
             query: \array_key_exists('query', $overrides) ? $overrides['query'] : $this->query,
             fragment: \array_key_exists('fragment', $overrides) ? $overrides['fragment'] : $this->fragment,
+            malformed: $this->malformed && !\array_key_exists('path', $overrides),
         );
     }
 }

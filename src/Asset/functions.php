@@ -9,7 +9,7 @@ if (!function_exists('asset')) {
     {
         $moduleManager = App::service('module.manager');
         if ($moduleManager->has($module)) {
-            return Url::base()->withPath("assets/$module/$path");
+            return Url::to("assets/$module/$path");
         }
 
         throw new ModuleNotFound($module);

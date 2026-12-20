@@ -3,7 +3,13 @@
 namespace Ryra\Core\Url\Tests;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Ryra\Core\App;
+use Ryra\Core\Http\Request;
+use Ryra\Core\Module\Exception\ModuleNotFound;
+use Ryra\Core\Route\RouteCollectionInterfade;
+use Ryra\Core\Route\RouteUrlGenerator;
 use Ryra\Core\Url\Url;
 use Ryra\Core\Url\QueryBag;
 use Ryra\Core\Url\Scheme;
@@ -1073,5 +1079,408 @@ class UrlTest extends TestCase
     private function assertStringContains(string $needle, string $haystack): void
     {
         $this->assertStringContainsString($needle, $haystack);
+    }
+
+    // =========================================================================
+    // Helpers for the tests that need the application
+    // =========================================================================
+
+    private mixed $previousApp = null;
+    private bool $appReplaced = false;
+
+    protected function tearDown(): void
+    {
+        if ($this->appReplaced) {
+            (new \ReflectionProperty(App::class, 'instance'))->setValue(null, $this->previousApp);
+            $this->appReplaced = false;
+        }
+
+        parent::tearDown();
+    }
+
+    private function useApp(array $config = [], ?string $currentUrl = null): App
+    {
+        $instance = new \ReflectionProperty(App::class, 'instance');
+        if (!$this->appReplaced) {
+            $this->previousApp = $instance->getValue();
+            $this->appReplaced = true;
+        }
+        $instance->setValue(null, null);
+
+        $repository = new class($config + ['app.url' => 'https://shop.vn']) {
+            public function __construct(private array $values) {}
+
+            public function get(?string $key = null, mixed $default = null): mixed
+            {
+                return $this->values[$key] ?? $default;
+            }
+        };
+        $app = App::getInstance();
+        $app->singleton('config', static fn() => $repository);
+
+        if ($currentUrl !== null) {
+            $request = new class($currentUrl) extends Request {
+                public function __construct(private string $currentUrl) {}
+
+                public function fullUrl(): string
+                {
+                    return $this->currentUrl;
+                }
+            };
+            $app->singleton(Request::class, static fn() => $request);
+        }
+
+        return $app;
+    }
+
+    /** The URL as the server receives it from a browser. */
+    private function received(Url $url): Url
+    {
+        return Url::parse(\explode('#', $url->toString())[0]);
+    }
+
+    // =========================================================================
+    // Application URLs
+    // =========================================================================
+
+    #[Test]
+    public function current_base_and_url_helper(): void
+    {
+        $this->useApp(currentUrl: 'https://shop.vn/books?page=2');
+
+        $this->assertSame('https://shop.vn', (string) Url::base());
+        $this->assertSame('https://shop.vn/books?page=2', (string) Url::current());
+        $this->assertSame('https://shop.vn/books?page=2', (string) url());
+        $this->assertSame('https://shop.vn/books', (string) url('/books'));
+        $this->assertSame('https://shop.vn/books?page=2', (string) url('/books', ['page' => 2]));
+    }
+
+    public static function applicationPaths(): array
+    {
+        return [
+            'path'             => ['https://h', '/books', 'https://h/books?q=1'],
+            'no slash'         => ['https://h', 'books', 'https://h/books?q=1'],
+            'empty'            => ['https://h/app', '', 'https://h/app?q=1'],
+            'base path'        => ['https://h/app', '/books', 'https://h/app/books?q=1'],
+            'base with slash'  => ['https://h/app/', '/books', 'https://h/app/books?q=1'],
+            'query in path'    => ['https://h', '/books?page=1#top', 'https://h/books?page=1&q=1#top'],
+            'full url'         => ['https://h', 'https://other.com/x?a=1', 'https://other.com/x?a=1&q=1'],
+            'other host'       => ['https://h', '//evil.com/x', 'https://h/evil.com/x?q=1'],
+            'other scheme'     => ['https://h', 'javascript://x/y', 'https://h/javascript://x/y?q=1'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('applicationPaths')]
+    public function to_builds_application_urls(string $base, string $path, string $expected): void
+    {
+        $this->useApp(['app.url' => $base]);
+
+        $this->assertSame($expected, (string) Url::to($path, ['q' => 1]));
+    }
+
+    #[Test]
+    public function secure_url_helper(): void
+    {
+        $this->useApp(['app.url' => 'http://shop.vn']);
+
+        $this->assertSame('https://shop.vn/checkout?a=1', (string) secure_url('/checkout', ['a' => 1]));
+        $this->assertSame('http://shop.vn/checkout', (string) url('/checkout'));
+    }
+
+    #[Test]
+    public function signed_url_helper(): void
+    {
+        $app = $this->useApp(['app.key' => 'secret']);
+        $routes = $this->createStub(RouteCollectionInterfade::class);
+        $routes->method('getUrl')->willReturnCallback(
+            static fn(string $name, array $params) => $name === 'verify' ? 'https://shop.vn/verify/' . $params['user'] : null
+        );
+        $app->singleton(RouteUrlGenerator::class, static fn() => new RouteUrlGenerator($routes));
+
+        $this->assertNull(signed_url('missing'));
+        $this->assertTrue($this->received(signed_url('verify', ['user' => 1]))->hasValidSignature());
+
+        $temporary = signed_url('verify', ['user' => 1], 60);
+        $this->assertTrue($temporary->hasQueryParam('expires'));
+        $this->assertTrue($this->received($temporary)->hasValidSignature());
+        $this->assertFalse(signed_url('verify', ['user' => 1], new \DateTimeImmutable('-1 minute'))->hasValidSignature());
+    }
+
+    #[Test]
+    public function asset_keeps_the_version_of_the_file(): void
+    {
+        $this->useApp(['app.asset_url' => 'https://cdn.vn/static']);
+        $generator = new RouteUrlGenerator($this->createStub(RouteCollectionInterfade::class));
+
+        $this->assertSame('https://cdn.vn/static/js/app.js?v=2', (string) $generator->asset('/js/app.js?v=2'));
+        $this->assertSame('https://cdn.vn/static/js/app.js', (string) $generator->asset('js/app.js'));
+    }
+
+    #[Test]
+    public function is_valid_url(): void
+    {
+        $this->assertTrue(Url::isValidUrl('https://shop.vn/a?b=1'));
+        $this->assertFalse(Url::isValidUrl('abc'));
+        $this->assertFalse(Url::isValidUrl("https://shop.vn\n"));
+        $this->assertFalse(Url::isValidUrl('ftp://shop.vn', ['https']));
+    }
+
+    // =========================================================================
+    // Signatures
+    // =========================================================================
+
+    #[Test]
+    public function signature_is_valid_for_the_url_a_browser_sends(): void
+    {
+        $url = Url::parse('https://shop.vn/p');
+        $urls = [
+            'unicode path'  => $url->withPath('/tải về'),
+            'encoded path'  => $url->withPath('/a%20b'),
+            'dot in name'   => $url->withQueryParam('x.y', 1),
+            'space in name' => $url->withQueryParam('a b', 1),
+            'fragment'      => $url->withFragment('top'),
+            'unicode query' => $url->withQueryParam('q', 'tải về + 100%'),
+            'nested query'  => $url->withQueryParam('f', ['a.b' => [1, 2], 'c' => ['d' => 'e']]),
+            'null and bool' => $url->withQueryParams(['n' => null, 'f' => false, 't' => true]),
+            'duplicates'    => Url::parse('https://shop.vn/p?a=1&a=2&flag'),
+        ];
+
+        foreach ($urls as $name => $case) {
+            $this->assertTrue($this->received($case->signed('k'))->hasValidSignature('k'), $name);
+            $this->assertTrue($this->received($case->signed('k')->signed('k'))->hasValidSignature('k'), "$name signed twice");
+        }
+    }
+
+    #[Test]
+    public function signature_does_not_change_between_versions(): void
+    {
+        // A different value breaks the links already sent to users.
+        $this->assertSame(
+            \hash_hmac('sha256', 'https://shop.vn/verify/1?user=4%202&f%5Ba%5D%5B0%5D=1&flag=', 'k'),
+            Url::parse('https://shop.vn/verify/1?user=4+2&f[a][]=1&flag')->signed('k')->getQueryParam('signature')
+        );
+    }
+
+    #[Test]
+    public function every_change_breaks_the_signature(): void
+    {
+        $signed = Url::parse('https://shop.vn/verify?user=1')->temporarySignedUrl(60, 'k');
+        $changes = [
+            $signed->withPath('/other'), $signed->withHost('evil.com'), $signed->withScheme('http'), $signed->withPort(8080),
+            $signed->withQueryParam('user', 2), $signed->withQueryParam('extra', 1), $signed->withoutQueryParam('expires'),
+            $signed->withQueryParam('expires', \time() + 999999), $signed->withQueryParam('signature', ['x']),
+            $signed->withQueryParam('signature', ''), $signed->withoutQueryParam('signature'),
+            Url::parse(\str_replace('user=1', 'user.=2&user=1', (string) $signed)),
+        ];
+
+        $this->assertTrue($signed->hasValidSignature('k'));
+        foreach ($changes as $index => $changed) {
+            $this->assertFalse($changed->hasValidSignature('k'), "change #$index");
+        }
+    }
+
+    #[Test]
+    public function expiration_that_is_not_a_time_is_rejected(): void
+    {
+        foreach (['never', '99999999999x', ['9999999999']] as $expires) {
+            $signed = Url::parse('https://shop.vn/p')->withQueryParam('expires', $expires)->signed('k');
+            $this->assertFalse($signed->hasValidSignature('k'));
+        }
+    }
+
+    #[Test]
+    public function signing_requires_a_key(): void
+    {
+        $forged = Url::parse('https://shop.vn/p')
+            ->withQueryParam('signature', \hash_hmac('sha256', 'https://shop.vn/p', ''));
+
+        foreach ([[], ['app.key' => '']] as $config) {
+            $this->useApp($config);
+            foreach ([fn() => Url::parse('https://shop.vn/p')->signed(), fn() => $forged->hasValidSignature(), fn() => $forged->hasValidSignature('')] as $call) {
+                try {
+                    $call();
+                    $this->fail('Expected LogicException');
+                } catch (\LogicException $e) {
+                    $this->assertStringContainsString('APP_KEY', $e->getMessage());
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Lossless and safe output
+    // =========================================================================
+
+    #[Test]
+    public function parsed_urls_are_not_altered(): void
+    {
+        $urls = [
+            'https://a.b/?x.y=1&k=2', 'https://a.b/?a=1&a=2', 'https://a.b/?flag', 'https://a.b/?q=a+b', 'https://a.b/?f[]=1',
+            'http://u:p%40w@h/x', 'https://a.b/X#', '//cdn.x/y', '/a:80', 'mailto:a@b.c', 'http://[::1]/a', 'http:///bad', 'a/b',
+        ];
+
+        foreach ($urls as $url) {
+            $this->assertSame($url, (string) Url::parse($url));
+        }
+    }
+
+    #[Test]
+    public function query_names_are_kept(): void
+    {
+        $query = QueryBag::fromString('?x.y=1&a+b=2&f%5Ba.b%5D[]=3&12=n&=skipped&&c=%26%3D');
+
+        $this->assertSame(['x.y' => '1', 'a b' => '2', 'f' => ['a.b' => ['3']], 12 => 'n', 'c' => '&='], $query->all());
+        $this->assertSame(
+            'x.y=1&a%20b=2&f%5Ba.b%5D%5B0%5D=3&12=n&c=%26%3D&z=1',
+            $query->with('z', 1)->toString()
+        );
+    }
+
+    #[Test]
+    public function malformed_bracket_belongs_to_the_name(): void
+    {
+        $query = QueryBag::fromString('a[b=1&%5Bc=2&[]=3&d[]e=4&f[%00]=5&g[h[i]=6');
+
+        $this->assertSame(
+            ['a[b' => '1', '[c' => '2', '[]' => '3', 'd[]e' => '4', "f[\0]" => '5', 'g' => ['h[i' => '6']],
+            $query->all()
+        );
+        $this->assertSame($query->all(), QueryBag::fromString($query->with('a[b', '1')->toString())->all());
+    }
+
+    #[Test]
+    public function numeric_names_are_replaced(): void
+    {
+        $this->assertSame('1=b&x=2', Url::parse('https://a.b/?1=a')->withQueryParams(['1' => 'b', 'x' => 2])->queryString());
+        $this->assertSame([1 => 'b'], QueryBag::fromArray([1 => 'a'])->merge([1 => 'b'])->all());
+    }
+
+    #[Test]
+    public function query_bag_is_stringable(): void
+    {
+        $this->assertSame('a=1&b=x%20y', (string) QueryBag::fromArray(['a' => 1, 'b' => 'x y']));
+    }
+
+    #[Test]
+    public function query_bag_is_json_serializable(): void
+    {
+        $this->assertSame('{"a":1}', \json_encode(QueryBag::fromArray(['a' => 1])));
+    }
+
+    #[Test]
+    public function components_cannot_break_out_of_their_place(): void
+    {
+        $url = Url::parse('https://a.b/p')
+            ->withUser('me@x:y')->withPass('p/w?#%')->withPath('/a?b#c d')->withQuery('q=1#x y')->withFragment('é <');
+
+        $this->assertSame('https://me%40x%3Ay:p%2Fw%3F%23%25@a.b/a%3Fb%23c%20d?q=1%23x%20y#%C3%A9%20%3C', (string) $url);
+
+        $parsed = Url::parse((string) $url);
+        $this->assertSame('a.b', $parsed->host());
+        $this->assertSame('/a%3Fb%23c%20d', $parsed->path());
+        $this->assertSame('1#x y', $parsed->getQueryParam('q'));
+        $this->assertSame('/a?b#c d', $url->path(), 'the accessor returns the given value');
+    }
+
+    #[Test]
+    public function relative_url_never_becomes_another_site(): void
+    {
+        $relative = Url::parse('/x');
+        $paths = [
+            '//evil.com' => '/evil.com', '/\\evil.com' => '/evil.com', '\\\\evil.com' => '/evil.com',
+            "/\t/evil.com" => '/%09/evil.com', 'javascript:alert(1)' => './javascript:alert(1)', 'a/b:c' => 'a/b:c',
+        ];
+
+        foreach ($paths as $path => $expected) {
+            $this->assertSame($expected, (string) $relative->withPath($path));
+        }
+        $this->assertSame('https://a.b/x', (string) Url::create('https', 'a.b', path: 'x'), 'the path does not extend the host');
+    }
+
+    #[Test]
+    public function malformed_url_is_not_valid(): void
+    {
+        $url = Url::parse('http:///bad');
+
+        $this->assertFalse($url->isValid());
+        $this->assertFalse($url->withFragment('x')->isValid());
+        $this->assertTrue($url->withPath('/ok')->isValid());
+    }
+
+    #[Test]
+    public function every_scheme_is_recognized(): void
+    {
+        $schemes = ['http', 'https', 'ftp', 'ftps', 'sftp', 'ws', 'wss', 'mailto', 'tel', 'ssh', 'file'];
+
+        $this->assertSame($schemes, \array_column(Scheme::cases(), 'value'));
+    }
+
+    #[Test]
+    public function to_array_has_every_component(): void
+    {
+        $this->assertSame([
+            'scheme' => 'https', 'host' => 'a.b', 'port' => 8443, 'user' => 'me', 'pass' => 'pw',
+            'path' => '/p', 'query' => ['q' => '1'], 'fragment' => 'top',
+        ], Url::parse('https://me:pw@a.b:8443/p?q=1#top')->toArray());
+    }
+
+    #[Test]
+    public function host_without_scheme_is_relative(): void
+    {
+        $this->assertFalse(Url::parse('//cdn.x/y')->isAbsolute());
+        $this->assertFalse(Url::parse('mailto:a@b.c')->isAbsolute());
+        $this->assertTrue(Url::parse('https://a.b')->isAbsolute());
+    }
+
+    #[Test]
+    public function to_keeps_full_http_and_https_urls(): void
+    {
+        $this->useApp();
+
+        $this->assertSame('http://other.com/x', (string) Url::to('http://other.com/x'));
+        $this->assertSame('https://other.com/x', (string) Url::to('https://other.com/x'));
+        $this->assertSame('https://other.com/x', (string) Url::to('http://other.com/x', secure: true));
+        $this->assertSame('https://shop.vn/a?b=1?c#d#e', (string) Url::to('/a?b=1?c#d#e'));
+    }
+
+    #[Test]
+    public function query_output_formats_do_not_affect_each_other(): void
+    {
+        $query = QueryBag::fromString('a=x+y&b=1');
+
+        $this->assertSame('a=x+y&b=1', $query->toString());
+        $this->assertSame('a=x+y;b=1', $query->toString(QueryBag::ENC_RFC1738, ';'));
+        $this->assertSame('a=x%20y;b=1', $query->toString(separator: ';'));
+        $this->assertSame('a=x+y&b=1', $query->toString());
+
+        $built = QueryBag::fromArray(['a' => 'x y', 'b' => 1]);
+        $this->assertSame('a=x+y&b=1', $built->toString(QueryBag::ENC_RFC1738));
+        $this->assertSame('a=x%20y;b=1', $built->toString(separator: ';'));
+        $this->assertSame('a=x%20y&b=1', $built->toString());
+        $this->assertSame('a=x+y&b=1', $built->toString(QueryBag::ENC_RFC1738));
+    }
+
+    #[Test]
+    public function asset_helper(): void
+    {
+        $modules = new class {
+            public function has(string $module): bool
+            {
+                return $module === 'shop';
+            }
+        };
+        $this->useApp(['app.url' => 'https://shop.vn/app'])->singleton('module.manager', static fn() => $modules);
+
+        $this->assertSame('https://shop.vn/app/assets/shop/js/app.js?v=2', asset('js/app.js?v=2', 'shop'));
+
+        $this->expectException(ModuleNotFound::class);
+        asset('js/app.js', 'missing');
+    }
+
+    #[Test]
+    public function query_value_can_contain_an_equal_sign(): void
+    {
+        $this->assertSame('abc==', Url::parse('https://a.b/?token=abc==&x=1')->getQueryParam('token'));
     }
 }
