@@ -138,7 +138,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      */
     public function classBasename()
     {
-        return new static(class_basename($this->value));
+        return new static(basename(str_replace('\\', '/', $this->value)));
     }
 
     /**
@@ -759,7 +759,10 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
      */
     public function scan($format)
     {
-        return new Collection(sscanf($this->value, $format));
+        $values = sscanf($this->value, $format);
+
+        // Not an array when there is nothing to read
+        return new Collection(is_array($values) ? $values : []);
     }
 
     /**
@@ -1144,7 +1147,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is a valid UUID.
      */
-    public function whenIsUuid(callable $callback, ?callable $default = null): static
+    public function whenIsUuid(callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->isUuid(), $callback, $default);
     }
@@ -1152,7 +1155,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string is a valid ULID.
      */
-    public function whenIsUlid(callable $callback, ?callable $default = null): static
+    public function whenIsUlid(callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->isUlid(), $callback, $default);
     }
@@ -1160,7 +1163,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string starts with a given substring.
      */
-    public function whenStartsWith(string|iterable $needles, callable $callback, ?callable $default = null): static
+    public function whenStartsWith(string|iterable $needles, callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->startsWith($needles), $callback, $default);
     }
@@ -1168,7 +1171,7 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
     /**
      * Execute the given callback if the string matches the given pattern.
      */
-    public function whenTest(string $pattern, callable $callback, ?callable $default = null): static
+    public function whenTest(string $pattern, callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->test($pattern), $callback, $default);
     }

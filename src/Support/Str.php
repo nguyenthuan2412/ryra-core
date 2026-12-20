@@ -3,14 +3,18 @@
 namespace Ryra\Core\Support;
 
 use Ryra\Core\Collection\Collection;
-use Symfony\Component\Uid\Factory\UuidFactory;
+use League\CommonMark\Environment\Environment;
+use League\CommonMark\Extension\GithubFlavoredMarkdownExtension;
+use League\CommonMark\Extension\InlinesOnly\InlinesOnlyExtension;
+use League\CommonMark\GithubFlavoredMarkdownConverter;
+use League\CommonMark\MarkdownConverter;
 use Symfony\Component\Uid\AbstractUid;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\Ulid;
 use voku\helper\ASCII;
+use InvalidArgumentException;
 use DateTimeInterface;
-use JsonException;
 use Traversable;
 use Countable;
 use Throwable;
@@ -187,7 +191,7 @@ class Str
     public static function chopEnd(string $subject, string|array $needle): string
     {
         foreach ((array) $needle as $n) {
-            if (\str_ends_with($subject, $n)) {
+            if ($n !== '' && \str_ends_with($subject, $n)) {
                 return \substr($subject, 0, -\strlen($n));
             }
         }
@@ -395,17 +399,7 @@ class Str
             return false;
         }
 
-        if (\function_exists('json_validate')) {
-            return \json_validate($value, 512);
-        }
-
-        try {
-            \json_decode($value, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return false;
-        }
-
-        return true;
+        return \json_validate($value, 512);
     }
 
     /**
@@ -452,7 +446,11 @@ class Str
      */
     public static function isUuid(mixed $value): bool
     {
-        return Uuid::isValid($value);
+        if ($value instanceof \Stringable) {
+            $value = (string) $value;
+        }
+
+        return \is_string($value) && Uuid::isValid($value);
     }
 
     /**
@@ -677,17 +675,7 @@ class Str
      */
     public static function padBoth(string $value, int $length, string $pad = ' '): string
     {
-        if (\function_exists('mb_str_pad')) {
-            return \mb_str_pad($value, $length, $pad, STR_PAD_BOTH);
-        }
-
-        $short = \max(0, $length - \mb_strlen($value));
-        $shortLeft = \floor($short / 2);
-        $shortRight = \ceil($short / 2);
-
-        return \mb_substr(\str_repeat($pad, $shortLeft), 0, $shortLeft).
-               $value.
-               \mb_substr(\str_repeat($pad, $shortRight), 0, $shortRight);
+        return \mb_str_pad($value, $length, $pad, STR_PAD_BOTH);
     }
 
     /**
@@ -695,13 +683,7 @@ class Str
      */
     public static function padLeft(string $value, int $length, string $pad = ' '): string
     {
-        if (\function_exists('mb_str_pad')) {
-            return \mb_str_pad($value, $length, $pad, STR_PAD_LEFT);
-        }
-
-        $short = \max(0, $length - \mb_strlen($value));
-
-        return \mb_substr(\str_repeat($pad, $short), 0, $short).$value;
+        return \mb_str_pad($value, $length, $pad, STR_PAD_LEFT);
     }
 
     /**
@@ -709,13 +691,7 @@ class Str
      */
     public static function padRight(string $value, int $length, string $pad = ' '): string
     {
-        if (\function_exists('mb_str_pad')) {
-            return \mb_str_pad($value, $length, $pad, STR_PAD_RIGHT);
-        }
-
-        $short = \max(0, $length - \mb_strlen($value));
-
-        return $value.\mb_substr(\str_repeat($pad, $short), 0, $short);
+        return \mb_str_pad($value, $length, $pad, STR_PAD_RIGHT);
     }
 
     /**
@@ -921,7 +897,7 @@ class Str
         string|iterable $replace,
         string|iterable $subject,
         bool $caseSensitive = true
-    ): string
+    ): string|array
     {
         if ($search instanceof Traversable) {
             $search = (new Collection($search))->all();
@@ -1040,10 +1016,14 @@ class Str
         string|iterable $search,
         string|iterable $subject,
         bool $caseSensitive = true
-    ): string
+    ): string|array
     {
         if ($search instanceof Traversable) {
             $search = (new Collection($search))->all();
+        }
+
+        if ($subject instanceof Traversable) {
+            $subject = (new Collection($subject))->all();
         }
 
         return $caseSensitive
@@ -1249,7 +1229,8 @@ class Str
      */
     public static function squish(string $value): string
     {
-        return \preg_replace('~(\s|\x{3164}|\x{1160})+~u', ' ', static::trim($value));
+        return \preg_replace('~(\s|\x{3164}|\x{1160})+~u', ' ', static::trim($value))
+            ?? \preg_replace('~\s+~', ' ', static::trim($value));
     }
 
     /**
@@ -1310,11 +1291,38 @@ class Str
         int|array|null $length = null
     ): string|array
     {
-        if ($length === null) {
-            $length = \strlen($string);
+        if (\is_array($string)) {
+            $position = 0;
+
+            foreach ($string as $key => $value) {
+                $string[$key] = static::substrReplace(
+                    $value,
+                    \is_array($replace) ? (\array_values($replace)[$position] ?? '') : $replace,
+                    \is_array($offset) ? (\array_values($offset)[$position] ?? 0) : $offset,
+                    \is_array($length) ? (\array_values($length)[$position] ?? static::length($value)) : $length
+                );
+                $position++;
+            }
+
+            return $string;
         }
 
-        return \substr_replace($string, $replace, $offset, $length);
+        if (\is_array($offset) || \is_array($length)) {
+            throw new InvalidArgumentException('An array of offsets or lengths needs an array of strings.');
+        }
+
+        // Same rules as substr_replace(), counting characters instead of bytes
+        $size = static::length($string);
+        $start = $offset < 0 ? \max(0, $size + $offset) : \min($offset, $size);
+        $end = match (true) {
+            $length === null => $size,
+            $length < 0 => \max($start, $size + $length),
+            default => \min($size, $start + $length),
+        };
+
+        return static::substr($string, 0, $start)
+            . (\is_array($replace) ? (\array_values($replace)[0] ?? '') : $replace)
+            . static::substr($string, $end);
     }
 
     /**
@@ -1419,9 +1427,9 @@ class Str
     }
 
     /**
-     * Generate a time-ordered UUID.
+     * Generate a time-ordered UUID (version 7).
      *
-     * @return \Ramsey\Uuid\UuidInterface
+     * @return AbstractUid
      */
     public static function orderedUuid()
     {
@@ -1429,18 +1437,7 @@ class Str
             return \call_user_func(static::$uuidFactory);
         }
 
-        $factory = new UuidFactory;
-
-        $factory->setRandomGenerator(new CombGenerator(
-            $factory->getRandomGenerator(),
-            $factory->getNumberConverter()
-        ));
-
-        $factory->setCodec(new TimestampFirstCombCodec(
-            $factory->getUuidBuilder()
-        ));
-
-        return $factory->uuid4();
+        return Uuid::v7();
     }
 
     /**

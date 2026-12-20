@@ -607,7 +607,7 @@ trait EnumeratesValues
      * @param callable $default
      * @return $this
      */
-    public function whenEmpty(callable $callback, ?callable $default = null): static
+    public function whenEmpty(callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->isEmpty(), $callback, $default);
     }
@@ -619,7 +619,7 @@ trait EnumeratesValues
      * @param callable $default
      * @return $this
      */
-    public function whenNotEmpty(callable $callback, ?callable $default = null): static
+    public function whenNotEmpty(callable $callback, ?callable $default = null): mixed
     {
         return $this->when($this->isNotEmpty(), $callback, $default);
     }
@@ -719,7 +719,7 @@ trait EnumeratesValues
     /**
      * Apply the callback if the collection is not empty.
      */
-    public function unlessEmpty(callable $callback, ?callable $default = null): static
+    public function unlessEmpty(callable $callback, ?callable $default = null): mixed
     {
         return $this->whenNotEmpty($callback, $default);
     }
@@ -727,7 +727,7 @@ trait EnumeratesValues
     /**
      * Apply the callback if the collection is empty.
      */
-    public function unlessNotEmpty(callable $callback, ?callable $default = null): static
+    public function unlessNotEmpty(callable $callback, ?callable $default = null): mixed
     {
         return $this->whenEmpty($callback, $default);
     }

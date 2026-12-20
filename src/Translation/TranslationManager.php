@@ -233,6 +233,8 @@ class TranslationManager extends Manager
      */
     public function __call(string $method, array $arguments = [])
     {
+        $this->ensureNotMissingDriver($method);
+
         return $this->translator()->$method(...$arguments);
     }
 }

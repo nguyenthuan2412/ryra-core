@@ -2,6 +2,7 @@
 
 namespace Ryra\Core\Translation\Tests;
 
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Psr\SimpleCache\CacheInterface;
 use Ryra\Core\App;
 use Ryra\Core\Config\Repository;
@@ -250,5 +251,16 @@ class TranslationManagerTest extends TranslationTestCase
         $this->expectException(TranslationException::class);
         $this->expectExceptionMessage('needs the "database" service');
         translator();
+    }
+
+    /** Used to recurse until PHP crashed, hence the separate process. */
+    #[RunInSeparateProcess]
+    public function test_an_unknown_driver_is_an_error_not_a_crash(): void
+    {
+        $this->boot(['driver' => 'typo']);
+
+        $this->expectException(\Error::class);
+        $this->expectExceptionMessage('Driver [typo] is not supported by '.TranslationManager::class);
+        t('messages.welcome');
     }
 }

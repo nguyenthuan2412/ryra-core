@@ -30,6 +30,25 @@ abstract class Manager
 
     public function __call(string $method, array $arguments = [])
     {
+        $this->ensureNotMissingDriver($method);
+
         return $this->driver()->$method(...$arguments);
+    }
+
+    /**
+     * Must come first in every __call() that forwards to the default driver:
+     * driver() ends up there when create{Name}Driver() does not exist, and
+     * asking for the default driver again would never end.
+     */
+    protected function ensureNotMissingDriver(string $method): void
+    {
+        if (preg_match('/^create(.+)Driver$/', $method, $matches)) {
+            throw new \Error(sprintf(
+                'Driver [%s] is not supported by %s: there is no %s() method.',
+                lcfirst($matches[1]),
+                static::class,
+                $method
+            ));
+        }
     }
 }

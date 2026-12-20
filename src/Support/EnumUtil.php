@@ -6,7 +6,16 @@ trait EnumUtil
 {
     public static function in(mixed $value): bool
     {
-        return static::tryFrom($value) !== null;
+        if ($value === null) {
+            return false;
+        }
+
+        try {
+            return static::tryFrom($value) !== null;
+        } catch (\TypeError) {
+            // For example a word for an int enum, or an array
+            return false;
+        }
     }
 
     public static function keyExists(string $key): bool
@@ -31,7 +40,8 @@ trait EnumUtil
 
     public static function search(mixed $value, $strict = false): string|false
     {
-        if (!is_callable($value)) {
+        // A string is always a value, even when a function has that name ("date")
+        if (is_string($value) || !is_callable($value)) {
             if ($strict) {
                 $value = fn ($item) => $item === $value;
             } else {
