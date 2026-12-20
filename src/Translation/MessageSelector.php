@@ -10,58 +10,50 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
      * Supports two formats:
      * 1. Simple pipe-delimited: "apple|apples"
      * 2. Explicit ranges: "{0} No items|{1} One item|[2,*] :count items"
+     *
+     * A count outside every explicit range uses the simple segments, or the
+     * last segment when there are none.
      */
     public function choose(string $message, int|float $count, string $locale): string
     {
-        $segments = explode('|', $message);
+        $simple = [];
+        $text = '';
 
-        // First, check for explicit ranges like {0}, {1}, [2,5], [6,*]
-        foreach ($segments as $segment) {
+        foreach (explode('|', $message) as $segment) {
             $segment = trim($segment);
 
             // Exact match: {0} No items, {1} One item
-            if (preg_match('/^\{(\d+)\}\s*(.*)$/', $segment, $matches)) {
-                if ((int) $matches[1] === (int) $count) {
-                    return trim($matches[2]);
+            if (preg_match('/^\{\s*(-?\d+)\s*\}(.*)$/s', $segment, $matches)) {
+                $text = trim($matches[2]);
+
+                if ($count == (int) $matches[1]) {
+                    return $text;
                 }
+
                 continue;
             }
 
             // Range match: [2,5] Some items, [6,*] Many items
-            if (preg_match('/^\[(\d+),(\d+|\*)\]\s*(.*)$/', $segment, $matches)) {
-                $from = (int) $matches[1];
-                $to = $matches[2] === '*' ? PHP_INT_MAX : (int) $matches[2];
+            if (preg_match('/^\[\s*(-?\d+|\*)\s*,\s*(-?\d+|\*)\s*\](.*)$/s', $segment, $matches)) {
+                $text = trim($matches[3]);
 
-                if ($count >= $from && $count <= $to) {
-                    return trim($matches[3]);
+                if (($matches[1] === '*' || $count >= (int) $matches[1])
+                    && ($matches[2] === '*' || $count <= (int) $matches[2])) {
+                    return $text;
                 }
+
                 continue;
             }
+
+            $simple[] = $segment;
         }
 
-        // Fallback to simple pluralization (segments without explicit ranges)
-        $simpleSegments = array_filter($segments, function ($segment) {
-            $segment = trim($segment);
-            return !preg_match('/^\{|\^\[/', $segment);
-        });
-
-        // If all segments had explicit ranges but none matched, extract just the text
-        if (empty($simpleSegments)) {
-            $simpleSegments = array_map(function ($segment) {
-                $segment = trim($segment);
-                // Remove range prefix if present
-                $segment = preg_replace('/^\{\d+\}\s*/', '', $segment);
-                $segment = preg_replace('/^\[\d+,[\d\*]+\]\s*/', '', $segment);
-                return $segment;
-            }, $segments);
+        if ($simple === []) {
+            return $text;
         }
-
-        $simpleSegments = array_values($simpleSegments);
 
         // Apply CLDR plural rules based on locale
-        $pluralForm = $this->getPluralForm($count, $locale);
-
-        return trim($simpleSegments[$pluralForm] ?? end($simpleSegments));
+        return $simple[$this->getPluralForm($count, $locale)] ?? end($simple);
     }
 
     /**
@@ -73,11 +65,20 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
      */
     protected function getPluralForm(int|float $count, string $locale): int
     {
-        // Normalize count: use absolute integer value
-        $count = abs((int) $count);
-
         // Extract base language code (vi_VN -> vi, en-US -> en)
         $lang = strtolower(preg_replace('/[_-].*/', '', $locale));
+
+        // European Portuguese differs from Brazilian: 0 is plural
+        if ($lang === 'pt' && preg_match('/^pt[_-]pt\b/i', $locale)) {
+            $lang = 'pt_pt';
+        }
+
+        if (is_float($count) && fmod($count, 1.0) !== 0.0) {
+            return $this->getFractionPluralForm(abs($count), $lang);
+        }
+
+        // Normalize count: use absolute integer value
+        $count = abs((int) $count);
 
         return match ($lang) {
             // Languages with no plural form (singular always)
@@ -86,15 +87,15 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
 
             // Two forms: 1 / other
             // English, German, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian, Finnish, Greek, Hebrew, Hungarian, Turkish, etc.
-            'en', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'nb', 'nn', 'fi', 'el', 'he', 'hu', 'tr', 'bg', 'et', 'fo', 'gl', 'lb',
+            'en', 'de', 'es', 'it', 'pt_pt', 'nl', 'sv', 'da', 'no', 'nb', 'nn', 'fi', 'el', 'he', 'hu', 'tr', 'bg', 'et', 'fo', 'gl', 'lb',
             // African languages
-            'af', 'ha', 'ig', 'yo', 'zu', 'xh', 'sw', 'so', 'sn', 'st', 'tn', 'ts', 've', 'ss', 'nd', 'lg', 'rw', 'ny', 'mg', 'ee',
+            'af', 'ha', 'ig', 'yo', 'xh', 'sw', 'so', 'sn', 'st', 'tn', 'ts', 've', 'ss', 'nd', 'lg', 'rw', 'ny', 'ee',
             // South Asian languages
-            'bn', 'pa', 'ta', 'te', 'ml', 'mr', 'ne', 'or', 'si', 'ur', 'as', 'ks', 'sd',
+            'ta', 'te', 'ml', 'mr', 'ne', 'or', 'ur', 'ks', 'sd',
             // Central Asian languages
             'kk', 'ky', 'uz', 'tk', 'ug',
             // Caucasian languages
-            'ka', 'hy', 'az', 'os',
+            'ka', 'az', 'os',
             // Other European languages
             'sq', 'eu', 'ca', 'eo', 'fy', 'ku', 'ckb', 'ast', 'fur', 'gsw', 'rm', 'wae',
             // Pacific/Other languages
@@ -105,8 +106,8 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
             'syr', 'teo', 'tig', 'vun', 'xog' =>
                 ($count == 1) ? 0 : 1,
 
-            // French-style: 0-1 / other (also Hindi, Bangla when using integers)
-            'fr', 'ff', 'kab', 'hi', 'gu', 'kn', 'fa' => ($count == 0 || $count == 1) ? 0 : 1,
+            // French-style: 0-1 / other
+            'fr', 'ff', 'kab', 'pt', 'hy', 'hi', 'gu', 'kn', 'fa', 'bn', 'as', 'zu', 'pa', 'mg', 'si' => ($count == 0 || $count == 1) ? 0 : 1,
 
             // Icelandic: special rule based on mod 10/100
             'is' => $this->getIcelandicPluralForm($count),
@@ -114,7 +115,7 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
             // Macedonian: special rule
             'mk' => $this->getMacedonianPluralForm($count),
 
-            // Filipino/Tagalog: 1,2,3 and ends in 4,6,9 / other
+            // Filipino/Tagalog: everything else / ends in 4,6,9
             'fil', 'tl' => $this->getFilipinoPluralForm($count),
 
             // Russian/Ukrainian/Belarusian/Croatian/Serbian/Bosnian style: 1 / 2-4 / other
@@ -158,6 +159,34 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
 
             // Default: simple two-form (1 / other)
             default => ($count == 1) ? 0 : 1,
+        };
+    }
+
+    /**
+     * Get the plural form index for a count with decimals, such as 1.5.
+     */
+    protected function getFractionPluralForm(float $count, string $lang): int
+    {
+        return match ($lang) {
+            // No plural form; in Filipino a fraction takes the first form
+            'vi', 'zh', 'ja', 'ko', 'th', 'id', 'ms', 'lo', 'km', 'my', 'bo', 'dz', 'fil', 'tl' => 0,
+
+            // Singular below 2: French "1,5 litre"
+            'fr', 'ff', 'kab', 'pt', 'hy' => $count < 2 ? 0 : 1,
+
+            // Singular below 1
+            'hi', 'gu', 'kn', 'fa', 'bn', 'as', 'zu' => $count < 1 ? 0 : 1,
+
+            // The "few" form: Russian "1,5 яблока". CLDR has a form of its own
+            // for this in some of these languages, spelled the same way.
+            'ru', 'uk', 'be', 'hr', 'sr', 'bs', 'pl', 'cs', 'sk', 'ro', 'mo' => 1,
+            'sl', 'lv', 'lt' => 2,
+
+            // "other", the last form
+            'ar', 'cy' => 5,
+            'ga', 'br' => 4,
+            'gd', 'mt' => 3,
+            default => 1,
         };
     }
 
@@ -338,20 +367,11 @@ class MessageSelector implements \Ryra\Core\Contracts\Translation\MessageSelecto
 
     /**
      * Get Filipino/Tagalog plural form.
-     * Forms: one (1,2,3 or ends in 4,6,9 but not 10-19) / other
+     * Forms: one (does not end in 4, 6 or 9) / other (ends in 4, 6 or 9)
      */
     protected function getFilipinoPluralForm(int|float $count): int
     {
-        $count = abs((int) $count);
-        $mod10 = $count % 10;
-        $mod100 = $count % 100;
-
-        if ($count === 1 || $count === 2 || $count === 3 ||
-            (($mod10 === 4 || $mod10 === 6 || $mod10 === 9) && ($mod100 < 10 || $mod100 > 19))) {
-            return 0;
-        }
-
-        return 1;
+        return in_array(abs((int) $count) % 10, [4, 6, 9], true) ? 1 : 0;
     }
 
     /**

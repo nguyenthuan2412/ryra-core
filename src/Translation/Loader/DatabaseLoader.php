@@ -5,6 +5,7 @@ namespace Ryra\Core\Translation\Loader;
 use Ryra\Core\Contracts\Translation\Loader;
 use Ryra\Core\Database\Connection;
 use Ryra\Core\Database\Support\PortableTable;
+use Ryra\Core\Translation\Exceptions\TranslationException;
 
 class DatabaseLoader implements Loader
 {
@@ -49,8 +50,9 @@ class DatabaseLoader implements Loader
             $translations[$row['key']] = $row['value'];
         }
 
-        if (!isset($this->loaded[$locale])) {
-            $this->loaded[$locale] = [];
+        // Not remembered: there is no limit to the names that do not exist
+        if ($translations === []) {
+            return [];
         }
 
         return $this->loaded[$locale][$namespace] = $translations;
@@ -121,6 +123,10 @@ class DatabaseLoader implements Loader
         $rows = [];
 
         foreach ($translations as $key => $value) {
+            if (!is_scalar($value) && !$value instanceof \Stringable) {
+                throw TranslationException::invalidValue((string) $key, $value);
+            }
+
             $rows[] = ['locale' => $locale, 'namespace' => $namespace, 'key' => (string) $key, 'value' => $value];
         }
 
@@ -187,7 +193,8 @@ class DatabaseLoader implements Loader
     }
 
     /**
-     * Import translations from array.
+     * Import translations from array. Only texts are imported: nested arrays
+     * and other values are skipped and not counted.
      *
      * @param string $locale
      * @param string $namespace

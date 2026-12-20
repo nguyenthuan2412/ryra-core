@@ -71,6 +71,11 @@ t('messages.items', ['count' => 5]);   // "5 products"
 t('messages.items', ['count' => $cart->items]); // Passing array/Countable automatically counts
 ```
 
+- Ranges can be open or negative: `[*,-1] ...|{0} ...|[1,*] ...`.
+- When no range matches (for example `1.5` with the text above), the last form is used.
+- Without ranges (`:count apple|:count apples`) the form follows the plural rules of the language. A text taken from the fallback language uses the rules of that language.
+- A `count` that is not a number counts as `0`.
+
 ### In Twig
 
 ```twig
@@ -102,3 +107,21 @@ public function handle(Request $request, Closure $next): Response
     return $next($request);
 }
 ```
+
+`App::setLocale()` outside a request (console commands) applies to the rest of that process and never to requests. `translator()->setDefaultLocale()` and `translator()->setFallback()` apply to **every request of the worker**, so call them only while booting.
+
+## 5. Files of a package
+
+```php
+translator()->addPath($path, 'shop');
+t('shop::admin.title');   // {path}/{locale}/admin.php, key "title"
+```
+
+## 6. Refresh translations
+
+| Call | Clears |
+|---|---|
+| `translator()->flush()` | the memory of the current worker |
+| `app('translation')->flush()` | the same, plus the translation cache (`translation.cache.enabled`) |
+
+Other cached data is never touched. Each worker has its own memory: after changing language files, reload the server so that every worker reads them again.

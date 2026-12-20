@@ -47,7 +47,7 @@ class CachedLoader implements Loader
      */
     public function namespaces(string $locale): array
     {
-        $cacheKey = $this->prefix . 'namespaces:' . $locale;
+        $cacheKey = $this->getNamespacesKey($locale);
 
         $cached = $this->cache->get($cacheKey);
 
@@ -71,22 +71,44 @@ class CachedLoader implements Loader
     }
 
     /**
-     * Flush the cache for specific locale/namespace or all.
+     * Flush cached translations: one group, one locale, or all of them.
+     * Nothing else in the cache store is touched.
+     *
+     * PSR-16 cannot delete by prefix, so flushing a locale (or everything)
+     * stores a new version that becomes part of the cache keys. The old entries
+     * are no longer read and disappear when their TTL ends.
      *
      * @param string|null $locale
-     * @param string|null $namespace
+     * @param string|null $namespace Ignored without a locale
      * @return bool
      */
     public function flush(?string $locale = null, ?string $namespace = null): bool
     {
+        // Otherwise the old texts would be written straight back to the cache
+        $this->clearCache($locale, $locale === null ? null : $namespace);
+
         if ($locale !== null && $namespace !== null) {
+            $this->cache->delete($this->getNamespacesKey($locale));
+
             return $this->cache->delete($this->getCacheKey($locale, $namespace));
         }
 
-        // For full flush, clear all translation cache
-        // Note: This requires pattern-based deletion which may not be available
-        // in all cache drivers. Using clear() as fallback.
-        return $this->cache->clear();
+        // The version has to outlive every entry written before the flush.
+        return $this->cache->set(
+            $this->getVersionKey($locale),
+            bin2hex(random_bytes(8)),
+            $this->ttl > 0 ? $this->ttl + 60 : $this->ttl
+        );
+    }
+
+    /**
+     * Forget what the wrapped loader keeps in memory; the cache store is left alone.
+     */
+    public function clearCache(?string $locale = null, ?string $namespace = null): void
+    {
+        if (method_exists($this->loader, 'clearCache')) {
+            $this->loader->clearCache($locale, $namespace);
+        }
     }
 
     /**
@@ -106,6 +128,36 @@ class CachedLoader implements Loader
      */
     protected function getCacheKey(string $locale, string $namespace): string
     {
-        return $this->prefix . $locale . ':' . $namespace;
+        return $this->prefix . $locale . ':' . $namespace . $this->getVersionSuffix($locale);
+    }
+
+    /**
+     * Get the cache key for the list of namespaces of a locale.
+     */
+    protected function getNamespacesKey(string $locale): string
+    {
+        return $this->prefix . 'namespaces:' . $locale . $this->getVersionSuffix($locale);
+    }
+
+    /**
+     * Get the key holding the version of a locale, or of all translations.
+     */
+    protected function getVersionKey(?string $locale = null): string
+    {
+        return $this->prefix . 'version' . ($locale === null ? '' : ':' . $locale);
+    }
+
+    /**
+     * Get the part of the cache keys that changes with every flush (empty until the first one).
+     */
+    protected function getVersionSuffix(string $locale): string
+    {
+        $suffix = '';
+
+        foreach ($this->cache->getMultiple([$this->getVersionKey(), $this->getVersionKey($locale)], '') as $version) {
+            $suffix .= ':' . $version;
+        }
+
+        return rtrim($suffix, ':');
     }
 }

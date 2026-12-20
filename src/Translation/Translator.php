@@ -6,6 +6,7 @@ use Ryra\Core\Translation\Exceptions\TranslationException;
 use Ryra\Core\Contracts\Translation\MessageSelector;
 use Ryra\Core\Contracts\Translation\Loader;
 use Ryra\Core\Context\Context;
+use Ryra\Core\Coroutine\Coroutine;
 
 class Translator implements \Ryra\Core\Contracts\Translation\Translator
 {
@@ -26,6 +27,25 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
      * @var array<string, array<string, array>>
      */
     protected array $loaded = [];
+
+    /**
+     * Locale set outside a coroutine (console commands, tests), where Context
+     * stores nothing. Requests never see it.
+     */
+    protected ?string $localeOutsideCoroutine = null;
+
+    /**
+     * How many groups without translations to remember, so that keys built
+     * from user input cannot fill the memory of the worker.
+     */
+    protected const MAX_MISSING = 1000;
+
+    /**
+     * Groups known to have no translations: "locale|namespace" => true.
+     *
+     * @var array<string, true>
+     */
+    protected array $missing = [];
 
     /**
      * Key separator for nested keys.
@@ -56,15 +76,13 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     {
         $locale = $locale ?? $this->getLocale();
 
-        // Parse key into namespace and item key
-        [$namespace, $itemKey] = $this->parseKey($key);
-
-        // Try to get translation for current locale
-        $translation = $this->getTranslation($namespace, $itemKey, $locale);
+        $translation = $this->find($key, $locale);
 
         // Fallback to fallback locale if not found
         if ($translation === null && $locale !== $this->fallback) {
-            $translation = $this->getTranslation($namespace, $itemKey, $this->fallback);
+            // From here on the text is in the fallback language, and so are its plural rules
+            $locale = $this->fallback;
+            $translation = $this->find($key, $locale);
         }
 
         // Return key if translation not found
@@ -78,14 +96,8 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
         }
 
         // Auto-pluralize if params has 'count' and translation has '|'
-        if (isset($params['count']) && str_contains($translation, '|')) {
-            $count = $params['count'];
-
-            if (is_array($count) || $count instanceof \Countable) {
-                $count = count($count);
-            }
-
-            $translation = $this->selector->choose($translation, $count, $locale);
+        if (array_key_exists('count', $params) && str_contains($translation, '|')) {
+            $translation = $this->selector->choose($translation, $this->toNumber($params['count']), $locale);
         }
 
         // Replace parameters
@@ -97,18 +109,22 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
      */
     public function has(string $key, ?string $locale = null): bool
     {
-        $translation = $this->get($key, [], $locale);
-        return $translation !== $key;
+        return $this->find($key, $locale ?? $this->getLocale()) !== null
+            || $this->find($key, $this->fallback) !== null;
     }
 
     /**
      * {@inheritdoc}
      *
-     * Gets locale from App (per coroutine via Context).
+     * The locale of the current coroutine, else the default locale.
      */
     public function getLocale(): string
     {
-        return Context::get('__locale', \config('translation.locale', 'vi'));
+        if (Coroutine::id() <= 0) {
+            return $this->localeOutsideCoroutine ?? $this->defaultLocale;
+        }
+
+        return Context::get('__locale', $this->defaultLocale);
     }
 
     /**
@@ -121,6 +137,13 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     public function setLocale(string $locale): void
     {
         $this->validateLocale($locale);
+
+        if (Coroutine::id() <= 0) {
+            $this->localeOutsideCoroutine = $locale;
+
+            return;
+        }
+
         Context::put('__locale', $locale);
     }
 
@@ -154,7 +177,7 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     }
 
     /**
-     * Set the default locale.
+     * Set the default locale, for every request of this worker that does not set its own.
      *
      * @param string $locale
      * @return void
@@ -172,6 +195,8 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     public function addPath(string $path, ?string $namespace = null): void
     {
         $this->loader->addPath($path, $namespace);
+        // Groups loaded before may have more texts in the new path
+        $this->forget();
     }
 
     /**
@@ -179,7 +204,21 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
      */
     public function flush(): void
     {
+        // The loader keeps what it read as well
+        if (method_exists($this->loader, 'clearCache')) {
+            $this->loader->clearCache();
+        }
+
+        $this->forget();
+    }
+
+    /**
+     * Forget the loaded translations.
+     */
+    protected function forget(): void
+    {
         $this->loaded = [];
+        $this->missing = [];
     }
 
     /**
@@ -236,6 +275,44 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
     }
 
     /**
+     * Find the translation of a key in one locale, null if there is none.
+     */
+    protected function find(string $key, string $locale): mixed
+    {
+        // Parse key into namespace and item key
+        [$namespace, $itemKey] = $this->parseKey($key);
+        $translation = $this->getTranslation($namespace, $itemKey, $locale);
+
+        // vendor::file.key, with a path registered by addPath($path, 'vendor')
+        if ($translation === null && str_contains($key, '::') && str_contains($itemKey, $this->keySeparator)) {
+            [$file, $itemKey] = explode($this->keySeparator, $itemKey, 2);
+            $translation = $this->getTranslation($namespace . '::' . $file, $itemKey, $locale);
+        }
+
+        return $translation;
+    }
+
+    /**
+     * Turn the "count" parameter into a number; anything that is not one counts as 0.
+     */
+    protected function toNumber(mixed $count): int|float
+    {
+        if (is_array($count) || $count instanceof \Countable) {
+            return count($count);
+        }
+
+        if ($count instanceof \Stringable) {
+            $count = (string) $count;
+        }
+
+        return match (true) {
+            is_numeric($count) => $count + 0,
+            is_bool($count) => (int) $count,
+            default => 0,
+        };
+    }
+
+    /**
      * Parse the key into namespace and item key.
      *
      * @param string $key
@@ -243,7 +320,7 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
      */
     protected function parseKey(string $key): array
     {
-        // Check if key contains vendor namespace separator (vendor::namespace.key)
+        // Check if key contains the namespace separator (namespace::key)
         if (str_contains($key, '::')) {
             [$namespace, $itemKey] = explode('::', $key, 2);
             return [$namespace, $itemKey];
@@ -282,15 +359,25 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
      */
     protected function loadNamespace(string $namespace, string $locale): void
     {
-        if (isset($this->loaded[$locale][$namespace])) {
+        $missingKey = $locale . '|' . $namespace;
+
+        if (isset($this->loaded[$locale][$namespace]) || isset($this->missing[$missingKey])) {
             return;
         }
 
-        if (!isset($this->loaded[$locale])) {
-            $this->loaded[$locale] = [];
+        $translations = $this->loader->load($locale, $namespace);
+
+        if ($translations !== []) {
+            $this->loaded[$locale][$namespace] = $translations;
+
+            return;
         }
 
-        $this->loaded[$locale][$namespace] = $this->loader->load($locale, $namespace);
+        if (count($this->missing) >= self::MAX_MISSING) {
+            $this->missing = [];
+        }
+
+        $this->missing[$missingKey] = true;
     }
 
     /**
@@ -331,11 +418,11 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
         $replacements = [];
 
         foreach ($params as $key => $value) {
-            // Skip non-scalar values
+            // Count arrays, skip objects that cannot be printed
             if (!is_scalar($value) && !is_null($value)) {
                 if (is_array($value) || $value instanceof \Countable) {
                     $value = count($value);
-                } else {
+                } elseif (!$value instanceof \Stringable) {
                     continue;
                 }
             }
@@ -347,8 +434,8 @@ class Translator implements \Ryra\Core\Contracts\Translation\Translator
 
             // :key format (Laravel style)
             $replacements[':' . $cleanKey] = $value;
-            $replacements[':' . strtoupper($cleanKey)] = strtoupper($value);
-            $replacements[':' . ucfirst($cleanKey)] = ucfirst($value);
+            $replacements[':' . mb_strtoupper($cleanKey)] = mb_strtoupper($value);
+            $replacements[':' . mb_ucfirst($cleanKey)] = mb_ucfirst($value);
 
             // {key} format (common in other frameworks)
             $replacements['{' . $cleanKey . '}'] = $value;

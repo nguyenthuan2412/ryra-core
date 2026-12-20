@@ -3,7 +3,6 @@
 namespace Ryra\Core\Translation\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Ryra\Core\Translation\MessageSelector;
 
@@ -45,9 +44,9 @@ class MessageSelectorTest extends TestCase
         $this->assertSame(':count apples', $this->choose($message, 7));
     }
 
-    public function test_markers_are_removed_when_no_exact_segment_matches(): void
+    public function test_the_last_segment_is_used_when_nothing_matches(): void
     {
-        $this->assertSame('One', $this->choose('{1} One|{2} Two', 9, 'vi'));
+        $this->assertSame('Two', $this->choose('{1} One|{2} Two', 9, 'vi'));
         $this->assertSame('Two', $this->choose('{1} One|{2} Two', 9, 'en'));
     }
 
@@ -90,15 +89,15 @@ class MessageSelectorTest extends TestCase
             'cy' => [0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 5, 6 => 4, 7 => 5],
             'gd' => [0 => 3, 1 => 0, 11 => 0, 2 => 1, 12 => 1, 3 => 2, 10 => 2, 13 => 2, 19 => 2, 20 => 3],
             'mt' => [0 => 1, 1 => 0, 2 => 1, 10 => 1, 11 => 2, 19 => 2, 20 => 3, 101 => 3, 103 => 1, 111 => 2],
-            'fil' => [1 => 0, 2 => 0, 3 => 0, 14 => 1, 16 => 1, 19 => 1, 114 => 1],
-            'tl' => [1 => 0, 2 => 0, 3 => 0, 14 => 1],
+            'fil' => [0 => 0, 1 => 0, 3 => 0, 4 => 1, 5 => 0, 6 => 1, 9 => 1, 10 => 0, 14 => 1, 24 => 1],
+            'tl' => [1 => 0, 4 => 1],
             'br' => [0 => 4, 1 => 0, 2 => 1, 3 => 2, 4 => 2, 5 => 4, 9 => 2, 11 => 4, 12 => 4, 13 => 4, 19 => 4, 21 => 0, 22 => 1, 23 => 2, 71 => 4, 72 => 4, 73 => 4, 79 => 4, 91 => 4, 92 => 4, 93 => 4, 99 => 4, 171 => 4, 1000000 => 3],
         ];
 
         foreach (['vi', 'zh', 'ja', 'ko', 'th', 'id', 'ms', 'lo', 'km', 'my', 'bo', 'dz'] as $locale) {
             $cases[$locale] = $none;
         }
-        foreach (['en', 'de', 'es', 'it', 'nl', 'sv', 'tr', 'xx'] as $locale) {
+        foreach (['en', 'de', 'es', 'it', 'nl', 'sv', 'tr', 'xx', 'pt_PT', 'pt-pt'] as $locale) {
             $cases[$locale] = $two;
         }
         foreach (['ru', 'uk', 'be', 'hr', 'sr', 'bs'] as $locale) {
@@ -113,7 +112,7 @@ class MessageSelectorTest extends TestCase
         foreach (['is', 'mk'] as $locale) {
             $cases[$locale] = $mod;
         }
-        foreach (['fr', 'hi', 'fa', 'ff', 'kab', 'gu', 'kn'] as $locale) {
+        foreach (['fr', 'hi', 'fa', 'ff', 'kab', 'gu', 'kn', 'pt', 'pt_BR', 'hy', 'bn', 'as', 'zu', 'pa', 'mg', 'si'] as $locale) {
             $cases[$locale] = $zeroOne;
         }
 
@@ -137,7 +136,6 @@ class MessageSelectorTest extends TestCase
     }
 
     /** CLDR puts 0 in the singular form for these languages. */
-    #[Group('known-bug')]
     public function test_zero_is_singular_in_languages_where_cldr_says_so(): void
     {
         $wrong = [];
@@ -152,7 +150,6 @@ class MessageSelectorTest extends TestCase
     }
 
     /** CLDR: 1, 2, 3 and every number that does NOT end in 4, 6 or 9 is "one". */
-    #[Group('known-bug')]
     public function test_filipino_plural_rule(): void
     {
         $expected = [0 => 'one', 1 => 'one', 3 => 'one', 4 => 'other', 5 => 'one', 6 => 'other', 9 => 'other', 10 => 'one', 14 => 'other', 24 => 'other'];
@@ -165,7 +162,6 @@ class MessageSelectorTest extends TestCase
         $this->assertSame($expected, $actual);
     }
 
-    #[Group('known-bug')]
     public function test_the_range_marker_never_reaches_the_text(): void
     {
         $this->assertSame('many', $this->choose('{0} none|[2,*] many', 1));
@@ -173,29 +169,89 @@ class MessageSelectorTest extends TestCase
         $this->assertStringNotContainsString('[', $this->choose('[1,2] few|[3,4] more', 9));
     }
 
-    #[Group('known-bug')]
     public function test_spaces_inside_a_range(): void
     {
         $this->assertSame('some', $this->choose('{0} none|[1, *] some', 3));
     }
 
-    #[Group('known-bug')]
     public function test_segments_spanning_several_lines(): void
     {
         $this->assertSame("line 1\nline 2", $this->choose("{0} none|[1,*] line 1\nline 2", 3));
         $this->assertSame("line 1\nline 2", $this->choose("{0} line 1\nline 2|[1,*] some", 0));
     }
 
-    #[Group('known-bug')]
     public function test_a_fraction_does_not_match_an_exact_segment(): void
     {
         $this->assertNotSame('None', $this->choose('{0} None|some|many', 0.5));
         $this->assertNotSame('One', $this->choose('{1} One|some|many', 1.5));
     }
 
-    #[Group('known-bug')]
     public function test_a_fraction_is_plural_in_english(): void
     {
         $this->assertSame('apples', $this->choose('apple|apples', 1.5));
+    }
+
+    /** Two-form languages against the CLDR rules shipped with ICU. */
+    public function test_two_form_languages_match_icu(): void
+    {
+        $locales = ['en', 'de', 'it', 'pt', 'pt_PT', 'pt_BR', 'fr', 'ff', 'kab', 'hy', 'hi', 'gu', 'kn', 'fa', 'bn', 'as', 'zu', 'pa', 'mg', 'si', 'fil'];
+        $counts = [...range(0, 130), 0.5, 1.5, 2.5, 21.5];
+        $wrong = [];
+
+        foreach ($locales as $locale) {
+            $icu = new \MessageFormatter($locale, '{0, plural, one{one} other{other}}');
+
+            foreach ($counts as $count) {
+                if ($this->choose('one|other', $count, $locale) !== $icu->format([$count])) {
+                    $wrong[] = "$locale $count";
+                }
+            }
+        }
+
+        $this->assertSame([], $wrong);
+    }
+
+    public function test_fractions_where_icu_has_a_form_of_its_own(): void
+    {
+        $forms = ['vi' => 0, 'fil' => 0, 'ru' => 1, 'pl' => 1, 'cs' => 1, 'ro' => 1, 'sl' => 2, 'lv' => 2, 'lt' => 2, 'ar' => 5, 'cy' => 5, 'ga' => 4, 'br' => 4, 'gd' => 3, 'mt' => 3];
+
+        foreach ($forms as $locale => $form) {
+            foreach ([1.5, -1.5, 5.5] as $count) {
+                $this->assertSame((string) $form, $this->choose('0|1|2|3|4|5|6', $count, $locale), "$locale $count");
+            }
+        }
+
+        $this->assertSame('one', $this->choose('one|other', 1.0));
+    }
+
+    public function test_counts_outside_every_range(): void
+    {
+        $message = '{0} None|{1} One|[2,*] :count things';
+
+        foreach (['vi', 'en'] as $locale) {
+            foreach ([-1, 0.5, 1.5, -2.5] as $count) {
+                $this->assertSame(':count things', $this->choose($message, $count, $locale));
+            }
+        }
+    }
+
+    public function test_negative_and_open_ranges(): void
+    {
+        $message = '{-1} minus one|[*,-2] less|{0} zero|[1,*] more';
+
+        foreach ([-9 => 'less', -2 => 'less', -1 => 'minus one', 0 => 'zero', 1 => 'more'] as $count => $text) {
+            $this->assertSame($text, $this->choose($message, $count));
+        }
+
+        $this->assertSame('more', $this->choose($message, 1e30));
+    }
+
+    public function test_segments_starting_with_a_placeholder_are_simple(): void
+    {
+        $message = '{0} none|{count} apple|{count} apples';
+
+        $this->assertSame('{count} apple', $this->choose($message, 1));
+        $this->assertSame('{count} apples', $this->choose($message, 4));
+        $this->assertSame('[new] apples', $this->choose('[new] apple|[new] apples', 4));
     }
 }

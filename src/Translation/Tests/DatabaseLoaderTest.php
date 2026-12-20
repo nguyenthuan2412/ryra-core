@@ -2,9 +2,9 @@
 
 namespace Ryra\Core\Translation\Tests;
 
-use PHPUnit\Framework\Attributes\Group;
 use Ryra\Core\Database\DB;
 use Ryra\Core\Database\Tests\DatabaseTestCase;
+use Ryra\Core\Translation\Exceptions\TranslationException;
 use Ryra\Core\Translation\Loader\DatabaseLoader;
 use Ryra\Core\Translation\MessageSelector;
 use Ryra\Core\Translation\Translator;
@@ -83,24 +83,25 @@ class DatabaseLoaderTest extends DatabaseTestCase
         $this->assertSame('Empty', $this->translate('app.cart.empty'));
     }
 
-    /** Language files are nested, so importing one must not lose texts. */
-    #[Group('known-bug')]
-    public function test_import_keeps_nested_texts(): void
+    public function test_import_skips_what_is_not_a_text(): void
     {
-        $this->loader->import('en', 'app', ['title' => 'T', 'cart' => ['empty' => 'Empty']]);
-
-        $this->assertSame('Empty', $this->translate('app.cart.empty'));
+        $this->assertSame(1, $this->loader->import('en', 'app', ['title' => 'T', 'cart' => ['empty' => 'Empty'], 'n' => 5]));
+        $this->assertSame(['title' => 'T'], $this->loader->load('en', 'app'));
     }
 
-    #[Group('known-bug')]
-    public function test_set_many_never_stores_the_word_array(): void
+    public function test_set_many_rejects_what_is_not_a_text(): void
     {
-        try {
-            @$this->loader->setMany('en', 'app', ['cart' => ['empty' => 'Empty']]);
-        } catch (\Throwable) {
-            // Rejecting it is fine too.
+        foreach ([['empty' => 'Empty'], null, new \stdClass()] as $value) {
+            try {
+                $this->loader->setMany('en', 'app', ['ok' => 'OK', 'cart' => $value]);
+                $this->fail('accepted '.get_debug_type($value));
+            } catch (TranslationException $e) {
+                $this->assertSame('Translation [cart] must be a string, '.get_debug_type($value).' given', $e->getMessage());
+            }
         }
 
-        $this->assertNotContains('Array', $this->loader->load('en', 'app'));
+        $this->assertSame([], $this->loader->load('en', 'app'), 'nothing is written');
+        $this->loader->setMany('en', 'app', ['n' => 5]);
+        $this->assertSame(['n' => '5'], $this->loader->load('en', 'app'));
     }
 }

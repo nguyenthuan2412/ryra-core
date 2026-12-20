@@ -13,9 +13,6 @@ use Ryra\Core\Translation\Translator;
 
 /**
  * Gives every test its own App instance and its own temporary "lang" folder.
- *
- * Tests in the "known-bug" group describe the correct behaviour of something
- * that is still broken. Leave them out with: --exclude-group known-bug
  */
 abstract class TranslationTestCase extends TestCase
 {

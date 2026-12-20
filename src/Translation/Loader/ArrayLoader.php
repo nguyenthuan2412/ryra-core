@@ -23,15 +23,8 @@ class ArrayLoader extends AbstractLoader
 
         $translations = [];
 
-        foreach ($this->getPathsForNamespace($namespace) as $path) {
-            $filePath = $this->buildFilePath($path, $locale, $namespace);
-
-            if (file_exists($filePath)) {
-                $translations = array_replace_recursive(
-                    $translations,
-                    $this->readFile($filePath)
-                );
-            }
+        foreach ($this->getFiles($locale, $namespace) as $filePath) {
+            $translations = array_replace_recursive($translations, $this->readFile($filePath));
         }
 
         return $this->cacheTranslations($locale, $namespace, $translations);

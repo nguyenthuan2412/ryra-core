@@ -6,6 +6,7 @@ use Ryra\Core\Support\Manager;
 use Ryra\Core\Contracts\Container\Container;
 use Ryra\Core\Contracts\Config\Repository;
 use Ryra\Core\Contracts\Database\ConnectionManager;
+use Ryra\Core\Translation\Exceptions\TranslationException;
 use Ryra\Core\Translation\Loader\JsonLoader;
 use Ryra\Core\Translation\Loader\ArrayLoader;
 use Ryra\Core\Translation\Loader\DatabaseLoader;
@@ -98,7 +99,7 @@ class TranslationManager extends Manager
         $translator = new Translator(
             $loader,
             new MessageSelector(),
-            $this->config->get('translation.locale', 'en'),
+            $this->config->get('translation.locale', 'vi'),
             $this->config->get('translation.fallback', 'en')
         );
 
@@ -154,6 +155,10 @@ class TranslationManager extends Manager
      */
     public function createDatabaseDriver(): DatabaseLoader
     {
+        if ($this->database === null) {
+            throw TranslationException::databaseNotAvailable();
+        }
+
         $dbConfig = $this->config->get('translation.drivers.database', []);
         $connection = $this->database->getConnection($dbConfig['connection'] ?? null);
 
@@ -201,17 +206,22 @@ class TranslationManager extends Manager
     }
 
     /**
-     * Flush all cached translations.
+     * Flush all cached translations: the cache store, if enabled, and the
+     * memory of this worker. Other workers keep what they have in memory.
      *
      * @return void
      */
     public function flush(): void
     {
-        if ($this->translator !== null) {
-            $this->translator->flush();
+        // The same instance stays in use: t() and the container hold on to it
+        $translator = $this->translator();
+        $loader = $translator->getLoader();
+
+        if ($loader instanceof CachedLoader) {
+            $loader->flush();
         }
 
-        $this->translator = null;
+        $translator->flush();
     }
 
     /**

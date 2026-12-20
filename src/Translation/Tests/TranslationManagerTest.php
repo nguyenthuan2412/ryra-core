@@ -2,13 +2,13 @@
 
 namespace Ryra\Core\Translation\Tests;
 
-use PHPUnit\Framework\Attributes\Group;
 use Psr\SimpleCache\CacheInterface;
 use Ryra\Core\App;
 use Ryra\Core\Config\Repository;
 use Ryra\Core\Contracts\Database\ConnectionManager;
 use Ryra\Core\Contracts\Translation\Translator as TranslatorContract;
 use Ryra\Core\Database\Connection;
+use Ryra\Core\Translation\Exceptions\TranslationException;
 use Ryra\Core\Translation\Loader\ArrayLoader;
 use Ryra\Core\Translation\Loader\CachedLoader;
 use Ryra\Core\Translation\Loader\DatabaseLoader;
@@ -66,6 +66,14 @@ class TranslationManagerTest extends TranslationTestCase
         $this->assertSame('vi', App::getLocale());
     }
 
+    public function test_the_helper_file_can_be_loaded_twice(): void
+    {
+        $this->boot();
+        require dirname(__DIR__).'/functions.php';
+
+        $this->assertSame('Chào An', t('messages.welcome', ['name' => 'An']));
+    }
+
     public function test_the_configuration_reaches_the_translator(): void
     {
         $this->boot(['locale' => 'en', 'fallback' => 'vi', 'available_locales' => ['en', 'vi', 'ja']]);
@@ -88,7 +96,7 @@ class TranslationManagerTest extends TranslationTestCase
 
         $this->assertSame('array', $manager->getDefaultDriver());
         $this->assertSame(['vi', 'en'], $manager->getAvailableLocales());
-        $this->assertSame('en', $manager->translator()->getDefaultLocale());
+        $this->assertSame('vi', $manager->translator()->getDefaultLocale());
         $this->assertSame('en', $manager->translator()->getFallback());
         $this->assertSame('Hi :name', $manager->get('messages.welcome', [], 'en'));
         $this->assertSame(['trans:en:messages' => 3600], $store->ttls);
@@ -185,17 +193,33 @@ class TranslationManagerTest extends TranslationTestCase
         $this->assertInstanceOf(ArrayLoader::class, translator()->getLoader());
     }
 
-    public function test_flush_builds_a_new_translator(): void
+    public function test_flush_keeps_the_translator_everyone_uses(): void
     {
         $this->boot();
-        $this->manager()->flush();
-        $before = $this->manager()->translator();
+        $before = translator();
         $this->manager()->flush();
 
-        $this->assertNotSame($before, $this->manager()->translator());
+        $this->assertSame($before, translator());
+        $this->assertSame($before, $this->manager()->translator());
     }
 
-    #[Group('known-bug')]
+    public function test_flush_clears_the_cache_store(): void
+    {
+        $store = $this->memoryCache();
+        $this->registerCache($store);
+        $store->set('user:1', 'An');
+        $this->boot(['cache' => ['enabled' => true]]);
+        $this->assertSame('Chào :name', t('messages.welcome'));
+
+        $this->writePhp('lang/vi/messages.php', ['welcome' => 'Changed']);
+        translator()->flush();
+        $this->assertSame('Chào :name', t('messages.welcome'), 'flushing the translator only clears the memory');
+        $this->manager()->flush();
+
+        $this->assertSame('Changed', t('messages.welcome'));
+        $this->assertSame('An', $store->get('user:1'));
+    }
+
     public function test_flush_reaches_the_t_helper(): void
     {
         $this->boot();
@@ -207,7 +231,6 @@ class TranslationManagerTest extends TranslationTestCase
         $this->assertSame('Changed', t('messages.welcome'));
     }
 
-    #[Group('known-bug')]
     public function test_each_file_is_read_once(): void
     {
         $GLOBALS['translationFileReads'] = 0;
@@ -220,16 +243,12 @@ class TranslationManagerTest extends TranslationTestCase
         $this->assertSame(1, $reads);
     }
 
-    #[Group('known-bug')]
     public function test_database_driver_without_a_database_explains_the_problem(): void
     {
         $this->boot(['driver' => 'database']);
 
-        try {
-            translator();
-            $this->fail('No exception');
-        } catch (\Throwable $e) {
-            $this->assertStringNotContainsString('on null', $e->getMessage());
-        }
+        $this->expectException(TranslationException::class);
+        $this->expectExceptionMessage('needs the "database" service');
+        translator();
     }
 }

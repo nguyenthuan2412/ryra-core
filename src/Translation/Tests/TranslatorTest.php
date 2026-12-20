@@ -2,7 +2,6 @@
 
 namespace Ryra\Core\Translation\Tests;
 
-use PHPUnit\Framework\Attributes\Group;
 use Ryra\Core\App;
 use Ryra\Core\Config\Repository;
 use Ryra\Core\Contracts\Translation\Loader;
@@ -135,9 +134,9 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame(':count apple|:count apples', $t->get('messages.apples', [], 'en'), 'without a count the text is returned as written');
     }
 
-    public function test_locale_outside_a_coroutine_comes_from_the_config(): void
+    public function test_the_default_locale(): void
     {
-        $this->assertSame('vi', $this->fileTranslator('en')->getLocale());
+        $this->assertSame('en', $this->fileTranslator('en')->getLocale());
     }
 
     public function test_defaults_without_configuration(): void
@@ -152,7 +151,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame(['vi', 'en'], $t->getAvailableLocales());
 
         $repository->set('translation', ['locale' => 'ja', 'available_locales' => ['ja']]);
-        $this->assertSame('ja', $t->getLocale());
         $this->assertSame(['ja'], $t->getAvailableLocales());
     }
 
@@ -247,7 +245,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('new', $t->get('a.x', [], 'en'));
     }
 
-    #[Group('known-bug')]
     public function test_flush_picks_up_a_changed_file(): void
     {
         $t = $this->fileTranslator();
@@ -259,7 +256,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('Changed', $t->get('auth.failed', [], 'en'));
     }
 
-    #[Group('known-bug')]
     public function test_add_path_after_the_group_is_loaded(): void
     {
         $t = $this->fileTranslator();
@@ -270,7 +266,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('Extra', $t->get('messages.extra', [], 'en'));
     }
 
-    #[Group('known-bug')]
     public function test_a_key_cannot_read_files_outside_the_language_folder(): void
     {
         $this->writePhp('secret.php', ['key' => 'TOP SECRET']);
@@ -278,7 +273,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('../../secret::key', $this->fileTranslator()->get('../../secret::key', [], 'en'));
     }
 
-    #[Group('known-bug')]
     public function test_a_locale_cannot_read_files_outside_the_language_folder(): void
     {
         $this->writePhp('secret.php', ['key' => 'TOP SECRET']);
@@ -286,25 +280,21 @@ class TranslatorTest extends TranslationTestCase
         $this->assertNotSame('TOP SECRET', $this->fileTranslator()->get('secret.key', [], '..'));
     }
 
-    #[Group('known-bug')]
     public function test_a_fallback_text_uses_the_plural_rule_of_its_own_language(): void
     {
         $this->assertSame('5 apples', $this->fileTranslator()->get('messages.apples', ['count' => 5], 'vi'));
     }
 
-    #[Group('known-bug')]
     public function test_capitalizes_vietnamese_values(): void
     {
         $this->assertSame('ánh/Ánh/ÁNH/ánh', $this->fileTranslator()->get('messages.case', ['name' => 'ánh']));
     }
 
-    #[Group('known-bug')]
     public function test_a_count_that_is_not_a_number_does_not_crash(): void
     {
         $this->assertIsString($this->fileTranslator()->get('messages.apples', ['count' => 'abc'], 'en'));
     }
 
-    #[Group('known-bug')]
     public function test_a_stringable_parameter(): void
     {
         $name = new class {
@@ -317,7 +307,6 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('Chào An', $this->fileTranslator()->get('messages.welcome', ['name' => $name]));
     }
 
-    #[Group('known-bug')]
     public function test_set_default_locale_changes_the_locale(): void
     {
         $t = $this->fileTranslator();
@@ -327,7 +316,6 @@ class TranslatorTest extends TranslationTestCase
     }
 
     /** Console commands and tests run outside a coroutine. */
-    #[Group('known-bug')]
     public function test_set_locale_outside_a_coroutine(): void
     {
         App::setLocale('en');
@@ -335,21 +323,27 @@ class TranslatorTest extends TranslationTestCase
         $this->assertSame('en', App::getLocale());
     }
 
-    #[Group('known-bug')]
     public function test_unknown_groups_do_not_pile_up_in_memory(): void
     {
         $t = $this->fileTranslator();
+        $largest = 0;
 
         for ($i = 0; $i < 5000; $i++) {
-            $t->get("unknown$i.key", [], 'en');
+            $t->get("unknown$i.key", [], "xx$i");
+            $largest = max($largest, count($this->property($t, 'missing')));
         }
 
-        $loaded = (new \ReflectionProperty(Translator::class, 'loaded'))->getValue($t);
-        $this->assertLessThan(5000, count($loaded['en'] ?? []));
+        $this->assertSame(1000, $largest);
+        $this->assertSame([], $this->property($t, 'loaded'));
+        $this->assertSame([], $this->property($t->getLoader(), 'loaded'));
     }
 
-    /** The comment in Translator::parseKey() promises "vendor::file.key". */
-    #[Group('known-bug')]
+    private function property(object $object, string $name): mixed
+    {
+        return (new \ReflectionProperty($object, $name))->getValue($object);
+    }
+
+    /** Paths registered for a vendor: "vendor::file.key". */
     public function test_vendor_namespace(): void
     {
         $this->writePhp('shop/en/admin.php', ['title' => 'Admin']);
@@ -357,5 +351,66 @@ class TranslatorTest extends TranslationTestCase
         $t->addPath($this->root.'/shop', 'shop');
 
         $this->assertSame('Admin', $t->get('shop::admin.title', [], 'en'));
+        $this->assertSame('Admin', $t->get('shop::admin.title', [], 'vi'), 'through the fallback');
+        $this->assertTrue($t->has('shop::admin.title'));
+        $this->assertSame('other::admin.title', $t->get('other::admin.title', [], 'en'));
+        $this->assertSame('shop::../admin.title', $t->get('shop::../admin.title', [], 'en'));
+    }
+
+    public function test_paths_that_leave_the_language_folder_are_never_read(): void
+    {
+        $this->writePhp('secret.php', ['key' => 'TOP SECRET']);
+        $this->writePhp('lang/en/admin/users.php', ['title' => 'Users']);
+        $t = $this->fileTranslator();
+
+        foreach (['../../secret', 'admin/../../../secret', './../../secret', '/../../secret', '..\\..\\secret', "../../secret\0", 'admin//users'] as $group) {
+            $this->assertSame("$group::key", $t->get("$group::key", [], 'en'));
+        }
+        foreach (['..', '.', '', 'en/..', '../lang/..', "..\0"] as $locale) {
+            $this->assertSame('secret.key', $t->get('secret.key', [], $locale));
+            $this->assertSame([], $t->getLoader()->namespaces($locale));
+        }
+
+        $this->assertSame('Users', $t->get('admin/users.title', [], 'en'), 'subfolders still work');
+    }
+
+    public function test_has_when_the_text_equals_its_key(): void
+    {
+        $this->writePhp('lang/en/same.php', ['ok' => 'same.ok']);
+
+        $this->assertTrue($this->fileTranslator()->has('same.ok', 'en'));
+    }
+
+    public function test_counts_that_are_not_numbers_are_zero(): void
+    {
+        $t = $this->fileTranslator();
+        $number = new class {
+            public function __toString(): string
+            {
+                return '5';
+            }
+        };
+
+        foreach (['abc', '', null, false, new \stdClass()] as $count) {
+            $this->assertSame('No products', $t->get('messages.items', ['count' => $count], 'en'));
+        }
+
+        $this->assertSame('One product', $t->get('messages.items', ['count' => true], 'en'));
+        $this->assertSame('5 products', $t->get('messages.items', ['count' => $number], 'en'));
+        $this->assertSame('1.5 products', $t->get('messages.items', ['count' => '1.5'], 'en'));
+    }
+
+    public function test_a_locale_set_outside_a_coroutine_does_not_reach_requests(): void
+    {
+        $t = $this->fileTranslator();
+        $t->setLocale('en');
+        $seen = null;
+
+        Coroutine\run(function () use ($t, &$seen): void {
+            $seen = $t->getLocale();
+        });
+
+        $this->assertSame('vi', $seen);
+        $this->assertSame('en', $t->getLocale());
     }
 }

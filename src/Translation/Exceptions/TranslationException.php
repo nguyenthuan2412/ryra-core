@@ -57,4 +57,20 @@ class TranslationException extends RuntimeException
     {
         return new static(sprintf('Invalid locale: %s', $locale));
     }
+
+    /**
+     * Create exception for a value that cannot be stored as a text.
+     */
+    public static function invalidValue(string $key, mixed $value): static
+    {
+        return new static(sprintf('Translation [%s] must be a string, %s given', $key, get_debug_type($value)));
+    }
+
+    /**
+     * Create exception for the database driver without a database.
+     */
+    public static function databaseNotAvailable(): static
+    {
+        return new static('The "database" translation driver needs the "database" service, which is not registered');
+    }
 }

@@ -31,7 +31,14 @@ abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\Loader
             $this->paths[$key] = [];
         }
 
-        $this->paths[$key][] = rtrim($path, '/\\');
+        $path = rtrim($path, '/\\');
+
+        // Adding a path again only moves it to the end, where it wins
+        $this->paths[$key] = array_values(array_diff($this->paths[$key], [$path]));
+        $this->paths[$key][] = $path;
+
+        // Groups loaded before may have more texts in the new path
+        $this->loaded = [];
     }
 
     /**
@@ -39,6 +46,10 @@ abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\Loader
      */
     public function namespaces(string $locale): array
     {
+        if (!$this->isSafe($locale)) {
+            return [];
+        }
+
         $namespaces = [];
 
         foreach ($this->paths as $namespace => $paths) {
@@ -48,7 +59,46 @@ abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\Loader
             }
         }
 
-        return array_unique($namespaces);
+        return array_values(array_unique($namespaces));
+    }
+
+    /**
+     * Get the files holding a namespace, in the order they are merged.
+     *
+     * "vendor::file" is the given file in the paths registered for "vendor".
+     *
+     * @return array<string>
+     */
+    protected function getFiles(string $locale, string $namespace): array
+    {
+        $paths = $this->getPathsForNamespace($namespace);
+        $file = $namespace;
+
+        if (str_contains($namespace, '::')) {
+            [$vendor, $file] = explode('::', $namespace, 2);
+            $paths = $this->paths[$vendor] ?? [];
+        }
+
+        if (!$this->isSafe($locale) || !$this->isSafe($file, true)) {
+            return [];
+        }
+
+        $files = array_map(fn (string $path): string => $this->buildFilePath($path, $locale, $file), $paths);
+
+        return array_values(array_filter($files, 'is_file'));
+    }
+
+    /**
+     * Keys and locales may come from user input: never leave the registered paths.
+     * Files may be in subfolders ("admin/users"), locales may not.
+     */
+    protected function isSafe(string $name, bool $allowFolders = false): bool
+    {
+        if (preg_match('/[\\\\\x00]/', $name) || (!$allowFolders && str_contains($name, '/'))) {
+            return false;
+        }
+
+        return array_intersect(explode('/', $name), ['', '.', '..']) === [];
     }
 
     /**
@@ -90,8 +140,9 @@ abstract class AbstractLoader implements \Ryra\Core\Contracts\Translation\Loader
      */
     protected function cacheTranslations(string $locale, string $namespace, array $translations): array
     {
-        if (!isset($this->loaded[$locale])) {
-            $this->loaded[$locale] = [];
+        // Not remembered: there is no limit to the names that do not exist
+        if ($translations === []) {
+            return [];
         }
 
         return $this->loaded[$locale][$namespace] = $translations;
