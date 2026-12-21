@@ -13,7 +13,7 @@ trait Macroable
     /**
      * The registered macros.
      *
-     * @var array<Closure>
+     * @var array<\Closure>
      */
     protected static $macros = [];
 
