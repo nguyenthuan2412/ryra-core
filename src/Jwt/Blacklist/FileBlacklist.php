@@ -5,6 +5,9 @@ namespace Ryra\Core\Jwt\Blacklist;
 use Ryra\Core\Jwt\Exception\JWTException;
 use Ryra\Core\Jwt\Token;
 
+/**
+ * Revoked tokens in a JSON file { jti: exp }, shared by the workers of one machine.
+ */
 class FileBlacklist implements BlacklistInterface
 {
     private string $path;
@@ -30,52 +33,83 @@ class FileBlacklist implements BlacklistInterface
             return;
         }
 
-        $data = $this->read();
-        $data[$jti] = $exp;
-        $this->write($data);
+        $this->update(static function (array $data) use ($jti, $exp): array {
+            $data[$jti] = $exp;
+
+            return $data;
+        });
     }
 
     public function has(Token $token): bool
     {
         $jti = $token->identifiedBy();
-        if ($jti === null) {
+        if ($jti === null || !\is_file($this->path)) {
             return false;
         }
 
-        $data = $this->read();
+        $data = $this->locked(LOCK_SH, fn ($file): array => $this->read($file));
 
-        if (!isset($data[$jti])) {
-            return false;
-        }
-
-        if ($data[$jti] <= \time()) {
-            unset($data[$jti]);
-            $this->write($data);
-            return false;
-        }
-
-        return true;
+        // Expired entries are left to flush(): rewriting here would slow every request down.
+        return isset($data[$jti]) && $data[$jti] > \time();
     }
 
+    /**
+     * Remove entries whose token has expired anyway.
+     */
     public function flush(): void
     {
         $now = \time();
-        $data = \array_filter($this->read(), static fn(int $exp) => $exp > $now);
-        $this->write($data);
+        $this->update(static fn (array $data): array => \array_filter($data, static fn ($exp) => $exp > $now));
     }
 
-    private function read(): array
+    /**
+     * Read, change and write under one lock: another worker cannot lose the change.
+     *
+     * @param \Closure(array): array $change
+     */
+    private function update(\Closure $change): void
     {
-        if (!\file_exists($this->path)) {
-            return [];
+        $this->locked(LOCK_EX, function ($file) use ($change): void {
+            $json = \json_encode($change($this->read($file)));
+            \ftruncate($file, 0);
+            \rewind($file);
+            \fwrite($file, $json);
+            \fflush($file);
+        });
+    }
+
+    private function locked(int $lock, \Closure $callback): mixed
+    {
+        $directory = \dirname($this->path);
+
+        if (!\is_dir($directory) && !@\mkdir($directory, 0775, true) && !\is_dir($directory)) {
+            throw new JWTException("The blacklist directory [$directory] cannot be created.");
         }
 
-        $content = \file_get_contents($this->path);
-        return $content ? (\json_decode($content, true) ?? []) : [];
+        $file = @\fopen($this->path, 'c+');
+
+        if ($file === false) {
+            throw new JWTException("The blacklist file [{$this->path}] cannot be opened.");
+        }
+
+        try {
+            \flock($file, $lock);
+
+            return $callback($file);
+        } finally {
+            \flock($file, LOCK_UN);
+            \fclose($file);
+        }
     }
 
-    private function write(array $data): void
+    /**
+     * @param resource $file
+     */
+    private function read($file): array
     {
-        \file_put_contents($this->path, \json_encode($data), LOCK_EX);
+        \rewind($file);
+        $data = \json_decode((string) \stream_get_contents($file), true);
+
+        return \is_array($data) ? $data : [];
     }
 }

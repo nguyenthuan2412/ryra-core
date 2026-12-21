@@ -18,7 +18,7 @@ class JWTManager
         string $key,
         string|array $algorithms = 'HS256',
         ?string $issuer = null,
-        ?string $audience = null,
+        string|array|null $audience = null,
         int $leeway = 0
     ): Config
     {

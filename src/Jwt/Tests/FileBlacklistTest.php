@@ -102,11 +102,12 @@ class FileBlacklistTest extends TestCase
         $this->assertFalse($this->blacklist()->has($this->token(null, time() + 60)));
     }
 
-    public function test_has_removes_stale_entries(): void
+    public function test_a_stale_entry_does_not_count_and_flush_removes_it(): void
     {
         file_put_contents($this->file, json_encode(['stale' => time() - 5]));
 
         $this->assertFalse($this->blacklist()->has($this->token('stale', time() + 60)));
+        $this->blacklist()->flush();
         $this->assertSame([], $this->readFile());
     }
 

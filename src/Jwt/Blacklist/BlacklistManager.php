@@ -64,7 +64,7 @@ class BlacklistManager
 
     private function createFileDriver(): FileBlacklist
     {
-        $path = env('JWT_BLACKLIST_PATH', storage_path('jwt'));
+        $path = env('JWT_BLACKLIST_PATH') ?? storage_path('jwt');
         return new FileBlacklist($path);
     }
 }

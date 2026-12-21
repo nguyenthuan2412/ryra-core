@@ -9,7 +9,7 @@ use Ryra\Core\Support\Facade;
 
 /**
  * @method static Builder builder()
- * @method static Config config(string $key, string|array $algorithms = 'HS256', ?string $issuer = null, ?string $audience = null, int $leeway = 0)
+ * @method static Config config(string $key, string|array $algorithms = 'HS256', ?string $issuer = null, string|array|null $audience = null, int $leeway = 0)
  * @method static BlacklistInterface blacklist(?string $driver = null)
  *
  * @see \Ryra\Core\Jwt\JWTManager

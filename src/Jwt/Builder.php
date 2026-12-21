@@ -104,9 +104,12 @@ class Builder implements Stringable
         return $this;
     }
 
+    /**
+     * "alg" is always the algorithm of signedWith(): another one would make the token unverifiable.
+     */
     public function getHeader(): array
     {
-        return \array_merge(['typ' => 'JWT', 'alg' => $this->alg], $this->headers);
+        return \array_merge(['typ' => 'JWT', 'alg' => $this->alg], $this->headers, ['alg' => $this->alg]);
     }
 
     public function withClaim(string $name, mixed $value): static

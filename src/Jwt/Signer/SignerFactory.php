@@ -15,17 +15,23 @@ class SignerFactory
         'RS512' => ['rsa', OPENSSL_ALGO_SHA512],
     ];
 
-    public static function make(string $alg)
+    public static function make(string $alg): SignerInterface
     {
-        if (!isset(self::$map[$alg])) {
-            throw new InvalidTokenException('Unsupported algorithm');
-        }
+        [$type, $algo] = self::definition($alg);
 
-        [$type, $algo] = self::$map[$alg];
+        return $type === 'hmac' ? new HmacSigner($algo) : new RsaSigner($algo);
+    }
 
-        return match ($type) {
-            'hmac' => new HmacSigner($algo),
-            'rsa'  => new RsaSigner($algo),
-        };
+    /**
+     * "hmac" or "rsa": a key belongs to one of them only.
+     */
+    public static function family(string $alg): string
+    {
+        return self::definition($alg)[0];
+    }
+
+    private static function definition(string $alg): array
+    {
+        return self::$map[$alg] ?? throw new InvalidTokenException('Unsupported algorithm');
     }
 }
