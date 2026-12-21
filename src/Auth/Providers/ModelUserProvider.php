@@ -92,16 +92,18 @@ class ModelUserProvider implements UserProvider
             return;
         }
 
-        // AbstractHasher only ensures check(), rehashing drivers only have make()/needsRehash().
-        if (!\method_exists($this->hasher, 'make') || !\method_exists($this->hasher, 'needsRehash')) {
-            return;
-        }
-
         if (!$force && !$this->hasher->needsRehash($hashed)) {
             return;
         }
 
-        $this->updateAuthAttribute($user, $user->getAuthPasswordName(), $this->hasher->make($plain));
+        try {
+            $rehashed = $this->hasher->make($plain);
+        } catch (\InvalidArgumentException) {
+            // Bcrypt refuses more than 72 bytes now; the hash made before still works.
+            return;
+        }
+
+        $this->updateAuthAttribute($user, $user->getAuthPasswordName(), $rehashed);
     }
 
     public function updateAuthAttribute(Authenticatable $user, string $key, mixed $value): void

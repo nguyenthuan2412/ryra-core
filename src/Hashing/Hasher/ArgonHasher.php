@@ -2,10 +2,11 @@
 
 namespace Ryra\Core\Hashing\Hasher;
 
-use RuntimeException;
-
 class ArgonHasher extends AbstractHasher
 {
+    /** The algorithm of password_hash(). */
+    protected const string ALGORITHM = PASSWORD_ARGON2I;
+
     public function __construct(
         protected int $memoryCost = PASSWORD_ARGON2_DEFAULT_MEMORY_COST,
         protected int $timeCost = PASSWORD_ARGON2_DEFAULT_TIME_COST,
@@ -14,22 +15,12 @@ class ArgonHasher extends AbstractHasher
 
     /**
      * Hash the given value.
-     * 
-     * @throws \RuntimeException
+     *
+     * @param array{memory_cost?: int, time_cost?: int, threads?: int} $options
      */
     public function make(string $value, array $options = []): string
     {
-        $hash = \password_hash($value, PASSWORD_ARGON2I, [
-            'memory_cost' => $this->memoryCost($options),
-            'time_cost' => $this->timeCost($options),
-            'threads' => $this->threads($options)
-        ]);
-
-        if ($hash === false) {
-            throw new RuntimeException('Argon2 hashing not supported.');
-        }
-
-        return $hash;
+        return \password_hash($value, static::ALGORITHM, $this->options($options));
     }
 
     /**
@@ -37,11 +28,7 @@ class ArgonHasher extends AbstractHasher
      */
     public function needsRehash(string $hashedValue, array $options = []): bool
     {
-        return \password_needs_rehash($hashedValue, PASSWORD_ARGON2I, [
-            'memory_cost' => $this->memoryCost($options),
-            'time_cost' => $this->timeCost($options),
-            'threads' => $this->threads($options)
-        ]);
+        return \password_needs_rehash($hashedValue, static::ALGORITHM, $this->options($options));
     }
 
     public function setThreads(int $threads): static
@@ -64,16 +51,28 @@ class ArgonHasher extends AbstractHasher
 
     public function threads(array $options = []): int
     {
-        return $options['threads'] ?? $this->threads;
+        return (int) ($options['threads'] ?? $this->threads);
     }
 
     public function timeCost(array $options = []): int
     {
-        return $options['time_cost'] ?? $this->timeCost;
+        return (int) ($options['time_cost'] ?? $this->timeCost);
     }
 
     public function memoryCost(array $options = []): int
     {
-        return $options['memory_cost'] ?? $this->memoryCost;
+        return (int) ($options['memory_cost'] ?? $this->memoryCost);
+    }
+
+    /**
+     * @return array{memory_cost: int, time_cost: int, threads: int}
+     */
+    protected function options(array $options): array
+    {
+        return [
+            'memory_cost' => $this->memoryCost($options),
+            'time_cost' => $this->timeCost($options),
+            'threads' => $this->threads($options),
+        ];
     }
 }
