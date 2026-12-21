@@ -20,7 +20,7 @@ use Ryra\Core\Support\Facade;
  * @method static \Ryra\Core\HttpClient\Http withToken(string $token)
  * @method static \Ryra\Core\HttpClient\Http withApiKey(string $key)
  * @method static \Ryra\Core\HttpClient\Http baseUrl(string $url)
- * @method static \Ryra\Core\HttpClient\Http v2()
+ * @method static \Ryra\Core\HttpClient\Http withVersion(float $version)
  * @method static \Ryra\Core\HttpClient\Http attach(string $name, string $path, ?string $mimeType = null, ?string $fileName = null, int $offset = 0, int $length = 0)
  * @method static \Ryra\Core\HttpClient\Http accept(string $type)
  * @method static \Ryra\Core\HttpClient\Http acceptJson()

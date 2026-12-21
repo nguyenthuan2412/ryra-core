@@ -9,13 +9,16 @@ use Ryra\Core\HttpClient\Exception\RequestException;
 
 class Response implements \Ryra\Core\Contracts\HttpClient\Response
 {
-    protected ?array $decoded = null;
+    protected mixed $decoded = null;
+
+    protected bool $isDecoded = false;
 
     public function __construct(protected $swooleClient) {}
 
     public function body(): string
     {
-        return $this->swooleClient->body;
+        // HTTP/2 responses carry the body in "data".
+        return $this->swooleClient->body ?? $this->swooleClient->data ?? '';
     }
 
     public function isJson(): bool
@@ -25,15 +28,16 @@ class Response implements \Ryra\Core\Contracts\HttpClient\Response
 
     public function json($key = null, $default = null): mixed
     {
-        if (!$this->decoded) {
-            $this->decoded = json_decode($this->body(), true);
+        if (!$this->isDecoded) {
+            $this->decoded   = json_decode($this->body(), true);
+            $this->isDecoded = true;
         }
 
         if (is_null($key)) {
             return $this->decoded;
         }
 
-        return Arr::get($this->decoded, $key, $default);
+        return is_array($this->decoded) ? Arr::get($this->decoded, $key, $default) : $default;
     }
 
     public function object(): object|null
@@ -58,7 +62,18 @@ class Response implements \Ryra\Core\Contracts\HttpClient\Response
 
     public function header(string $key): ?string
     {
-        return $this->swooleClient->headers[$key] ?? null;
+        $headers = $this->headers();
+
+        // Swoole lower-cases response header names.
+        return $headers[$key] ?? array_change_key_case($headers)[strtolower($key)] ?? null;
+    }
+
+    /**
+     * The socket error when no HTTP response came back (status 0 or below), otherwise ''.
+     */
+    public function error(): string
+    {
+        return $this->status() > 0 ? '' : (string) ($this->swooleClient->errMsg ?? '');
     }
 
     public function getSwooleClient()
@@ -164,7 +179,8 @@ class Response implements \Ryra\Core\Contracts\HttpClient\Response
 
     public function failed(): bool
     {
-        return $this->serverError() || $this->clientError();
+        // Status 0 or below: connection refused, timed out or reset - no HTTP response at all.
+        return $this->status() <= 0 || $this->serverError() || $this->clientError();
     }
 
     public function offsetExists($offset): bool
@@ -174,7 +190,9 @@ class Response implements \Ryra\Core\Contracts\HttpClient\Response
 
     public function offsetGet($offset): mixed
     {
-        return $this->json()[$offset];
+        $data = $this->json();
+
+        return is_array($data) ? ($data[$offset] ?? null) : null;
     }
 
     public function offsetSet(mixed $offset, mixed $value): void
@@ -190,10 +208,11 @@ class Response implements \Ryra\Core\Contracts\HttpClient\Response
     public function throw(): static
     {
         if ($this->failed()) {
-            throw new RequestException(
-                "HTTP request returned status code {$this->status()}.",
-                $this->status()
-            );
+            $message = $this->status() > 0
+                ? "HTTP request returned status code {$this->status()}."
+                : "HTTP request failed with status code {$this->status()}: {$this->error()}";
+
+            throw new RequestException($message, $this->status());
         }
         return $this;
     }

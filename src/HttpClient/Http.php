@@ -4,10 +4,8 @@ namespace Ryra\Core\HttpClient;
 
 use Ryra\Core\HttpClient\Exception\InvalidUrlException;
 use Ryra\Core\Contracts\HttpClient\Response;
-use Ryra\Core\Contracts\Pool\PoolOption;
 use Ryra\Core\Macro\Macroable;
 use Ryra\Core\Url\Url;
-use Ryra\Core\App;
 use Ryra\Core\Collection\Collection;
 use Ryra\Core\HttpClient\Response as HttpClientResponse;
 use Ryra\Core\Support\Arrayable;
@@ -17,6 +15,9 @@ use Swoole\Coroutine\Http2\Client as Http2Client;
 class Http implements \Ryra\Core\Contracts\HttpClient\Http
 {
     use Macroable;
+
+    /** errno Swoole reports when a socket read times out (Linux ETIMEDOUT). */
+    private const ETIMEDOUT = 110;
 
     protected array $headers = [
         'Content-Type' => 'application/json'
@@ -57,21 +58,6 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
      * remove timeout when streaming or not.
      */
     protected bool $timeoutOverridden = false;
-
-    public function pool(string $name, PoolOption|array|null $options = null): ?static
-    {
-        $poolManager = App::service('pool');
-        if (func_num_args() == 1) {
-            $pool = $poolManager->get($name);
-            if ($pool === null) {
-                throw new \RuntimeException("HTTP connection pool \"{$name}\" is not registered.");
-            }
-            return $pool->get();
-        }
-
-        $poolManager->register($name, $options);
-        return null;
-    }
 
     public function get(string $url, iterable $params = []): Response
     {
@@ -315,14 +301,11 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
 
         // Handler returns false = caller wants to stop: close connection now so server stops sending
         // (with LLM: stop generating tokens, stop charging) instead of reading until the end.
-        $configs['write_func'] = static function ($client, string $data) use ($handler) {
+        // Swoole ignores the callback's return value: only close() stops the transfer.
+        $configs['write_func'] = static function ($client, string $data) use ($handler): void {
             if ($handler($data) === false) {
                 $client->close();
-
-                return false;
             }
-
-            return null;
         };
 
         // Stream can last for minutes (LLM thinks and generates tokens).
@@ -337,8 +320,6 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     protected function sendRequest(string $url, string $method, iterable $params = []): Response
     {
         $params = $params instanceof Arrayable ? $params->toArray() : (new Collection($params))->toArray();
-        $savedBaseUrl = $this->baseUrl;
-        $savedQuery = $this->query;
 
         // Stream request cannot be retried: body fragments have been pushed to the handler,
         // Calling it again will cause the consumer to receive duplicate data.
@@ -348,8 +329,6 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
 
         $attempt = 0;
         do {
-            $this->baseUrl = $savedBaseUrl;
-            $this->query = $savedQuery;
             $attempt++;
 
             $response = $this->followRedirects($url, $method, $params);
@@ -364,21 +343,29 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         } while (true);
     }
 
+    /**
+     * Every request works on local copies of the url, query, headers, auth and files, so a
+     * redirect or a previous request never leaks into the next one.
+     */
     private function followRedirects(string $url, string $method, array $params): Response
     {
-        if (is_null($this->redirectOption)) {
-            return $this->doRequest($url, $method, $params);
-        }
+        $request = [
+            'url'     => $this->resolveUrl($url),
+            'method'  => $method,
+            'params'  => $params,
+            'query'   => $this->query,
+            'headers' => $this->headers,
+            'auth'    => $this->username !== null ? [$this->username, (string) $this->password] : null,
+            'files'   => $this->files,
+        ];
 
+        $maxRedirects  = $this->redirectOption?->max ?? 0;
         $redirectCount = 0;
-        $currentUrl    = $url;
-        $currentMethod = $method;
-        $currentParams = $params;
 
         while (true) {
-            $response = $this->doRequest($currentUrl, $currentMethod, $currentParams);
+            $response = $this->doRequest($request);
 
-            if (!$response->redirect() || $redirectCount >= $this->redirectOption->max) {
+            if (!$response->redirect() || $redirectCount >= $maxRedirects) {
                 return $response;
             }
 
@@ -387,115 +374,200 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
                 return $response;
             }
 
-            // Resolve relative Location to absolute URL
-            $locationUrl = Url::parse($location);
-            if ($locationUrl->isRelative()) {
-                $originUrl = Url::parse($currentUrl)->isRelative()
-                    ? Url::parse(rtrim($this->baseUrl, '/'))->appendPath($currentUrl)
-                    : Url::parse($currentUrl);
-                $locationUrl = $originUrl
-                    ->withPath($locationUrl->path())
-                    ->withQuery($locationUrl->query());
-            }
-            $location = $locationUrl->toString();
+            $location = self::resolveReference($request['url'], $location);
+            $scheme   = strtolower((string) parse_url($location, PHP_URL_SCHEME));
 
-            // Check protocol is allowed
-            if (!in_array($locationUrl->scheme(), $this->redirectOption->protocols)) {
+            if (!in_array($scheme, $this->redirectOption->protocols, true)) {
                 return $response;
             }
 
-            // Fire onRedirect callback
             if ($this->redirectOption->onRedirect) {
                 ($this->redirectOption->onRedirect)($response, $location);
             }
 
-            // Determine method for next request:
             // 303 always → GET; 301/302 non-strict → GET; 307/308 always keep method
             $statusCode = $response->status();
-            if ($statusCode === 303 || (in_array($statusCode, [301, 302]) && !$this->redirectOption->strict)) {
-                $currentMethod = 'GET';
-                $currentParams = [];
+            if ($statusCode === 303 || (in_array($statusCode, [301, 302], true) && !$this->redirectOption->strict)) {
+                $request['method'] = 'GET';
             }
 
-            // Append Referer header if configured
-            if ($this->redirectOption->referer) {
-                $this->headers['Referer'] = $currentUrl;
+            // GET/HEAD params already sit in the query of the URL we were sent to.
+            if (in_array($request['method'], ['GET', 'HEAD'], true)) {
+                $request['params'] = [];
             }
 
-            // Reset so absolute redirect URL is used as-is in doRequest()
-            $this->baseUrl = '';
-            $this->query   = [];
-            $currentUrl    = $location;
+            // Credentials belong to the origin they were given for: never send them to another one.
+            if (!self::sameOrigin($request['url'], $location)) {
+                $request['auth']    = null;
+                $request['headers'] = array_filter(
+                    $request['headers'],
+                    static fn ($key) => !in_array(strtolower($key), ['authorization', 'proxy-authorization', 'cookie'], true),
+                    ARRAY_FILTER_USE_KEY
+                );
+            }
+
+            if ($this->redirectOption->referer && !(self::isHttps($request['url']) && !self::isHttps($location))) {
+                $request['headers']['Referer'] = $request['url'];
+            }
+
+            $request['url']   = $location;
+            $request['query'] = [];
             $redirectCount++;
         }
     }
 
-    private function doRequest(string $url, string $method, array $params): Response
+    private function resolveUrl(string $url): string
     {
-        $trimmedUrl = trim($url);
-        $prefix     = (!empty($this->baseUrl) && strpos($trimmedUrl, '?') !== 0)
-            ? rtrim($this->baseUrl, '/') . '/'
-            : $this->baseUrl;
+        $url = trim($url);
 
-        $fullUrl = $prefix . ltrim($trimmedUrl, '/');
-        $parsed  = Url::parse($fullUrl);
+        if ($this->baseUrl === '' || Url::parse($url)->isAbsolute()) {
+            return $url;
+        }
 
-        if ($parsed->host() === null) {
+        if (str_starts_with($url, '?')) {
+            return $this->baseUrl . $url;
+        }
+
+        // baseUrl() already strips the trailing slash.
+        return $this->baseUrl . '/' . ltrim($url, '/');
+    }
+
+    /**
+     * Resolve a Location header against the URL that returned it (RFC 3986 section 5.2).
+     */
+    private static function resolveReference(string $base, string $reference): string
+    {
+        $reference = trim($reference);
+        $reference = explode('#', $reference)[0];
+
+        if (preg_match('/^[a-z][a-z0-9+.\-]*:/i', $reference)) {
+            return $reference;
+        }
+
+        $parts  = parse_url($base);
+        $scheme = $parts['scheme'];
+
+        if (str_starts_with($reference, '//')) {
+            return $scheme . ':' . $reference;
+        }
+
+        $authority = $scheme . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        $basePath  = $parts['path'] ?? '';
+        $baseQuery = $parts['query'] ?? null;
+
+        [$path, $query] = array_pad(explode('?', $reference, 2), 2, null);
+
+        if ($path === '') {
+            $path  = $basePath === '' ? '/' : $basePath;
+            $query ??= $baseQuery;
+        } elseif (str_starts_with($path, '/')) {
+            $path = self::removeDotSegments($path);
+        } else {
+            $directory = substr($basePath, 0, (int) strrpos($basePath, '/') + 1);
+            $path      = self::removeDotSegments(($directory === '' ? '/' : $directory) . $path);
+        }
+
+        return $authority . $path . ($query !== null ? '?' . $query : '');
+    }
+
+    private static function removeDotSegments(string $path): string
+    {
+        $output = [];
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                if (count($output) > 1) {
+                    array_pop($output);
+                }
+                continue;
+            }
+            $output[] = $segment;
+        }
+
+        $last = basename($path);
+        if ($last === '.' || $last === '..') {
+            $output[] = '';
+        }
+
+        return implode('/', $output);
+    }
+
+    private static function sameOrigin(string $a, string $b): bool
+    {
+        return self::origin($a) === self::origin($b);
+    }
+
+    private static function origin(string $url): array
+    {
+        $parsed = Url::parse($url);
+
+        return [strtolower((string) $parsed->scheme()), strtolower((string) $parsed->host()), $parsed->effectivePort()];
+    }
+
+    private static function isHttps(string $url): bool
+    {
+        return Url::parse($url)->isSecure();
+    }
+
+    /**
+     * @param array{url: string, method: string, params: array, query: array, headers: array, auth: ?array, files: array} $request
+     */
+    private function doRequest(array $request): Response
+    {
+        ['url' => $fullUrl, 'method' => $method, 'params' => $params, 'headers' => $headers, 'files' => $files] = $request;
+
+        $parsed = Url::parse($fullUrl);
+
+        if (!$parsed->isAbsolute()) {
             throw InvalidUrlException::for($fullUrl);
         }
 
         $scheme = $parsed->scheme();
-        if ($scheme !== null && !in_array($scheme, ['http', 'https'], true)) {
+        if (!in_array($scheme, ['http', 'https'], true)) {
             throw InvalidUrlException::unsupportedScheme($scheme, $fullUrl);
         }
 
         $host = $parsed->host();
         $path = $parsed->path() !== '' ? $parsed->path() : '/';
 
-        // The query written in the URL must be kept with all methods. Previously only
-        // combined for GET/HEAD, so POST to ".../path?a=b" completely lost the "?a=b" part.
-        $this->query = array_merge($this->query, $parsed->query()->toArray());
+        // The query written in the URL must be kept with all methods.
+        $query = array_merge($request['query'], $parsed->query()->toArray());
 
-        if (in_array($method, ['GET', 'HEAD'])) {
-            $this->query = array_merge($this->query, $params);
+        if (in_array($method, ['GET', 'HEAD'], true)) {
+            $query = array_merge($query, $params);
         }
 
-        $port        = $parsed->effectivePort() ?? 80;
+        $port        = $parsed->effectivePort();
         $ssl         = $parsed->isSecure();
-        $queryString = !empty($this->query) ? '?' . http_build_query($this->query) : '';
+        $queryString = !empty($query) ? '?' . http_build_query($query) : '';
+        $hasBody     = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($this->version == 2) {
             if (!is_null($this->chunkHandler)) {
                 throw new \RuntimeException('Streaming body is not supported on the HTTP/2 client.');
             }
-            return $this->doRequestHttp2($host, $port, $ssl, $method, $path . $queryString, $params);
+
+            return $this->doRequestHttp2($host, $port, $ssl, $method, $path . $queryString, $hasBody, $params, $headers, $request['auth'], $files);
         }
 
         $swooleClient = $this->buildSwooleClient($host, $port, $ssl);
 
-        $headers = $this->headers;
-        if (!empty($this->files)) {
-            foreach ($this->files as $name => $file) {
-                $swooleClient->addFile(
-                    $file[0],
-                    $name,
-                    $file[1],
-                    $file[2],
-                    $file[3],
-                    $file[4],
-                );
+        if (!empty($files) && $hasBody) {
+            foreach ($files as $name => $file) {
+                $swooleClient->addFile($file[0], $name, $file[1], $file[2], $file[3], $file[4]);
             }
             unset($headers['Content-Type']);
         }
 
         $contentType = $headers['Content-Type'] ?? '';
-        if (in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'])) {
-            if (strpos($contentType, 'application/json') !== false) {
+        if ($hasBody) {
+            if (str_contains($contentType, 'application/json')) {
                 $swooleClient->setData(json_encode($params));
             } elseif (str_contains($contentType, 'multipart/form-data')) {
-                [$body, $boundary] = $this->buildMultipartBody($params);
+                [$body, $boundary] = $this->buildMultipartBody($params, []);
                 $headers['Content-Type'] = "multipart/form-data; boundary={$boundary}";
-                $headers['Content-Length'] = (string) strlen($body);
                 $swooleClient->setData($body);
             } else {
                 $swooleClient->setData($params);
@@ -509,8 +581,8 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         $swooleClient->set($this->buildClientConfigs());
         $swooleClient->setMethod($method);
 
-        if (!empty($this->username)) {
-            $swooleClient->setBasicAuth($this->username, $this->password);
+        if ($request['auth'] !== null) {
+            $swooleClient->setBasicAuth(...$request['auth']);
         }
 
         $swooleClient->execute($path . $queryString);
@@ -519,32 +591,41 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         return new HttpClientResponse($swooleClient);
     }
 
-    private function doRequestHttp2(string $host, int $port, bool $ssl, string $method, string $path, array $params): Response
-    {
+    private function doRequestHttp2(
+        string $host,
+        int $port,
+        bool $ssl,
+        string $method,
+        string $path,
+        bool $hasBody,
+        array $params,
+        array $headers,
+        ?array $auth,
+        array $files,
+    ): Response {
         $client = new Http2Client($host, $port, $ssl);
         $client->set($this->configs);
 
+        // Same status codes as the HTTP/1.1 client: -1 connect failed, -2 timed out, -3 reset by server.
         if (!$client->connect()) {
-            throw new \RuntimeException("Failed to connect to {$host}:{$port} via HTTP/2.");
+            return self::failedResponse(-1, $client);
         }
 
         $request         = new \Swoole\Http2\Request();
         $request->method = $method;
         $request->path   = $path;
 
-        $headers = $this->headers;
-        if (!empty($this->username)) {
-            $headers['Authorization'] = 'Basic ' . base64_encode("{$this->username}:{$this->password}");
+        if ($auth !== null) {
+            $headers['Authorization'] = 'Basic ' . base64_encode("{$auth[0]}:{$auth[1]}");
         }
 
-        if (in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'])) {
-            if (!empty($this->files)) {
-                [$body, $boundary] = $this->buildMultipartBody($params);
-                $headers['Content-Type']   = "multipart/form-data; boundary={$boundary}";
-                $headers['Content-Length'] = (string) strlen($body);
-                $request->data             = $body;
+        if ($hasBody) {
+            $contentType = $headers['Content-Type'] ?? '';
+            if (!empty($files) || str_contains($contentType, 'multipart/form-data')) {
+                [$body, $boundary] = $this->buildMultipartBody($params, $files);
+                $headers['Content-Type'] = "multipart/form-data; boundary={$boundary}";
+                $request->data           = $body;
             } else {
-                $contentType   = $headers['Content-Type'] ?? '';
                 $request->data = str_contains($contentType, 'application/json')
                     ? json_encode($params)
                     : http_build_query($params);
@@ -553,52 +634,48 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
 
         $request->headers = $headers;
 
-        $streamId = $client->send($request);
-        if ($streamId === false) {
-            $client->close();
-            throw new \RuntimeException("Failed to send HTTP/2 request to {$host}:{$port}.");
-        }
-
-        $response = $client->recv();
-        $client->close();
+        $response = $client->send($request) === false ? false : $client->recv();
 
         if ($response === false) {
-            throw new \RuntimeException("HTTP/2 response timed out or failed for {$host}:{$port}.");
+            $failed = self::failedResponse($client->errCode === self::ETIMEDOUT ? -2 : -3, $client);
+            $client->close();
+
+            return $failed;
         }
+
+        $client->close();
 
         return new HttpClientResponse($response);
     }
 
+    private static function failedResponse(int $status, object $client): Response
+    {
+        return new HttpClientResponse((object) [
+            'statusCode' => $status,
+            'errCode'    => $client->errCode,
+            'errMsg'     => $client->errMsg,
+        ]);
+    }
+
     /**
-     * Build your own multipart/form-data body for HTTP/2 (because Swoole Http2Client does not have addFile()).
+     * Build a multipart/form-data body by hand (Swoole Http2Client does not have addFile()).
      * Returns [body_string, boundary].
      */
-    private function buildMultipartBody(array $params): array
+    private function buildMultipartBody(array $params, array $files): array
     {
         $boundary = '----SwooleBoundary' . bin2hex(random_bytes(8));
         $body     = '';
 
-        // Regular text fields
         foreach ($params as $name => $value) {
             $body .= "--{$boundary}\r\n";
             $body .= "Content-Disposition: form-data; name=\"{$name}\"\r\n\r\n";
             $body .= "{$value}\r\n";
         }
 
-        // Attached files
-        foreach ($this->files as $name => [$path, $mimeType, $fileName, $offset, $length]) {
+        foreach ($files as $name => [$path, $mimeType, $fileName, $offset, $length]) {
             $fileName = $fileName !== '' ? $fileName : basename($path);
             $mimeType = $mimeType !== '' ? $mimeType : 'application/octet-stream';
-
-            $fp      = fopen($path, 'rb');
-            if ($fp === false) {
-                throw new \RuntimeException("Cannot open file for upload: \"{$path}\".");
-            }
-            if ($offset > 0) {
-                fseek($fp, $offset);
-            }
-            $content = $length > 0 ? fread($fp, $length) : stream_get_contents($fp);
-            fclose($fp);
+            $content  = file_get_contents($path, false, null, $offset, $length > 0 ? $length : null);
 
             $body .= "--{$boundary}\r\n";
             $body .= "Content-Disposition: form-data; name=\"{$name}\"; filename=\"{$fileName}\"\r\n";

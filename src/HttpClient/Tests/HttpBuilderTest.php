@@ -217,13 +217,28 @@ class HttpBuilderTest extends TestCase
         $this->assertSame(500, $this->prop('retryDelay'));
     }
 
-    public function test_retry_minimum_is_one(): void
+    public function test_retry_requires_at_least_one_attempt(): void
     {
+        $this->expectException(\InvalidArgumentException::class);
         $this->http->retry(0);
-        $this->assertSame(1, $this->prop('maxRetries'));
+    }
 
-        $this->http->retry(-5);
-        $this->assertSame(1, $this->prop('maxRetries'));
+    public function test_retry_rejects_a_negative_delay(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->http->retry(1, -1);
+    }
+
+    public function test_attach_requires_an_existing_file(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->http->attach('f', '/does/not/exist');
+    }
+
+    public function test_attach_rejects_the_same_name_twice(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->http->attach('f', __FILE__)->attach('f', __FILE__);
     }
 
     public function test_retry_default_delay_is_zero(): void
@@ -298,17 +313,17 @@ class HttpBuilderTest extends TestCase
 
     public function test_attach_stores_file_info(): void
     {
-        $this->http->attach('photo', '/tmp/photo.jpg', 'image/jpeg', 'photo.jpg');
+        $this->http->attach('photo', __FILE__, 'image/jpeg', 'photo.jpg');
         $files = $this->prop('files');
         $this->assertArrayHasKey('photo', $files);
-        $this->assertSame('/tmp/photo.jpg', $files['photo'][0]);
+        $this->assertSame(__FILE__, $files['photo'][0]);
         $this->assertSame('image/jpeg', $files['photo'][1]);
         $this->assertSame('photo.jpg', $files['photo'][2]);
     }
 
     public function test_attach_with_optional_params_defaults_to_empty_string(): void
     {
-        $this->http->attach('file', '/tmp/file.txt');
+        $this->http->attach('file', __FILE__);
         $files = $this->prop('files');
         $this->assertSame('', $files['file'][1]); // mimeType
         $this->assertSame('', $files['file'][2]); // fileName
@@ -318,7 +333,7 @@ class HttpBuilderTest extends TestCase
 
     public function test_attach_multiple_files(): void
     {
-        $this->http->attach('file1', '/tmp/a.jpg')->attach('file2', '/tmp/b.jpg');
+        $this->http->attach('file1', __FILE__)->attach('file2', __FILE__);
         $files = $this->prop('files');
         $this->assertCount(2, $files);
         $this->assertArrayHasKey('file1', $files);
@@ -327,7 +342,7 @@ class HttpBuilderTest extends TestCase
 
     public function test_attach_returns_same_instance(): void
     {
-        $this->assertSame($this->http, $this->http->attach('f', '/tmp/f.txt'));
+        $this->assertSame($this->http, $this->http->attach('f', __FILE__));
     }
 
     // =========================================================================

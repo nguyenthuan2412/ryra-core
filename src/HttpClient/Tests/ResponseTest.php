@@ -210,7 +210,7 @@ class ResponseTest extends TestCase
 
     public function test_redirect_for_3xx_range(): void
     {
-        foreach ([301, 302, 307, 308] as $code) {
+        foreach ([300, 301, 302, 307, 308, 399] as $code) {
             $this->assertTrue($this->response('', $code)->redirect(), "Expected redirect for $code");
         }
         $this->assertFalse($this->response('', 200)->redirect());
