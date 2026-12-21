@@ -6,11 +6,14 @@ use Ryra\Core\Coroutine\Exception\BatchException;
 use Ryra\Core\Coroutine\Exception\RunningInNonCoroutineException;
 use Ryra\Core\Coroutine\Exception\CoroutineDestroyedException;
 use Ryra\Core\Coroutine\Exception\RuntimeException;
+use Ryra\Core\Coroutine\Exception\TimeoutException;
 use Ryra\Core\ErrorHandler\Exception\DumperException;
 use Ryra\Core\Context\Context;
+use Ryra\Core\Log\Log;
 use Swoole\Coroutine as SwooleCo;
 use Swoole\Coroutine\WaitGroup;
 use Ryra\Core\App;
+use Throwable;
 
 class Coroutine
 {
@@ -21,9 +24,15 @@ class Coroutine
 
     private ?int $id = null;
 
+    /** Removes the context of a coroutine that ends; one closure for all of them. */
+    private static ?\Closure $cleanup = null;
+
+    /**
+     * A coroutine that runs in the background: nobody can catch its exception.
+     */
     public function __construct(callable $callable)
     {
-        $this->callable = static::wrap($callable);
+        $this->callable = $callable;
     }
 
     public static function create(callable $callable, mixed ...$data): static
@@ -33,63 +42,133 @@ class Coroutine
         return $coroutine;
     }
 
+    /**
+     * Run the tasks at the same time and return their results, with the keys and in the order of the tasks.
+     *
+     * @param float $timeout Seconds, -1 waits for ever. Tasks still running then go on in the background.
+     *
+     * @throws BatchException When a task failed or did not finish in time; it holds the other results
+     */
     public static function batch(array $tasks, float $timeout = -1): array
     {
         $wg = new WaitGroup(count($tasks));
-        $results = [];
+        // Filled in advance, the results keep the order of the tasks.
+        $results = array_fill_keys(array_keys($tasks), null);
         $exceptions = [];
+        $done = [];
+
         foreach ($tasks as $id => $task) {
-            SwooleCo::create(static function () use ($wg, &$results, &$exceptions, $id, $task) {
+            SwooleCo::create(static function () use ($wg, &$results, &$exceptions, &$done, $id, $task) {
+                self::enter();
+
                 try {
-                    $results[$id] = static::wrap($task)();
-                } catch (\Throwable $th) {
+                    $results[$id] = $task();
+                } catch (Throwable $th) {
                     $exceptions[$id] = $th;
-                    $results[$id] = null;
                 } finally {
+                    $done[$id] = true;
                     $wg->done();
                 }
             });
         }
-        $wg->wait($timeout);
 
-        if (!empty($exceptions)) {
-            foreach ($exceptions as $e) {
-                if ($e instanceof DumperException) {
-                    throw $e;
-                }
+        if ($wg->wait($timeout)) {
+            if ($exceptions !== []) {
+                static::throwIfFailed($exceptions, $results);
             }
-            throw new BatchException($exceptions, $results);
+
+            return $results;
         }
 
-        return $results;
+        // Copies: a task that ends later must not change what is reported.
+        $values = $results;
+        $failures = $exceptions;
+
+        foreach ($tasks as $id => $task) {
+            if (!isset($done[$id])) {
+                $failures[$id] = new TimeoutException("Task [$id] did not finish within {$timeout}s.");
+            }
+        }
+
+        static::throwIfFailed($failures, $values);
     }
 
+    /**
+     * Run $fn in $numberCoroutine coroutines at the same time and wait for all of them.
+     *
+     * @throws BatchException When some of them failed, keyed by their number from 0
+     */
     public static function parallel(int $numberCoroutine, callable $fn): void
     {
-        $count = $numberCoroutine;
-        $wg    = new WaitGroup($numberCoroutine);
-        while ($count--) {
-            SwooleCo::create(static function () use ($fn, $wg) {
+        $count = max(0, $numberCoroutine);
+        $wg = new WaitGroup($count);
+        $exceptions = [];
+
+        for ($index = 0; $index < $count; $index++) {
+            SwooleCo::create(static function () use ($fn, $wg, $index, &$exceptions) {
+                self::enter();
+
                 try {
-                    static::wrap($fn)();
+                    $fn();
+                } catch (Throwable $th) {
+                    $exceptions[$index] = $th;
                 } finally {
                     $wg->done();
                 }
             });
         }
+
         $wg->wait();
+
+        if ($exceptions !== []) {
+            ksort($exceptions);
+            static::throwIfFailed($exceptions, []);
+        }
+    }
+
+    /**
+     * @param array<int|string, Throwable> $exceptions
+     */
+    protected static function throwIfFailed(array $exceptions, array $results): never
+    {
+        foreach ($exceptions as $exception) {
+            // dd() in a task shows its dump.
+            if ($exception instanceof DumperException) {
+                throw $exception;
+            }
+        }
+
+        throw new BatchException($exceptions, $results);
     }
 
     public function execute(mixed ...$data): static
     {
-        $this->id = SwooleCo::create($this->callable, ...$data);
+        $callable = $this->callable;
+
+        $id = SwooleCo::create(static function (mixed ...$args) use ($callable): void {
+            self::enter();
+
+            try {
+                $callable(...$args);
+            } catch (Throwable $throwable) {
+                // Uncaught, it would stop the whole process (every request of a worker).
+                static::report($throwable);
+            }
+        }, ...$data);
+
+        if ($id === false) {
+            throw new RuntimeException('The coroutine could not be created (see max_coroutine).');
+        }
+
+        $this->id = $id;
+
         return $this;
     }
 
     public function getId(): int
     {
         if (is_null($this->id)) {
-            throw new RuntimeException('Coroutine was not be executed.');
+            throw new RuntimeException('The coroutine has not been executed.');
         }
         return $this->id;
     }
@@ -149,21 +228,43 @@ class Coroutine
         return SwooleCo::stats();
     }
 
+    /**
+     * Whether the coroutine is running; without an id, whether the code runs in a coroutine.
+     */
     public static function exists(?int $id = null): bool
     {
-        return SwooleCo::exists($id);
+        return $id === null ? SwooleCo::getCid() > 0 : SwooleCo::exists($id);
     }
 
-    protected static function wrap(callable $callable): callable
+    /**
+     * Log an exception that nobody can catch; never throws itself.
+     */
+    protected static function report(Throwable $throwable): void
     {
-        return static function (mixed ...$args) use ($callable) {
-            Context::copy(static::pid(), static::id());
-            App::getInstance()->copyScopedInstances(static::pid(), static::id());
-            static::defer(static function () {
-                Context::delete();
-                App::getInstance()->forgetScopedInstances();
-            });
-            return $callable(...$args);
-        };
+        try {
+            Log::error($throwable);
+        } catch (Throwable) {
+            error_log((string) $throwable);
+        }
+    }
+
+    /**
+     * Give the new coroutine a copy of its parent's context, removed when it ends.
+     */
+    private static function enter(): void
+    {
+        $parent = SwooleCo::getPcid();
+
+        // A coroutine started outside of one (-1) has nothing to copy.
+        if ($parent > 0) {
+            $id = SwooleCo::getCid();
+            Context::copy($parent, $id);
+            App::getInstance()->copyScopedInstances($parent, $id);
+        }
+
+        SwooleCo::defer(self::$cleanup ??= static function (): void {
+            Context::delete();
+            App::getInstance()->forgetScopedInstances();
+        });
     }
 }
