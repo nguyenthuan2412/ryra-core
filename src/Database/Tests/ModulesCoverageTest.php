@@ -247,7 +247,7 @@ class ModulesCoverageTest extends DatabaseTestCase
         $this->assertNull($array['prev_page_url']);
         $this->assertSame('https://app.test/posts?cursor='.urlencode($array['next_cursor']), $array['next_page_url']);
         $this->assertSame($array, $first->jsonSerialize());
-        $this->assertSame([1, 2], array_map(fn ($r) => (int) $r['id'], iterator_to_array($first)));
+        $this->assertSame([1, 2], array_map(fn (array $r) => (int) $r['id'], iterator_to_array($first)));
 
         // The next page cursor comes from the request.
         $this->register('request', $this->fakeRequest(['cursor' => $array['next_cursor']]));
