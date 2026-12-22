@@ -8,7 +8,7 @@ class Attachment
 {
     public ?string $name = null;
 
-    public ?string $mine = null;
+    public ?string $mime = null;
 
     protected function __construct(public mixed $resource) {}
 
@@ -35,9 +35,9 @@ class Attachment
         return $this;
     }
 
-    public function withMime(string $mine): static
+    public function withMime(string $mime): static
     {
-        $this->mine = $mine;
+        $this->mime = $mime;
         return $this;
     }
 }

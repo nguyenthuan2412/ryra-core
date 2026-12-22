@@ -44,7 +44,7 @@ class Envelope
      */
     public function from(Address|string $address, ?string $name = null): static
     {
-        $this->from = is_string($address) ? new Address($address, $name) : $address;
+        $this->from = is_string($address) ? new Address($address, $name ?? '') : $address;
 
         return $this;
     }
@@ -122,6 +122,10 @@ class Envelope
      */
     public function isFrom(string $address, ?string $name = null): bool
     {
+        if (!$this->from instanceof Address) {
+            return false;
+        }
+
         if (is_null($name)) {
             return $this->from->address === $address;
         }

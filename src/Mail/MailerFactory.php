@@ -12,10 +12,15 @@ use Ryra\Core\Contracts\Config\Repository;
 use Ryra\Core\Macro\Macroable;
 use Ryra\Core\Support\Manager;
 use Ryra\Core\Log\Log;
+use Ryra\Core\Pool\Pool;
+use Ryra\Core\Pool\PoolOption;
 
 class MailerFactory extends Manager
 {
     use Macroable;
+
+    /** @var array<string, PooledTransport> One pool per mailer, for the whole worker */
+    protected array $pools = [];
 
     public function __construct(protected Repository $config) {}
 
@@ -26,7 +31,8 @@ class MailerFactory extends Manager
 
     protected function getConfigDriver(string $driver): array
     {
-        return $this->config->get("mail.mailers.$driver");
+        return $this->config->get("mail.mailers.$driver")
+            ?? throw new \InvalidArgumentException("Mailer [$driver] is not configured.");
     }
 
     public function createSmtpDriver(bool $returnMailer = true): Mailer|TransportInterface
@@ -35,17 +41,31 @@ class MailerFactory extends Manager
         $dsn = new Dsn(
             $config['scheme'],
             $config['host'],
-            $config['username'],
-            $config['password']
+            $config['username'] ?? null,
+            $config['password'] ?? null,
+            isset($config['port']) ? (int) $config['port'] : null,
         );
-        $transport = (new EsmtpTransportFactory(logger: Log::get()))->create($dsn);
-        return $this->getMailerOrTransport($transport, $returnMailer);
+        $create = static fn () => (new EsmtpTransportFactory(logger: Log::get()))->create($dsn);
+
+        if (!isset($config['pool'])) {
+            return $this->getMailerOrTransport($create(), $returnMailer);
+        }
+
+        $option = PoolOption::fromArray($config['pool']);
+
+        // A connection idle for longer than max_idle_time is checked with NOOP before it sends.
+        $this->pools['smtp'] ??= new PooledTransport(
+            new Pool(new ConnectionFactory(static fn () => $create()->setPingThreshold((int) $option->getMaxIdleTime())), $option),
+            'smtp',
+        );
+
+        return $this->getMailerOrTransport($this->pools['smtp'], $returnMailer);
     }
 
     public function createMailtrapDriver(bool $returnMailer = true): Mailer|TransportInterface
     {
         $config = $this->getConfigDriver('mailtrap');
-        $dsn = new Dsn($config['scheme'], $config['host']);
+        $dsn = new Dsn($config['scheme'], $config['host'] ?? 'default', $config['key']);
         $transport = (new MailtrapTransportFactory(logger: Log::get()))->create($dsn);
         return $this->getMailerOrTransport($transport, $returnMailer);
     }
@@ -69,7 +89,7 @@ class MailerFactory extends Manager
 
     public function createRoundrobinDriver(): Mailer
     {
-        $drivers = config('mail.mailers.roundrobin');
+        $drivers = $this->getConfigDriver('roundrobin');
         $transports = array_map(function ($driver) {
             return $this->driver($driver, [false]);
         }, $drivers);
