@@ -40,6 +40,10 @@ abstract class AbstractServer
 
     public function start(): bool
     {
+        // Before the workers are made, so it comes above their lines. The port is already open: new Server() binds it.
+        $url = App::baseUrl();
+        (new ConsoleOutput())->writeln("<fg=green>🚀 Start running on [$url]</>");
+
         return $this->swooleServer->start();
     }
 
@@ -93,13 +97,10 @@ abstract class AbstractServer
             \Swoole\Runtime::setHookFlags($hookFlags);
         }
 
-        // The workers start at the same time: the last one shows where the server runs, below their lines.
+        // The workers start at the same time: the last one prints this, below their lines.
         $workers = $server->setting['worker_num'] + ($server->setting['task_worker_num'] ?? 0);
         if ($this->startedWorkers->add() === $workers) {
-            $url = App::baseUrl();
-            (new ConsoleOutput())->writeln(
-                "<fg=green>Start running on [$url]</>\n<fg=yellow;options=bold>Press Ctr+C to stop the server</>"
-            );
+            (new ConsoleOutput())->writeln('<fg=yellow;options=bold>Press Ctr+C to stop the server</>');
         }
     }
 
