@@ -494,11 +494,8 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Get the string matching the given pattern.
-     *
-     * @param  string  $pattern
-     * @return \Illuminate\Support\Collection
      */
-    public function matchAll($pattern)
+    public function matchAll(string $pattern)
     {
         return Str::matchAll($pattern, $this->value);
     }
@@ -753,11 +750,8 @@ class Stringable implements JsonSerializable, ArrayAccess, BaseStringable
 
     /**
      * Parse input from a string to a collection, according to a format.
-     *
-     * @param  string  $format
-     * @return \Illuminate\Support\Collection
      */
-    public function scan($format)
+    public function scan(string $format)
     {
         $values = sscanf($this->value, $format);
 

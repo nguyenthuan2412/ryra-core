@@ -15,7 +15,7 @@ use Ryra\Core\Support\Facade;
  * @method static string getKey()
  * @method static array getAllKeys()
  * @method static array getPreviousKeys()
- * @method static array previousKeys(array $keys)
+ * @method static \Ryra\Core\Encrypter\Encrypter previousKeys(array $keys)
  *
  * @see \Ryra\Core\Encrypter\Encrypter
  */
