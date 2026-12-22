@@ -70,7 +70,6 @@
         "league/flysystem": "^3.0",
         "league/flysystem-aws-s3-v3": "^3.0",
         "elasticsearch/elasticsearch": "^9.0",
-        "godruoyi/php-snowflake": "^3.2",
         "dompdf/dompdf": "^3.1",
         "phpoffice/phpspreadsheet": "^5.1",
         "php-amqplib/php-amqplib": "^3.7"
