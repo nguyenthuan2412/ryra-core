@@ -14,7 +14,8 @@ $server = $mode === 'https'
     : new Swoole\Http\Server('127.0.0.1', (int) $port);
 $server->set([
     'worker_num'          => 1,
-    'open_http2_protocol' => $mode === 'http2',
+    // HTTPS answers HTTP/1.1 and HTTP/2 (ALPN).
+    'open_http2_protocol' => $mode !== 'http1',
     'log_level'           => SWOOLE_LOG_ERROR,
     'http_compression'    => false,
 ] + ($mode === 'https' ? ['ssl_cert_file' => $cert, 'ssl_key_file' => $key] : []));
@@ -26,12 +27,22 @@ $server->on('request', static function ($req, $res) use (&$hits) {
 
     // Seen by HEAD requests too, which get no body.
     $res->header('X-Query', json_encode($req->get ?? []));
+    // Which connection carried the request.
+    $res->header('X-Fd', (string) $req->fd);
 
-    // /hits?key=k counts the calls for k; with fail=N the first N calls answer 503.
+    if ($path === '/setcookie') {
+        $res->cookie('sid', 'secret');
+    }
+
+    if ($path === '/close') {
+        $res->header('Connection', 'close');
+    }
+
+    // /hits?key=k counts the calls for k; with fail=N the first N calls answer 503 (or code=...).
     if ($path === '/hits') {
         $key        = $req->get['key'];
         $hits[$key] = ($hits[$key] ?? 0) + 1;
-        $res->status($hits[$key] <= (int) ($req->get['fail'] ?? 0) ? 503 : 200);
+        $res->status($hits[$key] <= (int) ($req->get['fail'] ?? 0) ? (int) ($req->get['code'] ?? 503) : 200);
         $res->end((string) $hits[$key]);
 
         return;

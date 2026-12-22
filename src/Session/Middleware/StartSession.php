@@ -2,11 +2,12 @@
 
 namespace Ryra\Core\Session\Middleware;
 
-use Ryra\Core\App;
-use Ryra\Core\Date\Date;
-use Ryra\Core\Http\Request;
-use Ryra\Core\Http\Response;
 use Ryra\Core\Session\SessionManager;
+use Ryra\Core\Http\Response;
+use Ryra\Core\Http\Request;
+use Ryra\Core\Date\Date;
+use Ryra\Core\Log\Log;
+use Ryra\Core\App;
 
 /**
  * Note: RouteDispatcher creates middleware once and then reuses it for every worker request,
@@ -50,7 +51,7 @@ class StartSession
         try {
             $session->save();
         } catch (\Throwable $e) {
-            \Ryra\Core\Log\Log::error('Session could not be saved: ' . $e->getMessage());
+            Log::error('Session could not be saved: ' . $e->getMessage());
 
             // The browser keeps its cookie: a new id would point to a session that does not exist.
             return $response;
@@ -59,7 +60,7 @@ class StartSession
         try {
             static::collectGarbage($manager);
         } catch (\Throwable $e) {
-            \Ryra\Core\Log\Log::error('Old sessions could not be deleted: ' . $e->getMessage());
+            Log::error('Old sessions could not be deleted: ' . $e->getMessage());
         }
 
         if ($session->isDestroyed()) {

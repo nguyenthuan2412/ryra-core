@@ -4,6 +4,8 @@ namespace Ryra\Core\Contracts\HttpClient;
 
 interface Http
 {
+    public function pool(string $name, ?callable $configure = null, \Ryra\Core\Contracts\Pool\PoolOption|array $options = []): static;
+
     public function get(string $url, iterable $params = []): Response;
 
     public function post(string $url, iterable $params = []): Response;
@@ -57,7 +59,11 @@ interface Http
         int $length = 0
     ): static;
 
-    public function retry(int $times, int $sleepMs = 0): static;
+    public function retry(int $times, int $sleepMs = 0, ?callable $when = null): static;
+
+    public function withoutVerifying(): static;
+
+    public function withCaFile(string $path): static;
 
     public function withVersion(float $version): static;
 

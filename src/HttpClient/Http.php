@@ -4,7 +4,10 @@ namespace Ryra\Core\HttpClient;
 
 use Ryra\Core\HttpClient\Exception\InvalidUrlException;
 use Ryra\Core\Contracts\HttpClient\Response;
+use Ryra\Core\Contracts\Pool\PoolOption;
 use Ryra\Core\Macro\Macroable;
+use Ryra\Core\Pool\Pool;
+use Ryra\Core\Pool\PoolOption as PoolOptionValue;
 use Ryra\Core\Url\Url;
 use Ryra\Core\Collection\Collection;
 use Ryra\Core\HttpClient\Response as HttpClientResponse;
@@ -32,7 +35,12 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     protected array $configs = [
         'timeout' => 30,
         'connect_timeout' => 5,
+        // Swoole does not verify certificates unless asked. The system CA store is used.
+        'ssl_verify_peer' => true,
     ];
+
+    /** @var (callable(Response, int): bool)|null */
+    protected $retryWhen = null;
 
     protected float $version = 1.1;
 
@@ -47,6 +55,16 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
     protected ?RedirectOption $redirectOption = null;
 
     /**
+     * Pools defined with pool(name, configure): shared by every instance of the worker.
+     *
+     * @var array<string, array{configure: callable, options: PoolOption|array, pool: ?Pool}>
+     */
+    protected static array $pools = [];
+
+    /** @var array{0: Pool, 1: array}|null The pool of this client and the origin it connects to */
+    protected ?array $connectionPool = null;
+
+    /**
      * Handler receives each body piece as soon as the socket reads it (SSE, chunked download).
      *
      * @var (callable(string):void)|null
@@ -58,6 +76,43 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
      * remove timeout when streaming or not.
      */
     protected bool $timeoutOverridden = false;
+
+    /**
+     * Define a pool:  Http::pool('github', fn (Http $http) => $http->baseUrl('https://api.github.com'), ['max_connections' => 20]);
+     * Use it:         Http::pool('github')->get('/users/abc');
+     *
+     * Each use gives a new client set up by $configure, whose requests to the origin of its
+     * baseUrl reuse kept-alive connections. The connections are opened on first use.
+     */
+    public function pool(string $name, ?callable $configure = null, PoolOption|array $options = []): static
+    {
+        if ($configure !== null) {
+            $previous            = static::$pools[$name]['pool'] ?? null;
+            static::$pools[$name] = ['configure' => $configure, 'options' => $options, 'pool' => null];
+            $previous?->close();
+
+            return $this;
+        }
+
+        $definition = static::$pools[$name] ?? throw new \InvalidArgumentException("HTTP pool [{$name}] is not defined.");
+
+        $http = new static();
+        ($definition['configure'])($http);
+
+        if ($http->baseUrl === '') {
+            throw new \LogicException("HTTP pool [{$name}] needs a baseUrl.");
+        }
+
+        $parsed = Url::parse($http->baseUrl);
+        $pool   = static::$pools[$name]['pool'] ??= new Pool(
+            new ConnectionFactory($parsed->host(), $parsed->effectivePort(), $parsed->isSecure()),
+            $definition['options'] instanceof PoolOption ? $definition['options'] : PoolOptionValue::fromArray($definition['options']),
+        );
+
+        $http->connectionPool = [$pool, self::origin($http->baseUrl)];
+
+        return $http;
+    }
 
     public function get(string $url, iterable $params = []): Response
     {
@@ -253,7 +308,15 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         return $this;
     }
 
-    public function retry(int $times, int $sleepMs = 0): static
+    /**
+     * Try a failed request again, up to $times attempts in all.
+     *
+     * By default only what is safe to repeat is retried, so a POST is never sent twice:
+     * - connection failed (status -1): nothing was sent, every method is retried;
+     * - timeout, reset, 5xx, 408, 429: only GET, HEAD, PUT and DELETE (idempotent, RFC 9110).
+     * $when(Response $response, int $attempt): bool replaces this rule; it is asked about failed responses only.
+     */
+    public function retry(int $times, int $sleepMs = 0, ?callable $when = null): static
     {
         if ($times < 1) {
             throw new \InvalidArgumentException("retry() requires at least 1 attempt, {$times} given.");
@@ -263,6 +326,26 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         }
         $this->maxRetries = $times;
         $this->retryDelay = $sleepMs;
+        $this->retryWhen  = $when;
+        return $this;
+    }
+
+    /**
+     * Accept any certificate. Only for development: anyone between you and the server can read
+     * and change the traffic.
+     */
+    public function withoutVerifying(): static
+    {
+        $this->configs['ssl_verify_peer'] = false;
+        return $this;
+    }
+
+    /**
+     * Trust the certificates signed by this CA (PEM file), instead of the system CA store.
+     */
+    public function withCaFile(string $path): static
+    {
+        $this->configs['ssl_cafile'] = $path;
         return $this;
     }
 
@@ -333,7 +416,7 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
 
             $response = $this->followRedirects($url, $method, $params);
 
-            if (!$response->failed() || $attempt >= $this->maxRetries) {
+            if ($attempt >= $this->maxRetries || !$this->shouldRetry($response, $method, $attempt)) {
                 return $response;
             }
 
@@ -341,6 +424,31 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
                 \Swoole\Coroutine::sleep($this->retryDelay / 1000);
             }
         } while (true);
+    }
+
+    private function shouldRetry(Response $response, string $method, int $attempt): bool
+    {
+        if (!$response->failed()) {
+            return false;
+        }
+
+        if ($this->retryWhen !== null) {
+            return (bool) ($this->retryWhen)($response, $attempt);
+        }
+
+        $status = $response->status();
+
+        // The connection could not be opened: the server got nothing.
+        if ($status === -1) {
+            return true;
+        }
+
+        // The server may have done the work already: only repeat what is safe to repeat.
+        if (!in_array($method, ['GET', 'HEAD', 'PUT', 'DELETE'], true)) {
+            return false;
+        }
+
+        return $status < 0 || $status >= 500 || $status === 408 || $status === 429;
     }
 
     /**
@@ -544,16 +652,56 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         $queryString = !empty($query) ? '?' . http_build_query($query) : '';
         $hasBody     = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
+        // Without ssl_host_name Swoole checks the chain but not that the certificate is for this host.
+        $tls = $ssl ? ['ssl_host_name' => $host] : [];
+
         if ($this->version == 2) {
             if (!is_null($this->chunkHandler)) {
                 throw new \RuntimeException('Streaming body is not supported on the HTTP/2 client.');
             }
 
-            return $this->doRequestHttp2($host, $port, $ssl, $method, $path . $queryString, $hasBody, $params, $headers, $request['auth'], $files);
+            return $this->doRequestHttp2($host, $port, $ssl, $method, $path . $queryString, $hasBody, $params, $headers, $request['auth'], $files, $tls);
         }
 
-        $swooleClient = $this->buildSwooleClient($host, $port, $ssl);
+        // A pool keeps connections to the origin of its baseUrl. Streams are not pooled: Swoole
+        // keeps write_func on the client for good.
+        $pool = $this->connectionPool !== null
+            && is_null($this->chunkHandler)
+            && $this->connectionPool[1] === self::origin($fullUrl)
+            ? $this->connectionPool[0]
+            : null;
 
+        $swooleClient = $pool?->get() ?? $this->buildSwooleClient($host, $port, $ssl);
+
+        try {
+            $this->execute($swooleClient, $method, $path . $queryString, $hasBody, $params, $headers, $request['auth'], $files, $tls);
+        } finally {
+            if ($pool === null || $swooleClient->statusCode < 0) {
+                // A pooled client reconnects by itself on its next request.
+                $swooleClient->close();
+            }
+
+            if ($pool !== null) {
+                // The pool gives the client to another coroutine: the response must not read it.
+                $response = self::snapshot($swooleClient);
+                $pool->release($swooleClient);
+            }
+        }
+
+        return new HttpClientResponse($response ?? $swooleClient);
+    }
+
+    private function execute(
+        Client $swooleClient,
+        string $method,
+        string $path,
+        bool $hasBody,
+        array $params,
+        array $headers,
+        ?array $auth,
+        array $files,
+        array $tls,
+    ): void {
         if (!empty($files) && $hasBody) {
             foreach ($files as $name => $file) {
                 $swooleClient->addFile($file[0], $name, $file[1], $file[2], $file[3], $file[4]);
@@ -574,21 +722,28 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
             }
         }
 
-        if (!empty($headers)) {
-            $swooleClient->setHeaders($headers);
+        // A header, not setBasicAuth(): Swoole keeps that one on the client and it cannot be removed.
+        if ($auth !== null) {
+            $headers['Authorization'] = 'Basic ' . base64_encode("{$auth[0]}:{$auth[1]}");
         }
 
-        $swooleClient->set($this->buildClientConfigs());
+        $swooleClient->setHeaders($headers);
+        $swooleClient->set($this->buildClientConfigs() + $tls);
         $swooleClient->setMethod($method);
+        $swooleClient->execute($path);
+    }
 
-        if ($request['auth'] !== null) {
-            $swooleClient->setBasicAuth(...$request['auth']);
-        }
-
-        $swooleClient->execute($path . $queryString);
-        $swooleClient->close();
-
-        return new HttpClientResponse($swooleClient);
+    private static function snapshot(Client $client): object
+    {
+        return (object) [
+            'statusCode' => $client->statusCode,
+            'headers'    => $client->headers ?? [],
+            'body'       => $client->body,
+            'cookies'            => $client->cookies ?? [],
+            'set_cookie_headers' => $client->set_cookie_headers ?? [],
+            'errCode'    => $client->errCode,
+            'errMsg'     => $client->errMsg,
+        ];
     }
 
     private function doRequestHttp2(
@@ -602,9 +757,10 @@ class Http implements \Ryra\Core\Contracts\HttpClient\Http
         array $headers,
         ?array $auth,
         array $files,
+        array $tls,
     ): Response {
         $client = new Http2Client($host, $port, $ssl);
-        $client->set($this->configs);
+        $client->set($this->configs + $tls);
 
         // Same status codes as the HTTP/1.1 client: -1 connect failed, -2 timed out, -3 reset by server.
         if (!$client->connect()) {
