@@ -351,7 +351,7 @@ class SnowflakeTest extends TestCase
 
             return $counters->sequence($time);
         });
-        $last = null;
+        $last = '';
 
         \Swoole\Coroutine\run(function () use ($snowflake, $clock, &$last) {
             \Swoole\Coroutine::create(fn () => $snowflake->id());
