@@ -2,6 +2,9 @@
 
 namespace Ryra\Core\ErrorHandler\ErrorRenderer;
 
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Output\ConsoleOutput;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\VarDumper\VarDumper;
 use Ryra\Core\App;
 use Ryra\Core\ErrorHandler\Exception\DumperException;
@@ -9,7 +12,7 @@ use Ryra\Core\Log\Log;
 
 class CliErrorRenderer
 {
-    public static function render(\Throwable $throwable): void
+    public static function render(\Throwable $throwable, OutputInterface $output = new ConsoleOutput()): void
     {
         if ($throwable instanceof DumperException) {
             foreach ($throwable->vars as $k => $v) {
@@ -52,64 +55,53 @@ class CliErrorRenderer
             $errtype = get_class($throwable);
         }
 
-        $contentError = "";
         $errline = $throwable->getLine();
+        $lines = [
+            self::style($errtype, 'bg=red;options=bold'),
+            '',
+            self::style($throwable->getMessage(), 'options=bold'),
+            '',
+            'at ' . self::style("{$throwable->getFile()}:{$errline}", 'fg=yellow'),
+        ];
+
         // The code of an eval() has no file.
         $data = is_file($throwable->getFile()) ? file($throwable->getFile()) : [];
         $endLine = min(count($data), $errline + 5);
+        $width = strlen((string) $endLine);
         for ($line = max(1, $errline - 5); $line <= $endLine; $line++) {
-            $strline = str_replace(' ', '&nbsp;', str_pad($line, strlen($endLine), ' ', STR_PAD_LEFT));
-            $lineContent = str_replace([' ', "\t"], ['&nbsp;', '&nbsp;&nbsp;&nbsp;&nbsp;'], self::escape(rtrim($data[$line - 1])));
-            $contentError .= $line === $errline
-                ? "<div class='text-red-500'>≫&nbsp;&nbsp;$strline|$lineContent</div>"
-                : "<div>&nbsp;&nbsp;&nbsp;$strline|$lineContent</div>";
+            $code = str_pad((string) $line, $width, ' ', STR_PAD_LEFT) . '|' . str_replace("\t", '    ', rtrim($data[$line - 1]));
+            $lines[] = $line === $errline ? self::style("≫  $code", 'fg=red') : self::style("   $code", 'fg=white');
         }
+        if ($data === []) {
+            $lines[] = '';
+        }
+        $lines[] = '';
+
         $backtrace = array_slice($throwable->getTrace(), 0, 3);
-        $traceHtml = null;
-        if (!empty($backtrace)) {
-            $traceHtml = <<<HTML
-                <div>&nbsp;&nbsp;&nbsp;Exception trace:</div>
-            HTML;
+        if ($backtrace !== []) {
+            $lines[] = '   Exception trace:';
             foreach ($backtrace as $index => $trace) {
-                $index += 1;
-                if (!empty($trace['class'])) {
-                    $func = "{$trace['class']}::{$trace['function']}";
-                } else {
-                    $func = $trace['function'];
-                }
-                $func = self::escape($func);
-                $traceHtml .= <<<HTML
-                    <div class="mt-1 text-amber-300">
-                        <span class="ml-3 mr-3 text-teal-600">$index</span>
-                        $func
-                    </div>
-                HTML;
+                $func = empty($trace['class']) ? $trace['function'] : "{$trace['class']}::{$trace['function']}";
+                $lines[] = '';
+                $lines[] = self::style('   ', 'fg=yellow') . self::style((string) ($index + 1), 'fg=cyan') . self::style("    $func", 'fg=yellow');
                 if (!empty($trace['file']) && !empty($trace['line'])) {
-                    $traceHtml .= <<<HTML
-                        <div class="pl-8 text-blue-300">{$trace['file']}:{$trace['line']}</div>
-                    HTML;
+                    $lines[] = self::style("        {$trace['file']}:{$trace['line']}", 'fg=white');
                 }
             }
         }
+        $lines[] = '';
 
-        $message = self::escape($throwable->getMessage());
-
-        \Termwind\render(<<<HTML
-            <div class="mb-1">
-                <div class="font-bold bg-red-700 mb-1">$errtype</div>
-                <div class="font-bold mb-1">$message</div>
-                <div>at <span class="text-lime-500">{$throwable->getFile()}:{$errline}</span></div>
-                <div class="text-gray-200 mb-1">$contentError</div>
-                $traceHtml
-            </div>
-        HTML);
+        $output->writeln($lines);
     }
 
     /**
-     * Show a text as it is: Termwind reads HTML, where "<" starts a tag and new lines are spaces.
+     * A text shown as it is, each line in the style: a style does not go over a new line.
      */
-    private static function escape(string $text): string
+    private static function style(string $text, string $style): string
     {
-        return str_replace("\n", '<br>', htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE));
+        return implode("\n", array_map(
+            static fn (string $line) => $line === '' ? '' : "<$style>" . OutputFormatter::escape($line) . '</>',
+            explode("\n", $text),
+        ));
     }
 }

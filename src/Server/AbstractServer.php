@@ -2,16 +2,14 @@
 
 namespace Ryra\Core\Server;
 
+use Ryra\Core\ErrorHandler\ErrorRenderer\CliErrorRenderer;
 use Ryra\Core\Server\Attributes\Event;
 use Swoole\Server as SwooleServer;
-use Ryra\Core\Context\Context;
-use ReflectionClass;
 use Swoole\Server\Task;
 use Ryra\Core\App;
-use Ryra\Core\ErrorHandler\ErrorRenderer\CliErrorRenderer;
-use Ryra\Core\Log\Log;
+use Symfony\Component\Console\Output\ConsoleOutput;
+use ReflectionClass;
 
-use function Termwind\render;
 
 abstract class AbstractServer
 {
@@ -73,12 +71,10 @@ abstract class AbstractServer
     public function onStart(): void
     {
         $url = App::baseUrl();
-        \Termwind\render(<<<HTML
-            <div>
-                <div class="text-green">Start running on [$url]</div>
-                <div class="font-bold text-yellow">Press Ctr+C to stop the server</div>
-            </div>
-        HTML);
+        (new ConsoleOutput())->writeln([
+            "<fg=green>Start running on [$url]</>",
+            '<fg=yellow;options=bold>Press Ctr+C to stop the server</>',
+        ]);
     }
 
     #[Event('WorkerStart')]
@@ -94,13 +90,7 @@ abstract class AbstractServer
             // Build the route table as soon as all routes of all modules have been registered (dispatcher is singleton,
             // If the first request is created, the route table can be closed before the installation is completed).
             $this->app->get('route.dispatcher')->warmUp($this->app->get('route.collection'));
-            \Termwind\render(<<<HTML
-                <div>
-                    <div class="text-green font-bold">
-                        ✅ Worker #{$workerId} has started successfully!
-                    </div>
-                </div>
-            HTML);
+            (new ConsoleOutput())->writeln("<fg=green;options=bold>✅ Worker #{$workerId} has started successfully!</>");
         } catch (\Throwable $th) {
             CliErrorRenderer::render($th);
         } finally {
@@ -124,7 +114,7 @@ abstract class AbstractServer
     #[Event('AfterReload')]
     public function onAfterReload(): void
     {
-        render('<div class="mt-1">Server has been restarted</div>');
+        (new ConsoleOutput())->writeln(['', 'Server has been restarted']);
     }
 
     protected function ensureTaskable(string $task): void

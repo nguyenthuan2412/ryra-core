@@ -166,7 +166,9 @@ class HandlerTest extends TestCase
         $instance->setValue(null, null);
         App::getInstance()->singleton('log', static fn() => new FakeLog());
         FakeLog::$messages = [];
-        \Termwind\renderUsing(new \Symfony\Component\Console\Output\NullOutput());
+        // In production the error is only logged: nothing is printed in the test output.
+        $environment = $_SERVER['APP_ENV'] ?? null;
+        $_SERVER['APP_ENV'] = 'production';
         $codes = [];
 
         try {
@@ -189,7 +191,11 @@ class HandlerTest extends TestCase
         } finally {
             $stopping->setValue(null, false);
             FakeLog::$messages = null;
-            \Termwind\renderUsing(null);
+            if ($environment === null) {
+                unset($_SERVER['APP_ENV']);
+            } else {
+                $_SERVER['APP_ENV'] = $environment;
+            }
             $instance->setValue(null, $previous);
         }
     }

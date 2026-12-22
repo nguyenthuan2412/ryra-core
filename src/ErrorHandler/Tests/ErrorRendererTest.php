@@ -61,16 +61,9 @@ class ErrorRendererTest extends TestCase
 
     private function cli(Throwable $e): string
     {
-        $output = new BufferedOutput();
-        \Termwind\renderUsing($output);
+        CliErrorRenderer::render($e, $output = new BufferedOutput());
 
-        try {
-            CliErrorRenderer::render($e);
-        } finally {
-            \Termwind\renderUsing(null);
-        }
-
-        return str_replace("\u{a0}", ' ', $output->fetch());
+        return $output->fetch();
     }
 
     /**
