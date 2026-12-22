@@ -15,9 +15,15 @@ abstract class AbstractServer
 {
     protected SwooleServer $swooleServer;
 
+    /**
+     * Workers that have started, counted across their processes.
+     */
+    protected \Swoole\Atomic $startedWorkers;
+
     public function __construct(protected App $app, array $configs)
     {
         $this->swooleServer = $this->createServer($configs);
+        $this->startedWorkers = new \Swoole\Atomic(0);
 
         $reflectionClass = new ReflectionClass($this);
         $methods = $reflectionClass->getMethods();
@@ -67,16 +73,6 @@ abstract class AbstractServer
         return $this->swooleServer->worker_id;
     }
 
-    #[Event('Start')]
-    public function onStart(): void
-    {
-        $url = App::baseUrl();
-        (new ConsoleOutput())->writeln([
-            "<fg=green>Start running on [$url]</>",
-            '<fg=yellow;options=bold>Press Ctr+C to stop the server</>',
-        ]);
-    }
-
     #[Event('WorkerStart')]
     public function onWorkerStart(SwooleServer $server, int $workerId): void
     {
@@ -96,6 +92,15 @@ abstract class AbstractServer
         } finally {
             \Swoole\Runtime::setHookFlags($hookFlags);
         }
+
+        // The workers start at the same time: the last one shows where the server runs, below their lines.
+        $workers = $server->setting['worker_num'] + ($server->setting['task_worker_num'] ?? 0);
+        if ($this->startedWorkers->add() === $workers) {
+            $url = App::baseUrl();
+            (new ConsoleOutput())->writeln(
+                "<fg=green>Start running on [$url]</>\n<fg=yellow;options=bold>Press Ctr+C to stop the server</>"
+            );
+        }
     }
 
     #[Event('Task')]
@@ -114,7 +119,7 @@ abstract class AbstractServer
     #[Event('AfterReload')]
     public function onAfterReload(): void
     {
-        (new ConsoleOutput())->writeln(['', 'Server has been restarted']);
+        (new ConsoleOutput())->writeln("\nServer has been restarted");
     }
 
     protected function ensureTaskable(string $task): void

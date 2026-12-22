@@ -91,7 +91,8 @@ class CliErrorRenderer
         }
         $lines[] = '';
 
-        $output->writeln($lines);
+        // One write, as other workers may print at the same time.
+        $output->writeln(implode("\n", $lines));
     }
 
     /**
