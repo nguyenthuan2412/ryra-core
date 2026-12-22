@@ -3,7 +3,7 @@
 namespace Ryra\Core\RateLimit\Middleware;
 
 use Closure;
-use Ryra\Core\Context\Context;
+use Ryra\Core\App;
 use Ryra\Core\Http\Request;
 use Ryra\Core\Http\Response;
 use Ryra\Core\RateLimit\RateLimitManager;
@@ -15,7 +15,7 @@ use Ryra\Core\RateLimit\RateLimitResult;
  * Usage via Route Attribute:
  *   #[Group('api/orders', middlewares: [AuthMiddleware::class, [ThrottleRequests::class, 60, 60]])]
  *
- *   // Token bucket: 100 capacity, refill 2 tokens/s
+ *   // Token bucket: 100 capacity, refilled at 100 tokens per 60s
  *   #[Get('/', middlewares: [[ThrottleRequests::class, 100, 60, 'redis', 'token_bucket']])]
  *
  * Parameters (positional):
@@ -24,6 +24,8 @@ use Ryra\Core\RateLimit\RateLimitResult;
  *   $driver       - redis | database | file | memory | default (default: 'default')
  *   $algorithm    - fixed_window | sliding_window | token_bucket (default: 'sliding_window')
  *   $by           - Key strategy: ip | user | custom_string (default: 'ip')
+ *
+ * Routes with the same settings share one counter per client; different settings count apart.
  */
 class ThrottleRequests
 {
@@ -38,7 +40,8 @@ class ThrottleRequests
         string $algorithm = 'sliding_window',
         string $by = 'ip',
     ): mixed {
-        $key    = $this->resolveKey($request, $by);
+        // A window of 60s must not drop the timestamps that a window of 3600s still counts.
+        $key    = $this->resolveKey($request, $by) . ":{$maxAttempts}:{$decaySeconds}";
         $result = $this->manager->driver($driver)->attempt($key, $maxAttempts, $decaySeconds, $algorithm);
 
         if (!$result->allowed) {
@@ -61,9 +64,14 @@ class ThrottleRequests
     private function resolveKey(Request $request, string $by): string
     {
         return match ($by) {
-            'user' => 'user:' . (Context::get('user.user_id') ?? $request->ip()),
-            'ip'   => 'ip:' . $request->ip(),
+            'user'  => ($id = $this->userId()) !== null ? 'user:' . $id : 'ip:' . $request->ip(),
+            'ip'    => 'ip:' . $request->ip(),
             default => $by . ':' . $request->ip(),
         };
+    }
+
+    private function userId(): mixed
+    {
+        return App::hasService('auth') ? App::service('auth')->guard()->id() : null;
     }
 }

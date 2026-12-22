@@ -25,15 +25,28 @@ readonly class RateLimitResult
     ) {}
 
     /**
-     * Standard RFC 6585 rate limit headers.
+     * From the reply of an algorithm script: {allowed (0|1), remaining, resetTime, retryAfter}.
+     */
+    public static function fromScript(array $reply, int $limit): self
+    {
+        return new self((bool) $reply[0], $limit, (int) $reply[1], (int) $reply[2], (int) $reply[3]);
+    }
+
+    /**
+     * Rate limit headers; Retry-After (RFC 9110) only when the request is refused.
      */
     public function headers(): array
     {
-        return [
+        $headers = [
             'X-RateLimit-Limit'     => (string) $this->limit,
             'X-RateLimit-Remaining' => (string) $this->remaining,
             'X-RateLimit-Reset'     => (string) $this->resetTime,
-            'Retry-After'           => (string) $this->retryAfter,
         ];
+
+        if (!$this->allowed) {
+            $headers['Retry-After'] = (string) $this->retryAfter;
+        }
+
+        return $headers;
     }
 }

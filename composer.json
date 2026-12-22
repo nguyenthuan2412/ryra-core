@@ -60,7 +60,7 @@
         "psr/container": "^2.0",
         "psr/simple-cache": "^3.0",
         "cydrickn/socketio": "^1.6",
-        "giggsey/libphonenumber-for-php": "^8.13",
+        "giggsey/libphonenumber-for-php": "^9.0",
         "filp/whoops": "^2.16",
         "voku/portable-ascii": "^2.0",
         "predis/predis": "^3.8",

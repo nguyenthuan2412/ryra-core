@@ -3,7 +3,7 @@
 namespace Ryra\Core\RateLimit;
 
 use Ryra\Core\Contracts\Container\Container;
-use Ryra\Core\Contracts\Database\ConnectionManager;
+
 use Ryra\Core\RateLimit\Contracts\RateLimiterDriverInterface;
 use Ryra\Core\RateLimit\Drivers\DatabaseDriver;
 use Ryra\Core\RateLimit\Drivers\FileDriver;
@@ -13,8 +13,7 @@ use Ryra\Core\RateLimit\Drivers\RedisDriver;
 /**
  * Manager to create and cache RateLimiter instances according to the driver.
  *
- * Register to container:
- *   $app->singleton('rate_limit', fn($app) => new RateLimitManager($app));
+ * Registered as "rate_limit" by RateLimitServiceProvider.
  */
 class RateLimitManager
 {
@@ -66,18 +65,15 @@ class RateLimitManager
 
     private function createDatabaseDriver(string $prefix): DatabaseDriver
     {
-        /** @var ConnectionManager $dbManager */
-        $dbManager  = $this->container->get('database');
-        $dbConfig   = config('rate_limit.stores.database', []);
-        $connection = $dbManager->getConnection($dbConfig['connection'] ?? null);
-        $table      = $dbConfig['table'] ?? 'rate_limits';
+        $dbConfig = config('rate_limit.stores.database', []);
 
-        return new DatabaseDriver($connection, $table, $prefix);
+        // By name: the driver is shared, the connection belongs to each coroutine.
+        return new DatabaseDriver($dbConfig['connection'] ?? null, $dbConfig['table'] ?? 'rate_limits', $prefix);
     }
 
     private function createFileDriver(string $prefix): FileDriver
     {
-        $path = config('rate_limit.stores.file.path', 'storage/rate_limit');
+        $path = config('rate_limit.stores.file.path') ?? storage_path('rate_limit');
 
         return new FileDriver($path, $prefix);
     }

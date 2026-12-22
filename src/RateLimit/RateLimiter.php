@@ -42,7 +42,23 @@ class RateLimiter
         int $windowSeconds,
         string $algorithm = 'sliding_window',
     ): RateLimitResult {
+        $this->validate($limit, $windowSeconds);
+
         return $this->resolveAlgorithm($algorithm)->check($this->driver, $key, $limit, $windowSeconds);
+    }
+
+    /**
+     * What attempt() would answer now, without recording the attempt.
+     */
+    public function peek(
+        string $key,
+        int $limit,
+        int $windowSeconds,
+        string $algorithm = 'sliding_window',
+    ): RateLimitResult {
+        $this->validate($limit, $windowSeconds);
+
+        return $this->resolveAlgorithm($algorithm)->peek($this->driver, $key, $limit, $windowSeconds);
     }
 
     /**
@@ -54,12 +70,11 @@ class RateLimiter
         int $windowSeconds,
         string $algorithm = 'sliding_window',
     ): bool {
-        return !$this->attempt($key, $limit, $windowSeconds, $algorithm)->allowed;
+        return !$this->peek($key, $limit, $windowSeconds, $algorithm)->allowed;
     }
 
     /**
      * Get remaining attempts without recording.
-     * Note: for SlidingWindow/TokenBucket this reads current state.
      */
     public function remaining(
         string $key,
@@ -67,7 +82,7 @@ class RateLimiter
         int $windowSeconds,
         string $algorithm = 'sliding_window',
     ): int {
-        return $this->attempt($key, $limit, $windowSeconds, $algorithm)->remaining;
+        return $this->peek($key, $limit, $windowSeconds, $algorithm)->remaining;
     }
 
     /**
@@ -103,11 +118,22 @@ class RateLimiter
      *
      * $rateLimiter->tokenBucket(refillRate: 2.0)->attempt(...);
      */
-    public function tokenBucket(float $refillRate = 1.0): static
+    public function tokenBucket(?float $refillRate = null): static
     {
         $clone = clone $this;
         $clone->algorithms['token_bucket'] = new TokenBucket($refillRate);
         return $clone;
+    }
+
+    private function validate(int $limit, int $windowSeconds): void
+    {
+        if ($limit < 1) {
+            throw new \InvalidArgumentException("The limit must be at least 1, {$limit} given.");
+        }
+
+        if ($windowSeconds < 1) {
+            throw new \InvalidArgumentException("The window must be at least 1 second, {$windowSeconds} given.");
+        }
     }
 
     private function resolveAlgorithm(string $name): AlgorithmInterface

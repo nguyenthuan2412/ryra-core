@@ -3,6 +3,7 @@
 namespace Ryra\Core\RateLimit\Drivers;
 
 use Ryra\Core\Database\Connection;
+use Ryra\Core\Database\DB;
 use Ryra\Core\Database\Query\Builder;
 use Ryra\Core\Database\Support\PortableTable;
 use Ryra\Core\RateLimit\Contracts\RateLimiterDriverInterface;
@@ -16,12 +17,17 @@ use Ryra\Core\RateLimit\Contracts\RateLimiterDriverInterface;
  */
 class DatabaseDriver implements RateLimiterDriverInterface
 {
+    /**
+     * @param Connection|string|null $connection A connection, or the name of one (null: the default).
+     *                                           A name is resolved at each call, so a shared driver
+     *                                           uses the connection of the current coroutine.
+     */
     public function __construct(
-        private Connection $connection,
+        private Connection|string|null $connection = null,
         private string $table = 'rate_limits',
         private string $prefix = 'rl:',
     ) {
-        PortableTable::ensure($connection, $table, [
+        PortableTable::ensure($this->connection(), $table, [
             'key' => 'string:255',
             'value' => 'text',
             'expires_at' => 'bigint|default:0',
@@ -33,9 +39,14 @@ class DatabaseDriver implements RateLimiterDriverInterface
         return $this->prefix . $key;
     }
 
+    private function connection(): Connection
+    {
+        return $this->connection instanceof Connection ? $this->connection : DB::connection($this->connection);
+    }
+
     private function query(): Builder
     {
-        return $this->connection->table($this->table);
+        return $this->connection()->table($this->table);
     }
 
     /**
@@ -49,48 +60,54 @@ class DatabaseDriver implements RateLimiterDriverInterface
     }
 
     /**
+     * Run $callback(?array $row) with the row of $fullKey locked (null: missing or expired), and
+     * store the values it returns: [values to update, result].
+     *
+     * Only an existing row is locked. In MySQL, SELECT ... FOR UPDATE on a missing row takes a gap
+     * lock, and two requests that then both INSERT deadlock. So an expired placeholder row is
+     * inserted first, on its own without a transaction, where it holds no lock.
+     */
+    private function locked(string $fullKey, callable $callback): mixed
+    {
+        // Three passes: the row may be deleted (reset, prune) between the insert and the lock.
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $this->query()->insertOrIgnore(['key' => $fullKey, 'value' => '', 'expires_at' => 1]);
+
+            [$found, $result] = $this->connection()->transaction(function () use ($fullKey, $callback): array {
+                $row = $this->query()->where('key', $fullKey)->lockForUpdate()->first();
+
+                if ($row === null) {
+                    return [false, null];
+                }
+
+                [$values, $result] = $callback($this->expired($row, time()) ? null : $row);
+                $this->query()->where('key', $fullKey)->update($values);
+
+                return [true, $result];
+            }, 3);
+
+            if ($found) {
+                return $result;
+            }
+        }
+
+        throw new \RuntimeException('Unable to lock the rate limit row for ['.$fullKey.'].');
+    }
+
+    /**
      * {@inheritdoc}
      */
     public function increment(string $key, int $ttl): int
     {
-        $fullKey = $this->key($key);
-
-        return $this->connection->transaction(function () use ($fullKey, $ttl): int {
-            $now = time();
-
-            // Two passes at most: if another request creates the row between
-            // our read and our insert, the second pass locks and increments it.
-            for ($attempt = 0; $attempt < 2; $attempt++) {
-                $row = $this->query()->where('key', $fullKey)->lockForUpdate()->first();
-
-                if ($row === null) {
-                    $inserted = $this->query()->insertOrIgnore([
-                        'key' => $fullKey,
-                        'value' => '1',
-                        'expires_at' => $now + $ttl,
-                    ]);
-
-                    if ($inserted === 1) {
-                        return 1;
-                    }
-
-                    continue;
-                }
-
-                if ($this->expired($row, $now)) {
-                    $this->query()->where('key', $fullKey)->update(['value' => '1', 'expires_at' => $now + $ttl]);
-
-                    return 1;
-                }
-
-                $count = (int) $row['value'] + 1;
-                $this->query()->where('key', $fullKey)->update(['value' => (string) $count]);
-
-                return $count;
+        return $this->locked($this->key($key), static function (?array $row) use ($ttl): array {
+            if ($row === null) {
+                return [['value' => '1', 'expires_at' => time() + $ttl], 1];
             }
 
-            throw new \RuntimeException('Unable to increment the rate limit counter for ['.$fullKey.'].');
-        }, 3);
+            $count = (int) $row['value'] + 1;
+
+            return [['value' => (string) $count], $count];
+        });
     }
 
     /**
@@ -127,6 +144,20 @@ class DatabaseDriver implements RateLimiterDriverInterface
         );
 
         return true;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function update(string $key, int $ttl, callable $callback): mixed
+    {
+        return $this->locked($this->key($key), static function (?array $row) use ($ttl, $callback): array {
+            $data = $row === null ? null : json_decode((string) $row['value'], true);
+
+            [$data, $result] = $callback(is_array($data) ? $data : null);
+
+            return [['value' => json_encode($data, JSON_THROW_ON_ERROR), 'expires_at' => time() + $ttl], $result];
+        });
     }
 
     /**

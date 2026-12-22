@@ -8,6 +8,7 @@ use Ryra\Core\RateLimit\RateLimitResult;
 
 /**
  * @method static RateLimiter driver(string $name = 'default')
+ * @method static RateLimitResult peek(string $key, int $limit, int $windowSeconds, string $algorithm = 'sliding_window')
  * @method static RateLimitResult attempt(string $key, int $limit, int $windowSeconds, string $algorithm = 'sliding_window')
  * @method static bool tooManyAttempts(string $key, int $limit, int $windowSeconds, string $algorithm = 'sliding_window')
  * @method static int remaining(string $key, int $limit, int $windowSeconds, string $algorithm = 'sliding_window')

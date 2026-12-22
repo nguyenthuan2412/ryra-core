@@ -7,199 +7,132 @@ use Ryra\Core\RateLimit\Contracts\RateLimiterDriverInterface;
 /**
  * File driver — no external dependencies.
  * Best for: small/medium traffic, single-server, dev environments.
- * Uses exclusive file locks to prevent race conditions.
+ *
+ * Every change happens under an exclusive lock on the key's file, so concurrent requests and
+ * workers never lose an update. Run prune() from a scheduled task to delete expired files.
  */
 class FileDriver implements RateLimiterDriverInterface
 {
     public function __construct(
         private string $folder,
         private string $prefix = 'rl:',
-    ) {
-        if (!is_dir($folder)) {
-            @mkdir($folder, 0777, true);
-        }
-    }
+    ) {}
 
     private function filePath(string $key): string
     {
-        $hash  = sha1($this->prefix . $key);
-        $parts = array_slice(str_split($hash, 2), 0, 2);
-        $dir   = $this->folder . '/' . implode('/', $parts);
+        $hash = sha1($this->prefix . $key);
 
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0777, true);
-        }
-
-        return $dir . '/' . $hash . '.rl';
-    }
-
-    private function readRaw(string $key): ?array
-    {
-        $file = $this->filePath($key);
-
-        if (!file_exists($file)) {
-            return null;
-        }
-
-        $handle = fopen($file, 'r');
-
-        if ($handle === false) {
-            return null;
-        }
-
-        try {
-            if (!flock($handle, LOCK_SH)) {
-                return null;
-            }
-
-            $content = stream_get_contents($handle);
-            flock($handle, LOCK_UN);
-        } finally {
-            fclose($handle);
-        }
-
-        if (empty($content)) {
-            return null;
-        }
-
-        $data = json_decode($content, true);
-
-        if (!is_array($data)) {
-            return null;
-        }
-
-        // Expired
-        if (isset($data['expires_at']) && $data['expires_at'] > 0 && $data['expires_at'] <= time()) {
-            @unlink($file);
-            return null;
-        }
-
-        return $data;
-    }
-
-    private function writeRaw(string $key, array $data): bool
-    {
-        $file = $this->filePath($key);
-        $tmp  = $file . '.' . uniqid('', true) . '.tmp';
-
-        if (file_put_contents($tmp, json_encode($data), LOCK_EX) === false) {
-            return false;
-        }
-
-        // rename is atomic on same filesystem
-        if (!rename($tmp, $file)) {
-            @unlink($tmp);
-            return false;
-        }
-
-        return true;
+        return $this->folder . '/' . substr($hash, 0, 2) . '/' . substr($hash, 2, 2) . '/' . $hash . '.rl';
     }
 
     /**
-     * {@inheritdoc}
-     * Uses exclusive lock for atomicity.
+     * Run $callback(?array $entry) under a lock on the file of $path. The callback returns
+     * [entry to write or null to keep the file, false to delete it; result].
      */
-    public function increment(string $key, int $ttl): int
+    private function locked(string $path, callable $callback): mixed
     {
-        $file   = $this->filePath($key);
-        $handle = fopen($file, 'c+');
-
-        if ($handle === false) {
-            return 1;
+        $directory = dirname($path);
+        if (!is_dir($directory)) {
+            // Another worker may create it at the same time.
+            @mkdir($directory, 0777, true);
         }
 
-        try {
+        while (true) {
+            $handle = fopen($path, 'c+');
             flock($handle, LOCK_EX);
 
-            $content = stream_get_contents($handle);
-            rewind($handle);
-
-            $data = null;
-
-            if (!empty($content)) {
-                $decoded = json_decode($content, true);
-
-                if (is_array($decoded) && isset($decoded['expires_at'])) {
-                    $notExpired = $decoded['expires_at'] === 0 || $decoded['expires_at'] > time();
-
-                    if ($notExpired) {
-                        $data = $decoded;
-                    }
-                }
+            // Deleted by another request while we waited for the lock: its file is not ours.
+            clearstatcache(true, $path);
+            if (fstat($handle)['ino'] === (@stat($path)['ino'] ?? null)) {
+                break;
             }
 
-            if ($data === null) {
-                $data = ['count' => 1, 'expires_at' => time() + $ttl];
-            } else {
-                $data['count'] = ($data['count'] ?? 0) + 1;
+            fclose($handle);
+        }
+
+        try {
+            $entry = json_decode((string) stream_get_contents($handle), true);
+            if (!is_array($entry) || $entry['expires_at'] <= time()) {
+                $entry = null;
             }
 
-            ftruncate($handle, 0);
-            fwrite($handle, json_encode($data));
-            flock($handle, LOCK_UN);
+            [$write, $result] = $callback($entry);
 
-            return $data['count'];
+            if ($write === false) {
+                unlink($path);
+            } elseif ($write !== null) {
+                ftruncate($handle, 0);
+                rewind($handle);
+                fwrite($handle, json_encode($write));
+            }
+
+            return $result;
         } finally {
             fclose($handle);
         }
     }
 
-    /**
-     * {@inheritdoc}
-     */
+    private function read(string $key): ?array
+    {
+        $path = $this->filePath($key);
+
+        return is_file($path) ? $this->locked($path, static fn (?array $entry) => [null, $entry]) : null;
+    }
+
+    public function increment(string $key, int $ttl): int
+    {
+        return $this->locked($this->filePath($key), static function (?array $entry) use ($ttl) {
+            $entry ??= ['count' => 0, 'expires_at' => time() + $ttl];
+            $entry['count']++;
+
+            return [$entry, $entry['count']];
+        });
+    }
+
     public function getData(string $key): ?array
     {
-        $data = $this->readRaw($key);
-
-        if ($data === null) {
-            return null;
-        }
-
-        return $data['payload'] ?? null;
+        return $this->read($key)['payload'] ?? null;
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function setData(string $key, array $data, int $ttl): bool
     {
-        return $this->writeRaw($key, [
-            'payload'    => $data,
-            'expires_at' => time() + $ttl,
-        ]);
+        return $this->update($key, $ttl, static fn () => [$data, true]);
     }
 
-    /**
-     * {@inheritdoc}
-     */
+    public function update(string $key, int $ttl, callable $callback): mixed
+    {
+        return $this->locked($this->filePath($key), static function (?array $entry) use ($ttl, $callback) {
+            [$data, $result] = $callback($entry['payload'] ?? null);
+
+            return [['payload' => $data, 'expires_at' => time() + $ttl], $result];
+        });
+    }
+
     public function reset(string $key): bool
     {
-        $file = $this->filePath($key);
+        $path = $this->filePath($key);
 
-        if (file_exists($file)) {
-            return (bool) @unlink($file);
-        }
+        return !is_file($path) || $this->locked($path, static fn () => [false, true]);
+    }
 
-        return true;
+    public function ttl(string $key): int
+    {
+        $entry = $this->read($key);
+
+        return $entry === null ? -2 : $entry['expires_at'] - time();
     }
 
     /**
-     * {@inheritdoc}
+     * Delete the files of expired keys. Returns how many were deleted.
      */
-    public function ttl(string $key): int
+    public function prune(): int
     {
-        $data = $this->readRaw($key);
+        $deleted = 0;
 
-        if ($data === null) {
-            return -2;
+        foreach (glob($this->folder . '/*/*/*.rl') ?: [] as $path) {
+            $deleted += $this->locked($path, static fn (?array $entry) => $entry === null ? [false, 1] : [null, 0]);
         }
 
-        if (!isset($data['expires_at']) || $data['expires_at'] === 0) {
-            return -1;
-        }
-
-        $remaining = $data['expires_at'] - time();
-
-        return $remaining > 0 ? $remaining : -2;
+        return $deleted;
     }
 }

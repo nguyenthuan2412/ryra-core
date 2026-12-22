@@ -338,20 +338,19 @@ class ModulesCoverageTest extends DatabaseTestCase
         DB::table('rate_limits')->insert(['key' => 'rl:junk', 'value' => 'not json', 'expires_at' => time() + 60]);
         $this->assertNull($limiter->getData('junk'));
 
-        // Another request creates the row between our SELECT and INSERT: the
-        // insert is ignored and the second pass increments the new row.
+        // Another request creates the row before we lock it: we count on from its value.
         $connection = DB::connection();
         $busy = false;
-        $insertAfterSelect = function (string $sql) use ($connection, &$busy): void {
-            if ($busy || !str_contains($sql, 'select') || !str_contains($sql, 'rate_limits')) {
+        $insertBeforeLock = function (string $sql) use ($connection, &$busy): void {
+            if ($busy || !str_contains(strtolower($sql), 'insert') || !str_contains($sql, 'rate_limits')) {
                 return;
             }
 
             $busy = true;
-            $connection->table('rate_limits')->insertOrIgnore(['key' => 'rl:race', 'value' => '5', 'expires_at' => time() + 60]);
+            $connection->table('rate_limits')->where('key', 'rl:race')->update(['value' => '5', 'expires_at' => time() + 60]);
             $busy = false;
         };
-        $connection->listen($insertAfterSelect);
+        $connection->listen($insertBeforeLock);
 
         $this->assertSame(6, $limiter->increment('race', 60));
 
@@ -367,18 +366,9 @@ class ModulesCoverageTest extends DatabaseTestCase
             $busy = false;
         };
         $connection->listen($deleteAfterInsert);
-        $connection->listen(function (string $sql) use ($connection, &$busy): void {
-            if ($busy || !str_contains($sql, 'select') || !str_contains($sql, 'rate_limits')) {
-                return;
-            }
-
-            $busy = true;
-            $connection->table('rate_limits')->insertOrIgnore(['key' => 'rl:ghost', 'value' => '1', 'expires_at' => time() + 60]);
-            $busy = false;
-        });
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Unable to increment the rate limit counter for [rl:ghost].');
+        $this->expectExceptionMessage('Unable to lock the rate limit row for [rl:ghost].');
         $limiter->increment('ghost', 60);
     }
 
