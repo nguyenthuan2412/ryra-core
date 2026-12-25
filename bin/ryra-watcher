@@ -8,6 +8,7 @@ use Ryra\Core\Watcher\Polling;
 
 $basePath = explode('/vendor', __DIR__)[0];
 
+require "$basePath/vendor/ryra/core/src/helpers.php";
 require "$basePath/vendor/autoload.php";
 
 App::getInstance()->setBasePath($basePath);
